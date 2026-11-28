@@ -41,7 +41,7 @@ BOOL WINAPI TestIconInfo(HICON cursor, PICONINFO info) {
 }
 
 int TestIntSetting(PCWSTR name, ...) {
-    if (std::wstring_view(name).starts_with(L"idleTransparency")) return 0;
+    if (std::wstring_view(name).starts_with(L"transparency")) return 0;
     return wcscmp(name, L"cursors.selectionArrows") == 0 ? selectionArrowsSetting : 1;
 }
 
@@ -187,7 +187,7 @@ std::optional<std::array<uint32_t, 4>> DrawTestCursor(HCURSOR cursor) {
     return drawn ? std::optional(result) : std::nullopt;
 }
 
-void IdleTransparencyColor() {
+void PointerTransparencyColor() {
     CursorImage image;
     image.width = 2;
     image.height = 2;
@@ -220,7 +220,7 @@ void IdleTransparencyColor() {
     if (raw) DestroyCursor(raw);
 }
 
-void IdleTransparency() {
+void PointerTransparency() {
     Check(PointerGroupForSystemId(32512) == PointerGroup::Normal, "standard arrow group");
     Check(PointerGroupForSystemId(32516) == PointerGroup::InputAndSelection, "alternate select group");
     Check(PointerGroupForSystemId(32671) == PointerGroup::LinksAndButtons, "location select group");
@@ -300,7 +300,7 @@ HWND AppWindow() {
                            0, 0, 40, 40, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 }
 
-void IdleTransparencyRefresh() {
+void PointerTransparencyRefresh() {
     simulateScheme = true;
     const auto source = Fixture(0xff123456);
     const auto other = Fixture(0xff789abc);
@@ -336,16 +336,17 @@ void IdleTransparencyRefresh() {
     DestroyCursor(other);
 }
 
-void IdleTransparencyDelivery() {
+void PointerTransparencyDelivery() {
     const HWND window = AppWindow();
     const auto arrow = LoadCursorW(nullptr, IDC_ARROW);
     Check(window && arrow, "dialog and standard pointer available");
     if (!window || !arrow) return;
     simulatedPointerOwner = window;
     SetCursor(arrow);
-    g_transparencyMessage = RegisterWindowMessageW(L"CSE.Test.IdleTransparency");
-    g_idleTransparency.enabled = true;
-    g_idleTransparency.groups = GroupBit(PointerGroup::Normal) | GroupBit(PointerGroup::InputAndSelection);
+    g_transparencyMessage = RegisterWindowMessageW(L"CSE.Test.PointerTransparency");
+    g_pointerTransparency.enabled = true;
+    g_pointerTransparency.idlePercent = 80;
+    g_pointerTransparency.groups = GroupBit(PointerGroup::Normal) | GroupBit(PointerGroup::InputAndSelection);
     const auto deliver = [window](unsigned step) {
         Check(PostTransparency(window, step), "post to the owner window");
         MSG message{};
@@ -364,6 +365,7 @@ void IdleTransparencyDelivery() {
     deliver(70);
     Check(GetCursor() == arrow, "an exclusion restores visibility");
     g_processExcluded.store(false);
+    deliver(0);
 
     const auto original = Fixture(0xFF204060);
     SetCursorHook(original);
@@ -380,6 +382,74 @@ void IdleTransparencyDelivery() {
     simulatedPointerOwner = nullptr;
     SetCursor(arrow);
     DestroyCursor(original);
+    DestroyWindow(window);
+}
+
+void PointerTransparencyLevels() {
+    PointerTransparencySettings settings;
+    settings.enabled = true;
+    settings.activePercent = 17;
+    settings.idlePercent = 83;
+    settings.idleTransitionMs = 400;
+    settings.restoreMs = 200;
+    settings.groups = GroupBit(PointerGroup::Normal) | GroupBit(PointerGroup::InputAndSelection);
+    TransparencyRamp ramp;
+    ramp.SetTarget(settings.activePercent, 0, 1000);
+    Check(PointerTransparencyStep(ramp, settings, false, 1000) == 17, "active endpoint is exact");
+    Check(PointerTransparencyStep(ramp, settings, true, 1100) == 17, "idle transition starts at the active level");
+    Check(PointerTransparencyStep(ramp, settings, true, 1104) >= 17, "intermediate frame never drops below active level");
+    Check(PointerTransparencyStep(ramp, settings, true, 1500) == 83, "idle endpoint is exact");
+    Check(PointerTransparencyStep(ramp, settings, false, 1510) == 83, "activity reverses from idle level");
+    Check(PointerTransparencyStep(ramp, settings, false, 1710) == 17, "restoration ends at active transparency");
+    settings.idlePercent = 17;
+    Check(PointerTransparencyStep(ramp, settings, true, 2000) == 17 && !ramp.InProgress(2000),
+          "equal levels remain constant");
+
+    const auto window = AppWindow();
+    const auto arrow = LoadCursorW(nullptr, IDC_ARROW);
+    const auto text = LoadCursorW(nullptr, IDC_IBEAM);
+    Check(window && arrow && text, "native pointer fixtures available");
+    if (!window || !arrow || !text) return;
+    simulatedPointerOwner = window;
+    g_transparencyMessage = RegisterWindowMessageW(L"CSE.Test.PointerTransparencyLevels");
+    g_pointerTransparency = settings;
+    g_pointerTransparency.idlePercent = 83;
+    g_activeTransparencyPercent = settings.activePercent;
+    const auto isVariant = [](HCURSOR original, unsigned step) {
+        const auto* variant = FindTransparencyVariant(GetCursor());
+        return variant && variant->original == original && variant->step == step && GetCursorHook() == original;
+    };
+    SetCursorHook(arrow);
+    Check(isVariant(arrow, 17), "first active pointer is faded by SetCursor without waiting for the observer");
+    SetCursorHook(text);
+    Check(isVariant(text, 17), "a different pointer type immediately receives the active transparency");
+
+    const auto deliver = [window](unsigned step) {
+        Check(PostTransparency(window, step), "post a transparency step");
+        MSG message{};
+        if (PeekMessageW(&message, window, g_transparencyMessage, g_transparencyMessage, PM_REMOVE)) {
+            DispatchMessageWHook(&message);
+        }
+    };
+    deliver(80);
+    SetCursorHook(arrow);
+    Check(isVariant(arrow, 80), "a new pointer inherits the current observed level");
+    deliver(0);
+    SetCursorHook(text);
+    Check(GetCursor() == text, "observed zero overrides nonzero active transparency");
+    deliver(kResetTransparencyStep);
+    SetCursorHook(arrow);
+    Check(isVariant(arrow, 17), "clearing the previous owner request restores the active fallback");
+    g_processExcluded.store(true);
+    SetCursorHook(text);
+    Check(GetCursor() == text, "excluded processes skip immediate active transparency");
+    g_processExcluded.store(false);
+    SetCursorHook(arrow);
+    Wh_ModBeforeUninit();
+    Check(GetCursor() == arrow, "unload restores a pointer first faded by SetCursor");
+    Wh_ModUninit();
+    simulatedPointerOwner = nullptr;
+    SetCursor(arrow);
     DestroyWindow(window);
 }
 
@@ -859,10 +929,11 @@ int main(int argc, char** argv) {
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "host-reentrant") HostLookup(true);
     else if (test == "host-throttle") HostLookup(false);
-    else if (test == "idle-transparency") IdleTransparency();
-    else if (test == "idle-transparency-color") IdleTransparencyColor();
-    else if (test == "idle-transparency-refresh") IdleTransparencyRefresh();
-    else if (test == "idle-transparency-delivery") IdleTransparencyDelivery();
+    else if (test == "pointer-transparency") PointerTransparency();
+    else if (test == "pointer-transparency-color") PointerTransparencyColor();
+    else if (test == "pointer-transparency-refresh") PointerTransparencyRefresh();
+    else if (test == "pointer-transparency-delivery") PointerTransparencyDelivery();
+    else if (test == "pointer-transparency-levels") PointerTransparencyLevels();
     else return 2;
     std::printf("%s: %s\n", argv[1], failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;

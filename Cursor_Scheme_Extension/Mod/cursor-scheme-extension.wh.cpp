@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die Zeiger des ausgewählten Windows-Schemas
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows
 // @description:zh-CN 将应用内置的鼠标指针替换为所选 Windows 方案中的指针
-// @version         1.1.3
+// @version         1.2.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 30
+// Build: 31
 
 // ==WindhawkModReadme==
 /*
@@ -88,7 +88,7 @@ Under **Application exclusions**, below the family switches, add one executable 
 
 **Smoothing** has separate switches for **Autoscroll activation**, **Autoscroll arrows**, and **Selection arrows**. Autoscroll smoothing covers all eight directions.
 
-**Transparency on idle** optionally fades recognized system and application pointers after a pause. Adjust the transparency, the delay before hiding, and the hide and restore durations. Mouse movement, clicks, and scrolling restore visibility. **Pointer categories** selects which states fade, and **Application exclusions** also applies. The feature is off by default. It requires the mod to be loaded in the process that owns the pointer and access to its window message queue.
+**Transparency** sets how visible recognized system and application pointers are during mouse activity and after a pause. Use the same value for constant transparency. Mouse movement, clicks, and scrolling return the pointer to the active level. **Pointer categories** and **Application exclusions** apply to both levels. The feature is off by default. It requires the mod in the pointer's owning process and access to its window message queue.
 
 ## Links
 
@@ -348,72 +348,85 @@ Under **Application exclusions**, below the family switches, add one executable 
   $description:de-DE: "Glättet die Ränder der ersetzten Mauszeiger"
   $description:pt-BR: "Suavização das bordas dos ponteiros substitutos"
   $description:zh-CN: "平滑替换后指针的边缘"
-- idleTransparencyEnabled: false
-  $name: "Transparency on idle"
-  $name:ru-RU: "Прозрачность при бездействии"
-  $name:es-ES: "Transparencia en inactividad"
-  $name:de-DE: "Transparenz bei Inaktivität"
-  $name:pt-BR: "Transparência em inatividade"
-  $name:zh-CN: "空闲时透明"
-  $description: "The pointer becomes more transparent after a pause and reappears when you move, click, or scroll the mouse"
-  $description:ru-RU: "Указатель становится прозрачнее после паузы и возвращается к обычному виду при движении мыши, клике или прокрутке"
-  $description:es-ES: "El puntero se vuelve más transparente tras una pausa y vuelve a aparecer al mover el ratón, hacer clic o desplazarse"
-  $description:de-DE: "Der Zeiger wird nach einer Pause transparenter und erscheint wieder bei Mausbewegung, Klick oder Scrollen"
-  $description:pt-BR: "O ponteiro fica mais transparente após uma pausa e volta ao normal ao mover o mouse, clicar ou rolar"
-  $description:zh-CN: "指针在空闲后变得更透明，在移动、点击或滚动鼠标时恢复正常"
-- idleTransparency:
-  - amount: 80
-    $name: "Transparency (%)"
-    $name:ru-RU: "Прозрачность (%)"
-    $name:es-ES: "Transparencia (%)"
-    $name:de-DE: "Transparenz (%)"
-    $name:pt-BR: "Transparência (%)"
-    $name:zh-CN: "透明度 (%)"
-    $description: "At 0% the pointer is fully visible, at 100% it is hidden"
-    $description:ru-RU: "При 0% указатель полностью виден, при 100% — скрыт"
-    $description:es-ES: "Con 0 % el puntero es totalmente visible, con 100 % queda oculto"
-    $description:de-DE: "Bei 0 % ist der Zeiger vollständig sichtbar, bei 100 % ist er ausgeblendet"
-    $description:pt-BR: "Com 0%, o ponteiro fica totalmente visível, com 100%, fica oculto"
-    $description:zh-CN: "0% 时指针完全可见，100% 时隐藏"
-  - delaySeconds: 10
-    $name: "Delay before hiding (s)"
-    $name:ru-RU: "Задержка перед скрытием (с)"
-    $name:es-ES: "Espera antes de ocultar (s)"
-    $name:de-DE: "Verzögerung vor dem Ausblenden (s)"
-    $name:pt-BR: "Espera antes de ocultar (s)"
-    $name:zh-CN: "隐藏前延迟 (秒)"
-    $description: "Time without mouse movement, clicks, or scrolling before hiding starts"
-    $description:ru-RU: "Время без движения мыши, кликов и прокрутки до начала скрытия"
-    $description:es-ES: "Tiempo sin mover el ratón, hacer clic ni desplazarse antes de empezar a ocultar"
-    $description:de-DE: "Zeit ohne Mausbewegung, Klicks und Scrollen bis zum Beginn des Ausblendens"
-    $description:pt-BR: "Tempo sem mover o mouse, clicar ou rolar até o início do ocultamento"
-    $description:zh-CN: "开始隐藏前鼠标没有移动、点击或滚动的时间"
-  - hideDurationMs: 600
-    $name: "Hide duration (ms)"
-    $name:ru-RU: "Длительность скрытия (мс)"
-    $name:es-ES: "Duración al ocultar (ms)"
-    $name:de-DE: "Dauer des Ausblendens (ms)"
-    $name:pt-BR: "Duração para ocultar (ms)"
-    $name:zh-CN: "隐藏过渡时长 (毫秒)"
-    $description: "Time to reach the specified transparency"
-    $description:ru-RU: "Время перехода к заданной прозрачности"
-    $description:es-ES: "Tiempo para alcanzar la transparencia elegida"
-    $description:de-DE: "Zeit bis zur eingestellten Transparenz"
-    $description:pt-BR: "Tempo para atingir a transparência definida"
-    $description:zh-CN: "达到设定透明度所需的时间"
+- transparencyEnabled: false
+  $name: "Transparency"
+  $name:ru-RU: "Прозрачность"
+  $name:es-ES: "Transparencia"
+  $name:de-DE: "Transparenz"
+  $name:pt-BR: "Transparência"
+  $name:zh-CN: "透明度"
+  $description: "At 0% the pointer is fully visible, at 100% it is hidden"
+  $description:ru-RU: "При 0% указатель полностью виден, при 100% скрыт"
+  $description:es-ES: "Con 0 % el puntero es totalmente visible, con 100 % queda oculto"
+  $description:de-DE: "Bei 0 % ist der Zeiger vollständig sichtbar, bei 100 % ist er ausgeblendet"
+  $description:pt-BR: "Com 0%, o ponteiro fica totalmente visível, com 100%, fica oculto"
+  $description:zh-CN: "0% 时指针完全可见，100% 时隐藏"
+- transparency:
+  - activePercent: 0
+    $name: "While active (%)"
+    $name:ru-RU: "При активности (%)"
+    $name:es-ES: "Durante la actividad (%)"
+    $name:de-DE: "Bei Aktivität (%)"
+    $name:pt-BR: "Durante a atividade (%)"
+    $name:zh-CN: "活动时 (%)"
+    $description: "Pointer transparency during mouse movement, clicks, and scrolling (at 100% the pointer is hidden)"
+    $description:ru-RU: "Постоянная прозрачность указателя при движении мыши, кликах и прокрутке (при 100% курсор скрыт)"
+    $description:es-ES: "Transparencia del puntero al mover el ratón, hacer clic o desplazarse (al 100 % queda oculto)"
+    $description:de-DE: "Zeigertransparenz bei Mausbewegung, Klicks und Scrollen (bei 100 % ist der Zeiger ausgeblendet)"
+    $description:pt-BR: "Transparência do ponteiro ao mover o mouse, clicar ou rolar (com 100%, o ponteiro fica oculto)"
+    $description:zh-CN: "移动、点击或滚动鼠标时的指针透明度（100% 时隐藏指针）"
+  - idlePercent: 80
+    $name: "While idle (%)"
+    $name:ru-RU: "При бездействии (%)"
+    $name:es-ES: "En inactividad (%)"
+    $name:de-DE: "Bei Inaktivität (%)"
+    $name:pt-BR: "Em inatividade (%)"
+    $name:zh-CN: "空闲时 (%)"
+    $description: "Pointer transparency after the delay before leaving the active state"
+    $description:ru-RU: "Прозрачность указателя после задержки перехода из активного состояния"
+    $description:es-ES: "Transparencia del puntero tras el retraso antes de salir del estado activo"
+    $description:de-DE: "Zeigertransparenz nach der Verzögerung bis zum Ende des aktiven Zustands"
+    $description:pt-BR: "Transparência do ponteiro após o atraso para sair do estado ativo"
+    $description:zh-CN: "离开活动状态的延迟结束后的指针透明度"
+  - idleDelaySeconds: 10
+    $name: "Delay (s)"
+    $name:ru-RU: "Задержка (с)"
+    $name:es-ES: "Retraso (s)"
+    $name:de-DE: "Verzögerung (s)"
+    $name:pt-BR: "Atraso (s)"
+    $name:zh-CN: "延迟 (秒)"
+    $description: "Time without mouse movement, clicks, or scrolling before the idle state begins"
+    $description:ru-RU: "Время без движения мыши, кликов и прокрутки до начала бездействия"
+    $description:es-ES: "Tiempo sin mover el ratón, hacer clic ni desplazarse antes de entrar en inactividad"
+    $description:de-DE: "Zeit ohne Mausbewegung, Klicks und Scrollen bis zum Beginn der Inaktivität"
+    $description:pt-BR: "Tempo sem mover o mouse, clicar ou rolar até entrar em inatividade"
+    $description:zh-CN: "进入空闲状态前鼠标没有移动、点击或滚动的时间"
+  - idleTransitionMs: 600
+    $name: "Transition duration (ms)"
+    $name:ru-RU: "Длительность перехода (мс)"
+    $name:es-ES: "Duración de la transición (ms)"
+    $name:de-DE: "Übergangsdauer (ms)"
+    $name:pt-BR: "Duração da transição (ms)"
+    $name:zh-CN: "过渡时长 (毫秒)"
+    $description: "Time to change transparency after entering the idle state, 0 for an instant transition"
+    $description:ru-RU: "Время изменения прозрачности после перехода к бездействию, 0 — мгновенно"
+    $description:es-ES: "Tiempo para cambiar la transparencia tras entrar en inactividad, 0 para un cambio instantáneo"
+    $description:de-DE: "Zeit für die Änderung der Transparenz nach Beginn der Inaktivität, 0 für einen sofortigen Wechsel"
+    $description:pt-BR: "Tempo para alterar a transparência após entrar em inatividade, 0 para uma transição imediata"
+    $description:zh-CN: "进入空闲状态后改变透明度所需的时间，0 表示立即切换"
   - restoreDurationMs: 0
     $name: "Restore duration (ms)"
     $name:ru-RU: "Длительность восстановления (мс)"
     $name:es-ES: "Duración al restaurar (ms)"
-    $name:de-DE: "Dauer des Einblendens (ms)"
+    $name:de-DE: "Dauer der Wiederherstellung (ms)"
     $name:pt-BR: "Duração da restauração (ms)"
     $name:zh-CN: "恢复时长 (毫秒)"
-    $description: "Time to restore normal visibility, 0 for instant restoration"
-    $description:ru-RU: "Время возврата к обычному виду, 0 — мгновенно"
-    $description:es-ES: "Tiempo para volver a la visibilidad normal, 0 para restaurar al instante"
-    $description:de-DE: "Zeit bis zur normalen Sichtbarkeit, 0 für sofortige Wiederherstellung"
-    $description:pt-BR: "Tempo para voltar à visibilidade normal, 0 para restaurar de imediato"
-    $description:zh-CN: "恢复正常可见度所需的时间，0 表示立即恢复"
+    $description: "Time to return to the “While active” value, 0 for instant restoration"
+    $description:ru-RU: "Время возврата к значению «При активности», 0 — мгновенно"
+    $description:es-ES: "Tiempo para volver al valor «Durante la actividad», 0 para un retorno instantáneo"
+    $description:de-DE: "Zeit bis zur Rückkehr zum Wert „Bei Aktivität“, 0 für eine sofortige Wiederherstellung"
+    $description:pt-BR: "Tempo para voltar ao valor «Durante a atividade», 0 para restauração imediata"
+    $description:zh-CN: "恢复到“活动时”数值所需的时间，0 表示立即恢复"
   - pointerTypes:
     - normal: true
       $name: "Normal pointer"
@@ -499,12 +512,7 @@ Under **Application exclusions**, below the family switches, add one executable 
     $name:de-DE: "Zeigertypen"
     $name:pt-BR: "Tipos de ponteiro"
     $name:zh-CN: "指针类型"
-  $name: "Parameters"
-  $name:ru-RU: "Параметры"
-  $name:es-ES: "Parámetros"
-  $name:de-DE: "Parameter"
-  $name:pt-BR: "Parâmetros"
-  $name:zh-CN: "参数"
+  $name: " "
 */
 // ==/WindhawkModSettings==
 
@@ -570,6 +578,8 @@ constexpr WORD kMoveId = 32646;
 constexpr WORD kLinkId = 32649;
 constexpr int kShapeSize = 32;
 constexpr unsigned kTransparencySteps = 100;
+constexpr unsigned kResetTransparencyStep = kTransparencySteps + 1;
+constexpr DWORD kTransparencyMessageMaxAgeMs = 250;
 constexpr unsigned kMaxTransparencyVariants = 256;
 constexpr size_t kMaxTransparencyPixels = 4 * 1024 * 1024;
 constexpr ULONGLONG kCursorSourceProbeIntervalMs = 1000;
@@ -615,13 +625,18 @@ constexpr unsigned GroupBit(PointerGroup group) {
     return group == PointerGroup::Unknown ? 0 : 1u << static_cast<unsigned>(group);
 }
 
-struct IdleTransparencySettings {
+struct PointerTransparencySettings {
     bool enabled = false;
-    unsigned amount = 0;
+    unsigned activePercent = 0;
+    unsigned idlePercent = 0;
     unsigned groups = 0;
-    ULONGLONG delayMs = 1000;
-    ULONGLONG hideMs = 0;
+    ULONGLONG idleDelayMs = 1000;
+    ULONGLONG idleTransitionMs = 0;
     ULONGLONG restoreMs = 0;
+
+    bool HasEffect() const {
+        return enabled && groups && (activePercent || idlePercent);
+    }
 };
 
 class TransparencyRamp {
@@ -654,6 +669,21 @@ private:
     ULONGLONG start_ = 0;
     ULONGLONG duration_ = 0;
 };
+
+unsigned PointerTransparencyStep(TransparencyRamp& ramp, const PointerTransparencySettings& settings,
+                                 bool idle, ULONGLONG now) {
+    ramp.ValueAt(now);
+    ramp.SetTarget(idle ? settings.idlePercent : settings.activePercent,
+                   idle ? settings.idleTransitionMs : settings.restoreMs, now);
+    const auto requested = ramp.ValueAt(now);
+    if (requested == settings.activePercent || requested == settings.idlePercent) {
+        return requested;
+    }
+    // Bound the number of intermediate images without rounding either endpoint.
+    constexpr unsigned interval = 5;
+    const auto [low, high] = std::minmax(settings.activePercent, settings.idlePercent);
+    return std::clamp((requested / interval) * interval, low, high);
+}
 
 constexpr std::array kMappings = {
     CursorMapping{32652, Role::Vertical, CursorType::AutoscrollOrigin},
@@ -1022,7 +1052,12 @@ HCURSOR g_transparencySourceHandle;
 uint64_t g_transparencySourceRevision;
 ULONGLONG g_nextTransparencySourceProbe;
 uint64_t g_schemeRevision;
-IdleTransparencySettings g_idleTransparency;
+PointerTransparencySettings g_pointerTransparency;
+std::atomic<unsigned> g_activeTransparencyPercent;
+thread_local struct {
+    std::optional<unsigned> step;
+    DWORD timestamp = 0;
+} g_pointerTransparencyRequest;
 UINT g_transparencyMessage;
 std::atomic<HWND> g_transparencyWindow;
 std::condition_variable g_transparencyRestored;
@@ -2131,20 +2166,7 @@ HCURSOR LogicalCursor(HCURSOR cursor) {
     return cursor;
 }
 
-PointerGroup IdentifyPointerGroup(HCURSOR cursor) {
-    {
-        std::lock_guard lock(g_mutex);
-        for (const auto& instance : g_instances) {
-            if (instance.cursor == cursor) {
-                return PointerGroupForType(kMappings[instance.slot].type);
-            }
-        }
-    }
-    const auto match = IdentifyCursor(cursor);
-    if (match.slot != kUnknownSlot) {
-        return PointerGroupForType(kMappings[match.slot].type);
-    }
-
+PointerGroup ReadSystemPointerGroup(HCURSOR cursor) {
     ICONINFOEXW info{sizeof(info)};
     if (!GetIconInfoExW(cursor, &info)) {
         return PointerGroup::Unknown;
@@ -2166,6 +2188,31 @@ PointerGroup IdentifyPointerGroup(HCURSOR cursor) {
         }
     }
     return PointerGroup::Unknown;
+}
+
+PointerGroup PointerGroupForCursor(HCURSOR cursor, CursorMatch match) {
+    if (match.slot != kUnknownSlot) {
+        return PointerGroupForType(kMappings[match.slot].type);
+    }
+    thread_local HCURSOR classified;
+    thread_local PointerGroup group = PointerGroup::Unknown;
+    if (cursor != classified) {
+        group = ReadSystemPointerGroup(cursor);
+        classified = cursor;
+    }
+    return group;
+}
+
+PointerGroup IdentifyPointerGroup(HCURSOR cursor) {
+    {
+        std::lock_guard lock(g_mutex);
+        for (const auto& instance : g_instances) {
+            if (instance.cursor == cursor) {
+                return PointerGroupForType(kMappings[instance.slot].type);
+            }
+        }
+    }
+    return PointerGroupForCursor(cursor, IdentifyCursor(cursor));
 }
 
 HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
@@ -2251,10 +2298,48 @@ HWND PointerOwnerWindow() {
     return CursorWindowAtPointer();
 }
 
+HWND PointerOwnerOnCurrentThread() {
+    // WindowFromPoint can synchronously call a window on this thread.
+    thread_local bool lookingUp;
+    if (lookingUp) {
+        return nullptr;
+    }
+    lookingUp = true;
+    const auto window = PointerOwnerWindow();
+    lookingUp = false;
+    return GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId() ? window : nullptr;
+}
+
+bool TransparencyMessageIsCurrent(DWORD timestamp) {
+    return DWORD(GetTickCount() - timestamp) <= kTransparencyMessageMaxAgeMs;
+}
+
+// Called with g_mutex held.
+HCURSOR SelectTransparencyVariant(HCURSOR original, unsigned step, PointerGroup group, HWND window) {
+    if (!step || !window || g_stopping || !g_pointerTransparency.HasEffect() || g_processExcluded.load() ||
+        !(g_pointerTransparency.groups & GroupBit(group)) ||
+        (g_hasExclusions.load() && IsExcludedHostWindow(window))) {
+        return original;
+    }
+    CheckCursorSettings();
+    return TransparentCursorFor(original, step);
+}
+
 void ApplyPointerTransparency(HWND window, unsigned step) {
     const DWORD thread = GetCurrentThreadId();
     if (GetWindowThreadProcessId(window, nullptr) != thread) {
         return;
+    }
+    if (step == kResetTransparencyStep) {
+        g_pointerTransparencyRequest = {};
+        step = 0;
+    } else {
+        const auto owner = PointerOwnerOnCurrentThread();
+        if (!owner) {
+            return;
+        }
+        window = owner;
+        g_pointerTransparencyRequest = {step, GetTickCount()};
     }
 
     const HCURSOR current = g_getCursorOriginal();
@@ -2268,7 +2353,7 @@ void ApplyPointerTransparency(HWND window, unsigned step) {
     if (step) {
         CURSORINFO visible{sizeof(visible)};
         if (!original || !GetCursorInfo(&visible) || !(visible.flags & CURSOR_SHOWING) ||
-            visible.hCursor != current || GetWindowThreadProcessId(PointerOwnerWindow(), nullptr) != thread) {
+            visible.hCursor != current) {
             return;
         }
     }
@@ -2279,15 +2364,10 @@ void ApplyPointerTransparency(HWND window, unsigned step) {
         group = IdentifyPointerGroup(original);
         classified = original;
     }
-    HCURSOR display = original;
+    HCURSOR display;
     {
         std::lock_guard lock(g_mutex);
-        if (step && !g_stopping && g_idleTransparency.enabled && !g_processExcluded.load() &&
-            (g_idleTransparency.groups & GroupBit(group)) &&
-            (!g_hasExclusions.load() || !IsExcludedHostWindow(window))) {
-            CheckCursorSettings();
-            display = TransparentCursorFor(original, step);
-        }
+        display = SelectTransparencyVariant(original, step, group, window);
     }
     // SetCursor can synchronously call out to application code.
     if (display != current) {
@@ -2297,7 +2377,7 @@ void ApplyPointerTransparency(HWND window, unsigned step) {
     {
         std::lock_guard lock(g_mutex);
         if (display != original && selected == display) {
-            if (!g_stopping && g_idleTransparency.enabled) {
+            if (!g_stopping && g_pointerTransparency.HasEffect() && !g_processExcluded.load()) {
                 g_transparencyWindow.store(window);
                 return;
             }
@@ -2317,12 +2397,12 @@ bool HandlePointerTransparencyMessage(const MSG* message) {
         return false;
     }
     const auto step = message->wParam;
-    if (step <= kTransparencySteps &&
-        (!step || DWORD(GetTickCount() - DWORD(message->lParam)) <= 250)) {
+    if (step == kResetTransparencyStep ||
+        (step <= kTransparencySteps && TransparencyMessageIsCurrent(DWORD(message->lParam)))) {
         try {
             ApplyPointerTransparency(message->hwnd, static_cast<unsigned>(step));
         } catch (...) {
-            ApplyPointerTransparency(message->hwnd, 0);
+            ApplyPointerTransparency(message->hwnd, kResetTransparencyStep);
         }
     }
     return true;
@@ -2400,7 +2480,12 @@ HCURSOR WINAPI GetCursorHook() {
 HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
     try {
         const bool enabled = ReplacementEnabled(match);
-        if (!enabled && !g_hasInstances.load() && !g_hasTransparencyVariants.load()) {
+        const auto& request = g_pointerTransparencyRequest;
+        const auto observedStep = request.step && TransparencyMessageIsCurrent(request.timestamp)
+            ? request.step : std::nullopt;
+        const bool checkTransparency = cursor && g_transparencyMessage && !g_processExcluded.load() &&
+            observedStep.value_or(g_activeTransparencyPercent.load()) != 0;
+        if (!enabled && !checkTransparency && !g_hasInstances.load() && !g_hasTransparencyVariants.load()) {
             return g_setCursorOriginal(cursor);
         }
 
@@ -2431,6 +2516,8 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
             previousWindow = hostWindow;
             findingHostWindow = false;
         }
+        const auto pointerOwner = checkTransparency && hostReady ? PointerOwnerOnCurrentThread() : nullptr;
+        const auto pointerGroup = pointerOwner ? PointerGroupForCursor(cursor, match) : PointerGroup::Unknown;
 
         std::unique_lock lock(g_mutex);
         HCURSOR display = cursor;
@@ -2467,19 +2554,24 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
             }
         }
 
-        if (!g_stopping && g_idleTransparency.enabled && !g_processExcluded.load() &&
-            g_hasTransparencyVariants.load()) {
-            const auto* faded = FindTransparencyVariant(g_getCursorOriginal());
-            if (faded && faded->original == display) {
-                display = faded->cursor;
-            }
-        }
+        const auto base = display;
+        display = SelectTransparencyVariant(base, observedStep.value_or(g_pointerTransparency.activePercent),
+                                            pointerGroup, pointerOwner);
         ActiveCursorCall active;
         lock.unlock();
         // SetCursor emits synchronous WinEvents. No shared-state lock may span it.
         const HCURSOR previous = g_setCursorOriginal(display);
         lock.lock();
         const HCURSOR logicalPrevious = LogicalCursor(previous);
+        if (display != base && g_getCursorOriginal() == display) {
+            if (!g_stopping && g_pointerTransparency.HasEffect() && !g_processExcluded.load()) {
+                g_transparencyWindow.store(pointerOwner);
+            } else {
+                lock.unlock();
+                g_setCursorOriginal(base);
+                return logicalPrevious;
+            }
+        }
         lock.unlock();
         return logicalPrevious;
     } catch (...) {
@@ -2502,21 +2594,22 @@ HCURSOR WINAPI SetCursorHook(HCURSOR cursor) {
     }
 }
 
-IdleTransparencySettings ReadIdleTransparencySettings() {
+PointerTransparencySettings ReadPointerTransparencySettings() {
     constexpr std::array switches = {
-        std::pair{PointerGroup::Normal, L"idleTransparency.pointerTypes.normal"},
-        std::pair{PointerGroup::InputAndSelection, L"idleTransparency.pointerTypes.inputAndSelection"},
-        std::pair{PointerGroup::LinksAndButtons, L"idleTransparency.pointerTypes.linksAndButtons"},
-        std::pair{PointerGroup::MoveAndResize, L"idleTransparency.pointerTypes.moveAndResize"},
-        std::pair{PointerGroup::Autoscroll, L"idleTransparency.pointerTypes.autoscroll"},
-        std::pair{PointerGroup::BusyAndUnavailable, L"idleTransparency.pointerTypes.busyAndUnavailable"},
+        std::pair{PointerGroup::Normal, L"transparency.pointerTypes.normal"},
+        std::pair{PointerGroup::InputAndSelection, L"transparency.pointerTypes.inputAndSelection"},
+        std::pair{PointerGroup::LinksAndButtons, L"transparency.pointerTypes.linksAndButtons"},
+        std::pair{PointerGroup::MoveAndResize, L"transparency.pointerTypes.moveAndResize"},
+        std::pair{PointerGroup::Autoscroll, L"transparency.pointerTypes.autoscroll"},
+        std::pair{PointerGroup::BusyAndUnavailable, L"transparency.pointerTypes.busyAndUnavailable"},
     };
-    IdleTransparencySettings settings;
-    settings.enabled = Wh_GetIntSetting(L"idleTransparencyEnabled") != 0;
-    settings.amount = static_cast<unsigned>(std::clamp(Wh_GetIntSetting(L"idleTransparency.amount"), 0, 100));
-    settings.delayMs = 1000ULL * (std::max)(1, Wh_GetIntSetting(L"idleTransparency.delaySeconds"));
-    settings.hideMs = (std::max)(0, Wh_GetIntSetting(L"idleTransparency.hideDurationMs"));
-    settings.restoreMs = (std::max)(0, Wh_GetIntSetting(L"idleTransparency.restoreDurationMs"));
+    PointerTransparencySettings settings;
+    settings.enabled = Wh_GetIntSetting(L"transparencyEnabled") != 0;
+    settings.activePercent = static_cast<unsigned>(std::clamp(Wh_GetIntSetting(L"transparency.activePercent"), 0, 100));
+    settings.idlePercent = static_cast<unsigned>(std::clamp(Wh_GetIntSetting(L"transparency.idlePercent"), 0, 100));
+    settings.idleDelayMs = 1000ULL * (std::max)(1, Wh_GetIntSetting(L"transparency.idleDelaySeconds"));
+    settings.idleTransitionMs = (std::max)(0, Wh_GetIntSetting(L"transparency.idleTransitionMs"));
+    settings.restoreMs = (std::max)(0, Wh_GetIntSetting(L"transparency.restoreDurationMs"));
     for (const auto& [group, name] : switches) {
         if (Wh_GetIntSetting(name)) {
             settings.groups |= GroupBit(group);
@@ -2525,9 +2618,9 @@ IdleTransparencySettings ReadIdleTransparencySettings() {
     return settings;
 }
 
-IdleTransparencySettings CurrentIdleTransparencySettings() {
+PointerTransparencySettings CurrentPointerTransparencySettings() {
     std::lock_guard lock(g_mutex);
-    return g_stopping ? IdleTransparencySettings{} : g_idleTransparency;
+    return g_stopping ? PointerTransparencySettings{} : g_pointerTransparency;
 }
 
 // The shell process owns one mouse observer for the session. The callback
@@ -2546,7 +2639,7 @@ bool PostTransparency(HWND window, unsigned step) {
            PostMessageW(window, g_transparencyMessage, step, static_cast<LPARAM>(GetTickCount()));
 }
 
-DWORD WINAPI RunIdleTransparencyObserver(void*) {
+DWORD WINAPI RunPointerTransparencyObserver(void*) {
     DWORD shellPid = 0;
     while (!GetWindowThreadProcessId(GetShellWindow(), &shellPid)) {
         if (WaitForSingleObject(g_observerStop, 100) != WAIT_TIMEOUT) {
@@ -2577,8 +2670,8 @@ DWORD WINAPI RunIdleTransparencyObserver(void*) {
     POINT previousPoint{};
     const HANDLE signals[] = {g_observerStop, g_observerWake};
     for (;;) {
-        const auto settings = CurrentIdleTransparencySettings();
-        if (!settings.enabled || !settings.groups || !settings.amount) {
+        const auto settings = CurrentPointerTransparencySettings();
+        if (!settings.HasEffect()) {
             break;
         }
         const auto now = GetTickCount64();
@@ -2592,30 +2685,26 @@ DWORD WINAPI RunIdleTransparencyObserver(void*) {
         }
         const HWND owner = PointerOwnerWindow();
         if (GetWindowThreadProcessId(owner, nullptr) != GetWindowThreadProcessId(window, nullptr)) {
-            PostTransparency(window, 0);
+            PostTransparency(window, kResetTransparencyStep);
             ramp = {};
+            ramp.SetTarget(settings.activePercent, 0, now);
             previousStep = 0;
             g_observedMouseActivity = now;
         }
         window = owner;
 
         const auto elapsed = now - g_observedMouseActivity;
-        const bool idle = window && elapsed >= settings.delayMs;
-        // Reverse a transition from its current value.
-        ramp.ValueAt(now);
-        ramp.SetTarget(idle ? settings.amount : 0, idle ? settings.hideMs : settings.restoreMs, now);
-        const auto requested = ramp.ValueAt(now);
-        // Cache a fixed set of intermediate opacities plus the exact target.
-        constexpr unsigned interval = 5;
-        const auto step = requested == settings.amount ? requested : (requested / interval) * interval;
-        if (step || previousStep) {
+        const bool hasTransition = settings.activePercent != settings.idlePercent;
+        const bool idle = window && hasTransition && elapsed >= settings.idleDelayMs;
+        const auto step = PointerTransparencyStep(ramp, settings, idle, now);
+        if (step || previousStep || settings.activePercent) {
             PostTransparency(window, step);
         }
         previousStep = step;
 
         DWORD wait = ramp.InProgress(now) ? 20 : 125;
-        if (!idle && elapsed < settings.delayMs) {
-            wait = static_cast<DWORD>((std::min)(ULONGLONG(wait), settings.delayMs - elapsed));
+        if (hasTransition && !idle && elapsed < settings.idleDelayMs) {
+            wait = static_cast<DWORD>((std::min)(ULONGLONG(wait), settings.idleDelayMs - elapsed));
         }
         const auto result = MsgWaitForMultipleObjectsEx(ARRAYSIZE(signals), signals, wait,
                                                        QS_ALLINPUT, MWMO_INPUTAVAILABLE);
@@ -2626,12 +2715,12 @@ DWORD WINAPI RunIdleTransparencyObserver(void*) {
             DispatchMessageW(&message);
         }
     }
-    PostTransparency(window, 0);
+    PostTransparency(window, kResetTransparencyStep);
     UnhookWindowsHookEx(mouseHook);
     return 0;
 }
 
-void StopIdleTransparencyObserver() {
+void StopPointerTransparencyObserver() {
     if (g_observerThread) {
         SetEvent(g_observerStop);
         WaitForSingleObject(g_observerThread, INFINITE);
@@ -2642,25 +2731,25 @@ void StopIdleTransparencyObserver() {
     }
 }
 
-void UpdateIdleTransparencyObserver() {
+void UpdatePointerTransparencyObserver() {
     if (!g_transparencyMessage || !HasModuleName(ProcessImagePath(GetCurrentProcess()), L"explorer.exe")) {
         return;
     }
-    const auto settings = CurrentIdleTransparencySettings();
+    const auto settings = CurrentPointerTransparencySettings();
     std::lock_guard lock(g_observerMutex);
-    if (!settings.enabled || !settings.groups || !settings.amount) {
-        StopIdleTransparencyObserver();
+    if (!settings.HasEffect()) {
+        StopPointerTransparencyObserver();
         return;
     }
     if (g_observerThread && WaitForSingleObject(g_observerThread, 0) == WAIT_TIMEOUT) {
         SetEvent(g_observerWake);
         return;
     }
-    StopIdleTransparencyObserver();
+    StopPointerTransparencyObserver();
     g_observerStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g_observerWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (g_observerStop && g_observerWake) {
-        g_observerThread = CreateThread(nullptr, 0, RunIdleTransparencyObserver, nullptr, 0, nullptr);
+        g_observerThread = CreateThread(nullptr, 0, RunPointerTransparencyObserver, nullptr, 0, nullptr);
     }
     if (!g_observerThread) {
         if (g_observerStop) CloseHandle(g_observerStop);
@@ -2672,8 +2761,8 @@ void UpdateIdleTransparencyObserver() {
 void RestorePointerBeforeUnload() {
     const HWND window = g_transparencyWindow.load();
     if (window && GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId()) {
-        ApplyPointerTransparency(window, 0);
-    } else if (PostTransparency(window, 0)) {
+        ApplyPointerTransparency(window, kResetTransparencyStep);
+    } else if (PostTransparency(window, kResetTransparencyStep)) {
         std::unique_lock lock(g_mutex);
         g_transparencyRestored.wait_for(lock, std::chrono::milliseconds(125), [window] {
             return g_transparencyWindow.load() != window;
@@ -2726,7 +2815,7 @@ void UpdateSettings() {
     auto exclusions = ReadExcludedApplications();
     const bool processExcluded = !exclusions.empty() &&
         IsExcluded(ProcessImagePath(GetCurrentProcess()), exclusions);
-    const auto idleTransparency = ReadIdleTransparencySettings();
+    const auto pointerTransparency = ReadPointerTransparencySettings();
     std::lock_guard lock(g_mutex);
     const uint32_t changedSmoothing = g_smoothingTypes ^ smoothingTypes;
     if (changedSmoothing) {
@@ -2742,7 +2831,8 @@ void UpdateSettings() {
     g_processExcluded.store(processExcluded, std::memory_order_release);
     g_enabledTargets.store(enabledTargets, std::memory_order_release);
     g_enabledTypes.store(enabledTypes, std::memory_order_release);
-    g_idleTransparency = idleTransparency;
+    g_pointerTransparency = pointerTransparency;
+    g_activeTransparencyPercent.store(pointerTransparency.HasEffect() ? pointerTransparency.activePercent : 0);
 }
 
 }  // namespace
@@ -2760,7 +2850,7 @@ BOOL Wh_ModInit() {
         CloseSettingsWatch();
         return FALSE;
     }
-    const UINT transparencyMessage = RegisterWindowMessageW(L"Windhawk.CursorSchemeExtension.IdleTransparency.v1");
+    const UINT transparencyMessage = RegisterWindowMessageW(L"Windhawk.CursorSchemeExtension.PointerTransparency.v1");
     if (transparencyMessage &&
         WindhawkUtils::SetFunctionHook(DispatchMessageW, DispatchMessageWHook, &g_dispatchMessageWOriginal) &&
         WindhawkUtils::SetFunctionHook(DispatchMessageA, DispatchMessageAHook, &g_dispatchMessageAOriginal)) {
@@ -2770,13 +2860,13 @@ BOOL Wh_ModInit() {
 }
 
 void Wh_ModAfterInit() {
-    UpdateIdleTransparencyObserver();
+    UpdatePointerTransparencyObserver();
 }
 
 void Wh_ModSettingsChanged() {
     UpdateSettings();
-    UpdateIdleTransparencyObserver();
-    if (!CurrentIdleTransparencySettings().enabled || g_processExcluded.load()) {
+    UpdatePointerTransparencyObserver();
+    if (!CurrentPointerTransparencySettings().HasEffect() || g_processExcluded.load()) {
         RestorePointerBeforeUnload();
     }
 }
@@ -2788,7 +2878,7 @@ void Wh_ModBeforeUninit() {
     }
     {
         std::lock_guard lock(g_observerMutex);
-        StopIdleTransparencyObserver();
+        StopPointerTransparencyObserver();
     }
     RestorePointerBeforeUnload();
 }

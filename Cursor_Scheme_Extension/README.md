@@ -87,11 +87,11 @@ Under **Application exclusions**, below the family switches, add one executable 
 
 **Smoothing** has separate switches for **Autoscroll activation**, **Autoscroll arrows**, and **Selection arrows**. Autoscroll smoothing covers all eight directions.
 
-### Transparency on idle
+### Transparency
 
-Enable **Transparency on idle** to hide or fade recognized system and application pointers after a pause. Set the transparency, the delay before hiding, and separate hide and restore durations. At 0% transparency, the pointer stays fully visible. At 100%, it is hidden. Mouse movement, clicks, and scrolling restore visibility.
+Enable **Transparency** to set separate levels for recognized system and application pointers **While active** and **While idle**. At 0% the pointer is fully visible. At 100% it is hidden. Use the same value for constant transparency. The delay and transition duration control the change after a pause. Mouse movement, clicks, and scrolling return the pointer to the active level over the restore duration.
 
-**Pointer categories** selects which states fade. Autoscroll, busy, and unavailable pointers stay visible by default. **Application exclusions** also applies to transparency, including when the pointer is over an excluded window. This feature is off by default.
+**Pointer categories** selects which types use both levels. Autoscroll, busy, and unavailable pointers stay visible by default. **Application exclusions** also applies to both levels, including when the pointer is over an excluded window. This feature is off by default.
 
 Inverting pointers switch visibility at a threshold because their pixels depend on the background. Animated pointers can restart their animation as visibility changes. Transparency requires the mod in the process that owns the pointer and access to its window message queue. The mod bounds the number and total size of transparency variants it keeps per process.
 
