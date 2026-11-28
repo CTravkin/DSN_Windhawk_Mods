@@ -22,6 +22,7 @@ unsigned schemeBitmapReads;
 HCURSOR transparencyTestCursor;
 DWORD transparencyTestHotspot;
 decltype(&DefWindowProcW) defaultWindowProc = DefWindowProcW;
+unsigned nativeDefaultCursorCalls;
 PCWSTR simulatedCommandLine;
 int selectionArrowsSetting = 1;
 
@@ -49,11 +50,17 @@ int TestIntSetting(PCWSTR name, ...) {
 PCWSTR TestStringSetting(PCWSTR, ...) { return L""; }
 void TestFreeStringSetting(PCWSTR) {}
 
+LRESULT WINAPI ObservedDefaultWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_SETCURSOR) ++nativeDefaultCursorCalls;
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
 BOOL TestSetFunctionHook(void* target, void* replacement, void** original) {
+    if (original) *original = target;
     if (target == reinterpret_cast<void*>(DefWindowProcW)) {
         defaultWindowProc = reinterpret_cast<decltype(defaultWindowProc)>(replacement);
+        if (original) *original = reinterpret_cast<void*>(ObservedDefaultWindowProc);
     }
-    if (original) *original = target;
     return TRUE;
 }
 
@@ -353,6 +360,12 @@ void PointerTransparencyDelivery() {
     const auto arrow = LoadCursorW(nullptr, IDC_ARROW);
     Check(window && arrow, "dialog and standard pointer available");
     if (!window || !arrow) return;
+    const TransparencyDelivery lastFrame{window, 42, 1000};
+    Check(!lastFrame.NeedsFrame(window, 42, 1010, true), "an unchanged animation frame is skipped");
+    Check(lastFrame.NeedsFrame(window, 43, 1010, true), "a different transparency level is delivered");
+    Check(lastFrame.NeedsFrame(GetDesktopWindow(), 42, 1010, true),
+          "the new target window receives the current level");
+    Check(lastFrame.NeedsFrame(window, 42, 1125, true), "long holds still synchronize the target");
     simulatedPointerOwner = window;
     SetCursor(arrow);
     g_transparencyMessage = RegisterWindowMessageW(L"CSE.Test.PointerTransparency");
@@ -395,6 +408,17 @@ void PointerTransparencyDelivery() {
     SetCursor(arrow);
     DestroyCursor(original);
     DestroyWindow(window);
+}
+
+unsigned parentCursorRequests;
+
+LRESULT CALLBACK TransparencyParentWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_SETCURSOR) {
+        ++parentCursorRequests;
+        SetCursorHook(LoadCursorW(nullptr, IDC_IBEAM));
+        return TRUE;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
 }
 
 void PointerTransparencyLevels() {
@@ -463,9 +487,58 @@ void PointerTransparencyLevels() {
     SetCursorHook(text);
     Check(isVariant(text, active), "a different pointer type immediately receives the active transparency");
     SetCursor(text);
-    defaultWindowProc(window, WM_SETCURSOR, reinterpret_cast<WPARAM>(window),
-                      MAKELPARAM(HTCAPTION, WM_MOUSEMOVE));
+    const auto handled = defaultWindowProc(window, WM_SETCURSOR, reinterpret_cast<WPARAM>(window),
+                                           MAKELPARAM(HTCAPTION, WM_MOUSEMOVE));
     Check(isVariant(arrow, active), "native default cursor updates preserve active transparency");
+    Check(handled == TRUE, "a transformed default cursor stops further WM_SETCURSOR processing");
+    Check(nativeDefaultCursorCalls == 0, "the native opaque arrow is never selected during the update");
+
+    constexpr wchar_t parentClass[] = L"CSE.Test.TransparencyParent";
+    constexpr wchar_t childClass[] = L"CSE.Test.TransparencyChild";
+    const HINSTANCE module = GetModuleHandleW(nullptr);
+    WNDCLASSW definition{};
+    definition.lpfnWndProc = TransparencyParentWindowProc;
+    definition.hInstance = module;
+    definition.lpszClassName = parentClass;
+    definition.hCursor = text;
+    Check(RegisterClassW(&definition) != 0, "parent cursor fixture registers");
+    definition.lpfnWndProc = DefWindowProcW;
+    definition.lpszClassName = childClass;
+    definition.hCursor = arrow;
+    Check(RegisterClassW(&definition) != 0, "child cursor fixture registers");
+    const HWND parent = CreateWindowExW(0, parentClass, L"", WS_OVERLAPPEDWINDOW, 0, 0, 40, 40,
+                                        nullptr, nullptr, module, nullptr);
+    const HWND child = parent ? CreateWindowExW(0, childClass, L"", WS_CHILD, 0, 0, 20, 20,
+                                               parent, nullptr, module, nullptr) : nullptr;
+    Check(child != nullptr, "parent cursor fixture creates a child window");
+    if (child) {
+        simulatedPointerOwner = child;
+        const auto childHandled = defaultWindowProc(child, WM_SETCURSOR, reinterpret_cast<WPARAM>(child),
+                                                    MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+        Check(childHandled == TRUE && parentCursorRequests == 1 && isVariant(text, active) &&
+                  nativeDefaultCursorCalls == 0,
+              "the parent keeps its choice and receives only one cursor message");
+    }
+    if (parent) {
+        simulatedPointerOwner = parent;
+        const auto setDefault = [parent](WORD hit) {
+            return defaultWindowProc(parent, WM_SETCURSOR, reinterpret_cast<WPARAM>(parent),
+                                     MAKELPARAM(hit, WM_MOUSEMOVE));
+        };
+        Check(setDefault(HTCLIENT) == TRUE && isVariant(text, active) && nativeDefaultCursorCalls == 0,
+              "a recognized non-arrow class cursor is displayed without an opaque intermediate cursor");
+        const auto resize = LoadCursorW(nullptr, IDC_SIZENWSE);
+        setDefault(HTTOPLEFT);
+        Check(GetCursor() == resize && nativeDefaultCursorCalls == 1,
+              "disabled resize cursors retain the native default");
+        g_pointerTransparency.groups |= GroupBit(PointerGroup::MoveAndResize);
+        Check(setDefault(HTTOPLEFT) == TRUE && isVariant(resize, active) && nativeDefaultCursorCalls == 1,
+              "a recognized resize cursor is displayed without an opaque intermediate cursor");
+    }
+    simulatedPointerOwner = window;
+    if (parent) DestroyWindow(parent);
+    UnregisterClassW(parentClass, module);
+    UnregisterClassW(childClass, module);
 
     const auto deliver = [window](unsigned step) {
         Check(PostTransparency(window, step), "post a transparency step");
