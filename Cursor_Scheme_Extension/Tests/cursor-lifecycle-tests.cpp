@@ -411,10 +411,14 @@ void PointerTransparencyDelivery() {
 }
 
 unsigned parentCursorRequests;
+bool parentOverridesCursor = true;
 
 LRESULT CALLBACK TransparencyParentWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     if (message == WM_SETCURSOR) {
         ++parentCursorRequests;
+        if (!parentOverridesCursor) {
+            return defaultWindowProc(window, message, wParam, lParam);
+        }
         SetCursorHook(LoadCursorW(nullptr, IDC_IBEAM));
         return TRUE;
     }
@@ -562,6 +566,33 @@ void PointerTransparencyLevels() {
         Check(childHandled == TRUE && parentCursorRequests == 1 && isVariant(text, active) &&
                   nativeDefaultCursorCalls == 0,
               "the parent keeps its choice and receives only one cursor message");
+
+        parentOverridesCursor = false;
+        SetClassLongPtrW(parent, GCLP_HCURSOR, reinterpret_cast<LONG_PTR>(arrow));
+        SetClassLongPtrW(child, GCLP_HCURSOR, reinterpret_cast<LONG_PTR>(text));
+        const auto updateChildCursor = [child] {
+            return defaultWindowProc(child, WM_SETCURSOR, reinterpret_cast<WPARAM>(child),
+                                     MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+        };
+
+        g_activeTransparencyStep = 0;
+        SetCursor(arrow);
+        parentCursorRequests = 0;
+        updateChildCursor();
+        Check(parentCursorRequests == 1 && GetCursor() == text,
+              "Windows selects the child I-beam when the arrow parent forwards to DefWindowProc");
+
+        g_activeTransparencyStep = active;
+        SetCursor(arrow);
+        parentCursorRequests = 0;
+        nativeDefaultCursorCalls = 0;
+        const auto forwarded = updateChildCursor();
+        Check(!isVariant(arrow, active), "a forwarded default cursor must not use the parent's arrow");
+        Check(forwarded == TRUE && parentCursorRequests == 1 && isVariant(text, active) &&
+                  nativeDefaultCursorCalls == 0,
+              "the forwarded child I-beam keeps transparency without an opaque intermediate cursor");
+        SetClassLongPtrW(parent, GCLP_HCURSOR, reinterpret_cast<LONG_PTR>(text));
+        parentOverridesCursor = true;
     }
     if (parent) {
         simulatedPointerOwner = parent;
