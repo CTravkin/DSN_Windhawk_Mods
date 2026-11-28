@@ -34,20 +34,26 @@ const locales = ['en', 'ru-ru', 'es-es', 'de-de', 'pt-br', 'zh-cn'];
 const expectedTargets = ['windows', 'office', 'chromium', 'gecko', 'qt', 'excludedApplications'];
 const expectedCursors = ['link', 'resize', 'move', 'autoscrollOrigin', 'autoscrollArrows', 'selectionArrows', 'cell', 'marginSelection', 'verticalText'];
 const expectedSmoothing = ['autoscrollOrigin', 'autoscrollArrows', 'selectionArrows'];
-const expectedTransparency = ['enabled', 'parameters', 'pointerTypes'];
 const expectedParameters = ['amount', 'delaySeconds', 'hideDurationMs', 'restoreDurationMs'];
 const expectedPointerTypes = ['normal', 'inputAndSelection', 'linksAndButtons', 'moveAndResize', 'autoscroll', 'busyAndUnavailable'];
 for (const locale of locales) {
   const settings = parser.extractInitialSettings(source, locale);
-  assert.equal(JSON.stringify(settings.map(x => x.key)), JSON.stringify(['targets', 'cursors', 'smoothing', 'idleTransparency']));
-  const transparency = settings[3];
+  assert.equal(JSON.stringify(settings.map(x => x.key)),
+    JSON.stringify(['targets', 'cursors', 'smoothing', 'idleTransparencyEnabled', 'idleTransparency']));
+  const master = settings[3];
+  const transparency = settings[4];
+  assert.equal(master.value, false);
+  assert(master.name && master.description);
   for (const [group, expected] of [[settings[0], expectedTargets], [settings[1], expectedCursors], [settings[2], expectedSmoothing],
-    [transparency, expectedTransparency], [transparency.value[1], expectedParameters], [transparency.value[2], expectedPointerTypes]]) {
+    [transparency, [...expectedParameters, 'pointerTypes']], [transparency.value[4], expectedPointerTypes]]) {
     assert.equal(JSON.stringify(group.value.map(x => x.key)), JSON.stringify(expected));
   }
+  assert(transparency.value.slice(0, 4).every(setting => typeof setting.value === 'number'));
   if (locale === 'ru-ru') {
-    assert.equal(transparency.name, 'Прозрачность при бездействии');
-    assert.equal(transparency.value[2].name, 'Типы указателей');
+    assert.equal(master.name, 'Прозрачность при бездействии');
+    assert.equal(master.description, 'Указатель становится прозрачнее после паузы и возвращается к обычному виду при движении мыши, клике или прокрутке');
+    assert.equal(transparency.name, 'Параметры');
+    assert.equal(transparency.value[4].name, 'Типы указателей');
   }
   const metadata = parser.extractMetadata(source, locale);
   assert.match(metadata.version, /^\d+\.\d+\.\d+$/);
@@ -72,11 +78,10 @@ assert.equal(Object.keys(engine).length, 29);
 assert(Object.hasOwn(engine, 'cursors.selectionArrows'));
 assert(!Object.hasOwn(engine, 'cursors.downSelection'));
 const transparencyDefaults = {
-  enabled: 0,
-  'parameters.amount': 80,
-  'parameters.delaySeconds': 10,
-  'parameters.hideDurationMs': 600,
-  'parameters.restoreDurationMs': 0,
+  amount: 80,
+  delaySeconds: 10,
+  hideDurationMs: 600,
+  restoreDurationMs: 0,
   'pointerTypes.normal': 1,
   'pointerTypes.inputAndSelection': 1,
   'pointerTypes.linksAndButtons': 1,
@@ -84,11 +89,12 @@ const transparencyDefaults = {
   'pointerTypes.autoscroll': 0,
   'pointerTypes.busyAndUnavailable': 0,
 };
+assert.equal(engine.idleTransparencyEnabled, 0);
 for (const [key, value] of Object.entries(transparencyDefaults)) {
   assert.equal(engine[`idleTransparency.${key}`], value, key);
 }
 for (const [key, value] of Object.entries(engine)) {
-  if (key.startsWith('idleTransparency.parameters.')) continue;
+  if (expectedParameters.some(parameter => key === `idleTransparency.${parameter}`)) continue;
   assert(key.endsWith('[0]') ? typeof value === 'string' : value === 0 || value === 1, key);
 }
 console.log(JSON.stringify({ locales: locales.length, localizedItems, engineSettings: Object.keys(engine).length, result: 'PASS' }));

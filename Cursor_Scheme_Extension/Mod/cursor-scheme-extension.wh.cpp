@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die Zeiger des ausgewählten Windows-Schemas
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows
 // @description:zh-CN 将应用内置的鼠标指针替换为所选 Windows 方案中的指针
-// @version         1.1.0
+// @version         1.1.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 27
+// Build: 28
 
 // ==WindhawkModReadme==
 /*
@@ -348,73 +348,72 @@ Under **Application exclusions**, below the family switches, add one executable 
   $description:de-DE: "Glättet die Ränder der ersetzten Mauszeiger"
   $description:pt-BR: "Suavização das bordas dos ponteiros substitutos"
   $description:zh-CN: "平滑替换后指针的边缘"
+- idleTransparencyEnabled: false
+  $name: "Transparency on idle"
+  $name:ru-RU: "Прозрачность при бездействии"
+  $name:es-ES: "Transparencia en inactividad"
+  $name:de-DE: "Transparenz bei Inaktivität"
+  $name:pt-BR: "Transparência em inatividade"
+  $name:zh-CN: "空闲时透明"
+  $description: "The pointer becomes more transparent after a pause and reappears when you move, click, or scroll the mouse"
+  $description:ru-RU: "Указатель становится прозрачнее после паузы и возвращается к обычному виду при движении мыши, клике или прокрутке"
+  $description:es-ES: "El puntero se vuelve más transparente tras una pausa y vuelve a aparecer al mover el ratón, hacer clic o desplazarse"
+  $description:de-DE: "Der Zeiger wird nach einer Pause transparenter und erscheint wieder bei Mausbewegung, Klick oder Scrollen"
+  $description:pt-BR: "O ponteiro fica mais transparente após uma pausa e volta ao normal ao mover o mouse, clicar ou rolar"
+  $description:zh-CN: "指针在空闲后变得更透明，在移动、点击或滚动鼠标时恢复正常"
 - idleTransparency:
-  - enabled: false
-    $name: "Enable"
-    $name:ru-RU: "Включить"
-    $name:es-ES: "Activar"
-    $name:de-DE: "Aktivieren"
-    $name:pt-BR: "Ativar"
-    $name:zh-CN: "启用"
-  - parameters:
-    - amount: 80
-      $name: "Transparency (%)"
-      $name:ru-RU: "Прозрачность (%)"
-      $name:es-ES: "Transparencia (%)"
-      $name:de-DE: "Transparenz (%)"
-      $name:pt-BR: "Transparência (%)"
-      $name:zh-CN: "透明度 (%)"
-      $description: "At 0% the pointer is fully visible, at 100% it is hidden"
-      $description:ru-RU: "При 0% указатель полностью виден, при 100% — скрыт"
-      $description:es-ES: "Con 0 % el puntero es totalmente visible, con 100 % queda oculto"
-      $description:de-DE: "Bei 0 % ist der Zeiger vollständig sichtbar, bei 100 % ist er ausgeblendet"
-      $description:pt-BR: "Com 0%, o ponteiro fica totalmente visível, com 100%, fica oculto"
-      $description:zh-CN: "0% 时指针完全可见，100% 时隐藏"
-    - delaySeconds: 10
-      $name: "Delay before hiding (s)"
-      $name:ru-RU: "Задержка перед скрытием (с)"
-      $name:es-ES: "Espera antes de ocultar (s)"
-      $name:de-DE: "Verzögerung vor dem Ausblenden (s)"
-      $name:pt-BR: "Espera antes de ocultar (s)"
-      $name:zh-CN: "隐藏前延迟 (秒)"
-      $description: "Time without mouse movement, clicks, or scrolling before hiding starts"
-      $description:ru-RU: "Время без движения мыши, кликов и прокрутки до начала скрытия"
-      $description:es-ES: "Tiempo sin mover el ratón, hacer clic ni desplazarse antes de empezar a ocultar"
-      $description:de-DE: "Zeit ohne Mausbewegung, Klicks und Scrollen bis zum Beginn des Ausblendens"
-      $description:pt-BR: "Tempo sem mover o mouse, clicar ou rolar até o início do ocultamento"
-      $description:zh-CN: "开始隐藏前鼠标没有移动、点击或滚动的时间"
-    - hideDurationMs: 600
-      $name: "Hide duration (ms)"
-      $name:ru-RU: "Длительность скрытия (мс)"
-      $name:es-ES: "Duración al ocultar (ms)"
-      $name:de-DE: "Dauer des Ausblendens (ms)"
-      $name:pt-BR: "Duração para ocultar (ms)"
-      $name:zh-CN: "隐藏过渡时长 (毫秒)"
-      $description: "Time to reach the specified transparency"
-      $description:ru-RU: "Время перехода к заданной прозрачности"
-      $description:es-ES: "Tiempo para alcanzar la transparencia elegida"
-      $description:de-DE: "Zeit bis zur eingestellten Transparenz"
-      $description:pt-BR: "Tempo para atingir a transparência definida"
-      $description:zh-CN: "达到设定透明度所需的时间"
-    - restoreDurationMs: 0
-      $name: "Restore duration (ms)"
-      $name:ru-RU: "Длительность восстановления (мс)"
-      $name:es-ES: "Duración al restaurar (ms)"
-      $name:de-DE: "Dauer des Einblendens (ms)"
-      $name:pt-BR: "Duração da restauração (ms)"
-      $name:zh-CN: "恢复时长 (毫秒)"
-      $description: "Time to restore normal visibility, 0 for instant restoration"
-      $description:ru-RU: "Время возврата к обычному виду, 0 — мгновенно"
-      $description:es-ES: "Tiempo para volver a la visibilidad normal, 0 para restaurar al instante"
-      $description:de-DE: "Zeit bis zur normalen Sichtbarkeit, 0 für sofortige Wiederherstellung"
-      $description:pt-BR: "Tempo para voltar à visibilidade normal, 0 para restaurar de imediato"
-      $description:zh-CN: "恢复正常可见度所需的时间，0 表示立即恢复"
-    $name: "Parameters"
-    $name:ru-RU: "Параметры"
-    $name:es-ES: "Parámetros"
-    $name:de-DE: "Parameter"
-    $name:pt-BR: "Parâmetros"
-    $name:zh-CN: "参数"
+  - amount: 80
+    $name: "Transparency (%)"
+    $name:ru-RU: "Прозрачность (%)"
+    $name:es-ES: "Transparencia (%)"
+    $name:de-DE: "Transparenz (%)"
+    $name:pt-BR: "Transparência (%)"
+    $name:zh-CN: "透明度 (%)"
+    $description: "At 0% the pointer is fully visible, at 100% it is hidden"
+    $description:ru-RU: "При 0% указатель полностью виден, при 100% — скрыт"
+    $description:es-ES: "Con 0 % el puntero es totalmente visible, con 100 % queda oculto"
+    $description:de-DE: "Bei 0 % ist der Zeiger vollständig sichtbar, bei 100 % ist er ausgeblendet"
+    $description:pt-BR: "Com 0%, o ponteiro fica totalmente visível, com 100%, fica oculto"
+    $description:zh-CN: "0% 时指针完全可见，100% 时隐藏"
+  - delaySeconds: 10
+    $name: "Delay before hiding (s)"
+    $name:ru-RU: "Задержка перед скрытием (с)"
+    $name:es-ES: "Espera antes de ocultar (s)"
+    $name:de-DE: "Verzögerung vor dem Ausblenden (s)"
+    $name:pt-BR: "Espera antes de ocultar (s)"
+    $name:zh-CN: "隐藏前延迟 (秒)"
+    $description: "Time without mouse movement, clicks, or scrolling before hiding starts"
+    $description:ru-RU: "Время без движения мыши, кликов и прокрутки до начала скрытия"
+    $description:es-ES: "Tiempo sin mover el ratón, hacer clic ni desplazarse antes de empezar a ocultar"
+    $description:de-DE: "Zeit ohne Mausbewegung, Klicks und Scrollen bis zum Beginn des Ausblendens"
+    $description:pt-BR: "Tempo sem mover o mouse, clicar ou rolar até o início do ocultamento"
+    $description:zh-CN: "开始隐藏前鼠标没有移动、点击或滚动的时间"
+  - hideDurationMs: 600
+    $name: "Hide duration (ms)"
+    $name:ru-RU: "Длительность скрытия (мс)"
+    $name:es-ES: "Duración al ocultar (ms)"
+    $name:de-DE: "Dauer des Ausblendens (ms)"
+    $name:pt-BR: "Duração para ocultar (ms)"
+    $name:zh-CN: "隐藏过渡时长 (毫秒)"
+    $description: "Time to reach the specified transparency"
+    $description:ru-RU: "Время перехода к заданной прозрачности"
+    $description:es-ES: "Tiempo para alcanzar la transparencia elegida"
+    $description:de-DE: "Zeit bis zur eingestellten Transparenz"
+    $description:pt-BR: "Tempo para atingir a transparência definida"
+    $description:zh-CN: "达到设定透明度所需的时间"
+  - restoreDurationMs: 0
+    $name: "Restore duration (ms)"
+    $name:ru-RU: "Длительность восстановления (мс)"
+    $name:es-ES: "Duración al restaurar (ms)"
+    $name:de-DE: "Dauer des Einblendens (ms)"
+    $name:pt-BR: "Duração da restauração (ms)"
+    $name:zh-CN: "恢复时长 (毫秒)"
+    $description: "Time to restore normal visibility, 0 for instant restoration"
+    $description:ru-RU: "Время возврата к обычному виду, 0 — мгновенно"
+    $description:es-ES: "Tiempo para volver a la visibilidad normal, 0 para restaurar al instante"
+    $description:de-DE: "Zeit bis zur normalen Sichtbarkeit, 0 für sofortige Wiederherstellung"
+    $description:pt-BR: "Tempo para voltar à visibilidade normal, 0 para restaurar de imediato"
+    $description:zh-CN: "恢复正常可见度所需的时间，0 表示立即恢复"
   - pointerTypes:
     - normal: true
       $name: "Normal pointer"
@@ -500,18 +499,12 @@ Under **Application exclusions**, below the family switches, add one executable 
     $name:de-DE: "Zeigertypen"
     $name:pt-BR: "Tipos de ponteiro"
     $name:zh-CN: "指针类型"
-  $name: "Transparency on idle"
-  $name:ru-RU: "Прозрачность при бездействии"
-  $name:es-ES: "Transparencia en inactividad"
-  $name:de-DE: "Transparenz bei Inaktivität"
-  $name:pt-BR: "Transparência em inatividade"
-  $name:zh-CN: "空闲时透明"
-  $description: "The pointer becomes more transparent after a pause and reappears when you move, click, or scroll the mouse"
-  $description:ru-RU: "Указатель становится прозрачнее после паузы и возвращается к обычному виду при движении мыши, клике или прокрутке"
-  $description:es-ES: "El puntero se vuelve más transparente tras una pausa y vuelve a aparecer al mover el ratón, hacer clic o desplazarse"
-  $description:de-DE: "Der Zeiger wird nach einer Pause transparenter und erscheint wieder bei Mausbewegung, Klick oder Scrollen"
-  $description:pt-BR: "O ponteiro fica mais transparente após uma pausa e volta ao normal ao mover o mouse, clicar ou rolar"
-  $description:zh-CN: "指针在空闲后变得更透明，在移动、点击或滚动鼠标时恢复正常"
+  $name: "Parameters"
+  $name:ru-RU: "Параметры"
+  $name:es-ES: "Parámetros"
+  $name:de-DE: "Parameter"
+  $name:pt-BR: "Parâmetros"
+  $name:zh-CN: "参数"
 */
 // ==/WindhawkModSettings==
 
@@ -2494,11 +2487,11 @@ IdleTransparencySettings ReadIdleTransparencySettings() {
         std::pair{PointerGroup::BusyAndUnavailable, L"idleTransparency.pointerTypes.busyAndUnavailable"},
     };
     IdleTransparencySettings settings;
-    settings.enabled = Wh_GetIntSetting(L"idleTransparency.enabled") != 0;
-    settings.amount = static_cast<unsigned>(std::clamp(Wh_GetIntSetting(L"idleTransparency.parameters.amount"), 0, 100));
-    settings.delayMs = 1000ULL * (std::max)(1, Wh_GetIntSetting(L"idleTransparency.parameters.delaySeconds"));
-    settings.hideMs = (std::max)(0, Wh_GetIntSetting(L"idleTransparency.parameters.hideDurationMs"));
-    settings.restoreMs = (std::max)(0, Wh_GetIntSetting(L"idleTransparency.parameters.restoreDurationMs"));
+    settings.enabled = Wh_GetIntSetting(L"idleTransparencyEnabled") != 0;
+    settings.amount = static_cast<unsigned>(std::clamp(Wh_GetIntSetting(L"idleTransparency.amount"), 0, 100));
+    settings.delayMs = 1000ULL * (std::max)(1, Wh_GetIntSetting(L"idleTransparency.delaySeconds"));
+    settings.hideMs = (std::max)(0, Wh_GetIntSetting(L"idleTransparency.hideDurationMs"));
+    settings.restoreMs = (std::max)(0, Wh_GetIntSetting(L"idleTransparency.restoreDurationMs"));
     for (const auto& [group, name] : switches) {
         if (Wh_GetIntSetting(name)) {
             settings.groups |= GroupBit(group);
