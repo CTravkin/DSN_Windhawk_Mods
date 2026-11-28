@@ -1,6 +1,7 @@
 #include <windhawk_api.h>
 #include <atomic>
 #include <cstdio>
+#include <future>
 #include <string>
 
 HCURSOR WINAPI ObservedSetCursor(HCURSOR cursor);
@@ -16,6 +17,10 @@ ULONGLONG simulatedTime = 1000;
 HWND simulatedWindowAtPointer;
 HWND observedHostRoot;
 HWND simulatedPointerOwner;
+HWND observerFixture;
+unsigned observerLookups;
+UINT observerTestMessage;
+unsigned observerFrames;
 bool simulateScheme;
 HCURSOR schemeCursor;
 unsigned schemeBitmapReads;
@@ -25,6 +30,7 @@ decltype(&DefWindowProcW) defaultWindowProc = DefWindowProcW;
 unsigned nativeDefaultCursorCalls;
 PCWSTR simulatedCommandLine;
 int selectionArrowsSetting = 1;
+int transparencyPercentSetting;
 
 LPWSTR WINAPI TestCommandLine() {
     return simulatedCommandLine ? const_cast<LPWSTR>(simulatedCommandLine) : GetCommandLineW();
@@ -43,7 +49,14 @@ BOOL WINAPI TestIconInfo(HICON cursor, PICONINFO info) {
 }
 
 int TestIntSetting(PCWSTR name, ...) {
-    if (std::wstring_view(name).starts_with(L"transparency")) return 0;
+    const std::wstring_view setting(name);
+    if (setting == L"transparencyEnabled" || setting == L"transparency.pointerTypes.normal") {
+        return transparencyPercentSetting != 0;
+    }
+    if (setting == L"transparency.activePercent" || setting == L"transparency.idlePercent") {
+        return transparencyPercentSetting;
+    }
+    if (setting.starts_with(L"transparency")) return 0;
     return wcscmp(name, L"cursors.selectionArrows") == 0 ? selectionArrowsSetting : 1;
 }
 
@@ -70,11 +83,26 @@ HWND WINAPI TestGetAncestor(HWND window, UINT flags) {
 }
 
 HWND WINAPI TestWindowFromPoint(POINT point) {
+    if (observerFixture) {
+        ++observerLookups;
+        return observerFixture;
+    }
     return simulateHostLookup ? HostLookupReentry() : WindowFromPoint(point);
 }
 
+HWND WINAPI TestShellWindow() {
+    return observerFixture ? observerFixture : GetShellWindow();
+}
+
+BOOL WINAPI TestPostMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (observerFixture && window == observerFixture && message == observerTestMessage && wParam < 256) {
+        ++observerFrames;
+    }
+    return PostMessageW(window, message, wParam, lParam);
+}
+
 BOOL WINAPI TestCursorPosition(LPPOINT point) {
-    if (!simulateHostLookup) return GetCursorPos(point);
+    if (!simulateHostLookup && !observerFixture) return GetCursorPos(point);
     *point = {};
     return TRUE;
 }
@@ -85,7 +113,7 @@ BOOL WINAPI TestGuiThreadInfo(DWORD thread, PGUITHREADINFO info) {
         info->hwndCapture = simulatedPointerOwner;
         return TRUE;
     }
-    if (!simulateHostLookup) return GetGUIThreadInfo(thread, info);
+    if (!simulateHostLookup && !observerFixture) return GetGUIThreadInfo(thread, info);
     *info = {sizeof(*info)};
     return TRUE;
 }
@@ -144,6 +172,8 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #define CreateThread TestCreateThread
 #define CreateWindowExW TestCreateWindow
 #define WindowFromPoint TestWindowFromPoint
+#define GetShellWindow TestShellWindow
+#define PostMessageW TestPostMessage
 #define GetCursorPos TestCursorPosition
 #define GetGUIThreadInfo TestGuiThreadInfo
 #define GetCursorInfo TestCursorInfo
@@ -173,6 +203,8 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #undef GetGUIThreadInfo
 #undef GetCursorInfo
 #undef WindowFromPoint
+#undef GetShellWindow
+#undef PostMessageW
 #undef GetCursorPos
 #undef CreateWindowExW
 #undef CreateThread
@@ -361,11 +393,24 @@ void PointerTransparencyDelivery() {
     Check(window && arrow, "dialog and standard pointer available");
     if (!window || !arrow) return;
     const TransparencyDelivery lastFrame{window, 42, 1000};
-    Check(!lastFrame.NeedsFrame(window, 42, 1010, true), "an unchanged animation frame is skipped");
-    Check(lastFrame.NeedsFrame(window, 43, 1010, true), "a different transparency level is delivered");
-    Check(lastFrame.NeedsFrame(GetDesktopWindow(), 42, 1010, true),
+    Check(!lastFrame.NeedsFrame(window, 42, 1010), "an unchanged level is skipped between syncs");
+    Check(lastFrame.NeedsFrame(window, 43, 1010), "a different transparency level is delivered");
+    Check(lastFrame.NeedsFrame(window, 0, 1010), "restoring to the original level is delivered");
+    Check(lastFrame.NeedsFrame(GetDesktopWindow(), 42, 1010),
           "the new target window receives the current level");
-    Check(lastFrame.NeedsFrame(window, 42, 1125, true), "long holds still synchronize the target");
+    Check(lastFrame.NeedsFrame(window, 42, 1125), "long holds still synchronize the target");
+    transparencyPercentSetting = 40;
+    UpdateSettings();
+    std::unique_lock cursorLock(g_mutex);
+    auto observerSettings = std::async(std::launch::async, CurrentPointerTransparencySettings);
+    const bool observerCanRead = observerSettings.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
+    cursorLock.unlock();
+    const auto observed = observerSettings.get();
+    Check(observerCanRead && observed.HasEffect() && observed.activePercent == 40 && observed.idlePercent == 40,
+          "the mouse observer reads published settings while the cursor lock is held");
+    transparencyPercentSetting = 0;
+    UpdateSettings();
+    Check(!CurrentPointerTransparencySettings().HasEffect(), "disabling transparency updates the observer snapshot");
     simulatedPointerOwner = window;
     SetCursor(arrow);
     g_transparencyMessage = RegisterWindowMessageW(L"CSE.Test.PointerTransparency");
@@ -408,6 +453,54 @@ void PointerTransparencyDelivery() {
     SetCursor(arrow);
     DestroyCursor(original);
     DestroyWindow(window);
+}
+
+void PointerTransparencyObserverLoad() {
+    observerFixture = AppWindow();
+    g_observerStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    g_observerWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    g_transparencyMessage = observerTestMessage = RegisterWindowMessageW(L"CSE.Test.ObserverLoad");
+    Check(observerFixture && g_observerStop && g_observerWake && observerTestMessage,
+          "observer stress fixtures are available");
+    if (!observerFixture || !g_observerStop || !g_observerWake || !observerTestMessage) return;
+
+    transparencyPercentSetting = 40;
+    UpdateSettings();
+    const auto hookCount = threadHookRegistrations;
+    const auto threadId = GetCurrentThreadId();
+    const HANDLE stop = g_observerStop;
+    const auto started = std::chrono::steady_clock::now();
+    auto sender = std::async(std::launch::async, [=] {
+        constexpr unsigned wakeups = 2000;
+        auto next = std::chrono::steady_clock::now();
+        unsigned posted = 0;
+        for (unsigned i = 0; i < wakeups; ++i) {
+            while (std::chrono::steady_clock::now() < next) {
+                Sleep(0);
+            }
+            posted += PostThreadMessageW(threadId, WM_APP, 0, 0) != FALSE;
+            next += std::chrono::microseconds(125);
+        }
+        SetEvent(stop);
+        return posted;
+    });
+    RunPointerTransparencyObserver(nullptr);
+    const auto posted = sender.get();
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started).count();
+    std::printf("observer input: %u wakes, %u owner lookups, %u level posts in %lld ms\n",
+                posted, observerLookups, observerFrames, static_cast<long long>(elapsed));
+    Check(posted == 2000, "all synthetic input wakeups are enqueued");
+    Check(observerLookups > 0 && observerLookups <= elapsed / 10 + 3,
+          "frequent queue wakeups do not exceed the observer frame rate");
+    Check(observerFrames > 0 && observerFrames <= elapsed / 125 + 2,
+          "the constant level follows the periodic synchronization cadence");
+    Check(threadHookRegistrations == hookCount, "constant transparency needs no low-level mouse hook");
+    CloseHandle(g_observerWake);
+    CloseHandle(g_observerStop);
+    DestroyWindow(observerFixture);
+    g_observerStop = g_observerWake = nullptr;
+    observerFixture = nullptr;
 }
 
 unsigned parentCursorRequests;
@@ -598,7 +691,7 @@ void PointerTransparencyLevels() {
         simulatedPointerOwner = parent;
         const auto setDefault = [parent](WORD hit) {
             return defaultWindowProc(parent, WM_SETCURSOR, reinterpret_cast<WPARAM>(parent),
-                                     MAKELPARAM(hit, WM_MOUSEMOVE));
+                                     MAKELPARAM(hit, hit == HTCLIENT ? WM_MOUSEMOVE : WM_NCMOUSEMOVE));
         };
         Check(setDefault(HTCLIENT) == TRUE && isVariant(text, active) && nativeDefaultCursorCalls == 0,
               "a recognized non-arrow class cursor is displayed without an opaque intermediate cursor");
@@ -609,6 +702,28 @@ void PointerTransparencyLevels() {
         g_pointerTransparency.groups |= GroupBit(PointerGroup::MoveAndResize);
         Check(setDefault(HTTOPLEFT) == TRUE && isVariant(resize, active) && nativeDefaultCursorCalls == 1,
               "a recognized resize cursor is displayed without an opaque intermediate cursor");
+
+        SetWindowLongPtrW(parent, GWL_STYLE, WS_POPUP);
+        g_pointerTransparency.groups &= ~GroupBit(PointerGroup::MoveAndResize);
+        SetCursor(text);
+        DefWindowProcW(parent, WM_SETCURSOR, reinterpret_cast<WPARAM>(parent),
+                       MAKELPARAM(HTTOPLEFT, WM_NCMOUSEMOVE));
+        Check(GetCursor() == resize, "Windows selects the diagonal resize cursor for the borderless fixture");
+        SetCursor(text);
+        setDefault(HTTOPLEFT);
+        Check(GetCursor() == resize, "a borderless window retains the native resize cursor with the category off");
+        g_pointerTransparency.groups |= GroupBit(PointerGroup::MoveAndResize);
+        Check(setDefault(HTTOPLEFT) == TRUE && isVariant(resize, active),
+              "a borderless window keeps its resize cursor with the category on");
+        if (child) {
+            SetWindowLongPtrW(child, GWL_STYLE, GetWindowLongPtrW(child, GWL_STYLE) | WS_THICKFRAME);
+            simulatedPointerOwner = child;
+            parentCursorRequests = 0;
+            const auto result = defaultWindowProc(child, WM_SETCURSOR, reinterpret_cast<WPARAM>(child),
+                                                  MAKELPARAM(HTTOPLEFT, WM_NCMOUSEMOVE));
+            Check(result == TRUE && isVariant(resize, active) && parentCursorRequests == 0,
+                  "the child resize cursor stays transparent without dispatching to the parent");
+        }
     }
     simulatedPointerOwner = window;
     if (parent) DestroyWindow(parent);
@@ -1146,6 +1261,7 @@ int main(int argc, char** argv) {
     else if (test == "pointer-transparency-color") PointerTransparencyColor();
     else if (test == "pointer-transparency-refresh") PointerTransparencyRefresh();
     else if (test == "pointer-transparency-delivery") PointerTransparencyDelivery();
+    else if (test == "pointer-transparency-observer-load") PointerTransparencyObserverLoad();
     else if (test == "pointer-transparency-levels") PointerTransparencyLevels();
     else if (test == "pointer-transparency-reconfigure") PointerTransparencyReconfigure();
     else return 2;

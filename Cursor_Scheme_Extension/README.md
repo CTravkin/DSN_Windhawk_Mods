@@ -51,9 +51,10 @@ Some of this mod's features may overlap with the following mods:
 
 - [Chromium Cursor Remap](https://windhawk.net/mods/chromium-cursor-remap) — additional cursor replacement in Chromium and Electron.
 - [Cursor Override](https://windhawk.net/mods/cursor-override) — additional cursor replacement using `.cur` and `.ani` files.
-- [Cursor Idle Fade](https://windhawk.net/mods/cursor-idle-fade) — fades standard Windows pointers after a pause. When using both mods, turn off **Transparency** in Cursor Scheme Extension.
+- [Cursor Idle Fade](https://windhawk.net/mods/cursor-idle-fade) — fades standard Windows cursors after a pause by updating them system-wide.
+- [Cursor auto-hide on idle](https://windhawk.net/mods/cursor-auto-hide) — hides standard Windows cursors after a pause and restores them on movement or click.
 
-Do not use multiple mods to replace the same cursors in the same application: the final cursor appearance may depend on the order in which replacements are applied.
+When multiple mods replace the same cursors in one application, the final appearance can depend on the order of the replacements. When using a mod that also changes cursor visibility, turn off **Transparency** in Cursor Scheme Extension.
 
 ## Operations
 

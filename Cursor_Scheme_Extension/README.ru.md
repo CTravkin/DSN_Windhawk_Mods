@@ -51,9 +51,10 @@ Cursor Scheme Extension заменяет встроенные курсоры п�
 
 - [Chromium Cursor Remap](https://windhawk.net/mods/chromium-cursor-remap) — подмена дополнительных курсоров Chromium и Electron.
 - [Cursor Override](https://windhawk.net/mods/cursor-override) — подмена дополнительных курсоров файлами `.cur` и `.ani`.
-- [Cursor Idle Fade](https://windhawk.net/mods/cursor-idle-fade) — плавно снижает видимость стандартных курсоров Windows после паузы. При совместном использовании выключите **Прозрачность** в Cursor Scheme Extension.
+- [Cursor Idle Fade](https://windhawk.net/mods/cursor-idle-fade) — после паузы плавно меняет прозрачность стандартных курсоров Windows на уровне системы.
+- [Cursor auto-hide on idle](https://windhawk.net/mods/cursor-auto-hide) — скрывает стандартные курсоры Windows после паузы и возвращает их при движении мыши или клике.
 
-Не следует одновременно подменять одинаковые курсоры несколькими модами в одном приложении: итоговый вид курсора может зависеть от порядка применения подмен.
+Если несколько модов подменяют одни и те же курсоры в приложении, их итоговый вид может зависеть от порядка подмен. При использовании другого мода, который меняет видимость курсоров, выключите **Прозрачность** в Cursor Scheme Extension.
 
 ## Эксплуатация
 

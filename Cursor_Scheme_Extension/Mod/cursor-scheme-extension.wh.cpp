@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.2.10
+// @version         1.2.12
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 41
+// Build: 43
 
 // ==WindhawkModReadme==
 /*
@@ -74,9 +74,10 @@ Some of this mod's features may overlap with the following mods:
 
 - [Chromium Cursor Remap](https://windhawk.net/mods/chromium-cursor-remap) — additional cursor replacement in Chromium and Electron.
 - [Cursor Override](https://windhawk.net/mods/cursor-override) — additional cursor replacement using `.cur` and `.ani` files.
-- [Cursor Idle Fade](https://windhawk.net/mods/cursor-idle-fade) — fades standard Windows pointers after a pause. When using both mods, turn off **Transparency** in Cursor Scheme Extension.
+- [Cursor Idle Fade](https://windhawk.net/mods/cursor-idle-fade) — fades standard Windows cursors after a pause by updating them system-wide.
+- [Cursor auto-hide on idle](https://windhawk.net/mods/cursor-auto-hide) — hides standard Windows cursors after a pause and restores them on movement or click.
 
-Do not use multiple mods to replace the same cursors in the same application: the final cursor appearance may depend on the order in which replacements are applied.
+When multiple mods replace the same cursors in one application, the final appearance can depend on the order of the replacements. When using a mod that also changes cursor visibility, turn off **Transparency** in Cursor Scheme Extension.
 
 ## Usage
 
@@ -1095,6 +1096,8 @@ thread_local struct {
 UINT g_transparencyMessage;
 std::atomic<HWND> g_transparencyWindow;
 std::condition_variable g_transparencyRestored;
+std::mutex g_observerSettingsMutex;
+PointerTransparencySettings g_observerSettings;
 std::mutex g_observerMutex;
 HANDLE g_observerStop;
 HANDLE g_observerWake;
@@ -2435,27 +2438,28 @@ void ApplyPointerTransparency(HWND window, unsigned step) {
     }
 }
 
-HCURSOR DefaultCursorForHit(HWND owner, int hit, LONG_PTR style) {
+HCURSOR DefaultCursorForHit(HWND owner, int hit) {
     if (hit == HTCLIENT) {
         // A class without a cursor leaves the current cursor to the application.
         return reinterpret_cast<HCURSOR>(GetClassLongPtrW(owner, GCLP_HCURSOR));
     }
-    WORD cursorId = kArrowId;
-    if (style & WS_THICKFRAME) {
-        switch (hit) {
-        case HTLEFT: case HTRIGHT:
-            cursorId = kHorizontalResizeId;
-            break;
-        case HTTOP: case HTBOTTOM:
-            cursorId = kVerticalResizeId;
-            break;
-        case HTTOPLEFT: case HTBOTTOMRIGHT:
-            cursorId = kNwseResizeId;
-            break;
-        case HTTOPRIGHT: case HTBOTTOMLEFT:
-            cursorId = kNeswResizeId;
-            break;
-        }
+    WORD cursorId;
+    switch (hit) {
+    case HTLEFT: case HTRIGHT:
+        cursorId = kHorizontalResizeId;
+        break;
+    case HTTOP: case HTBOTTOM:
+        cursorId = kVerticalResizeId;
+        break;
+    case HTTOPLEFT: case HTBOTTOMRIGHT:
+        cursorId = kNwseResizeId;
+        break;
+    case HTTOPRIGHT: case HTBOTTOMLEFT:
+        cursorId = kNeswResizeId;
+        break;
+    default:
+        cursorId = kArrowId;
+        break;
     }
     return LoadCursorW(nullptr, MAKEINTRESOURCEW(cursorId));
 }
@@ -2471,13 +2475,14 @@ bool SelectTransparentDefaultCursor(HWND window, HWND owner, WPARAM wParam, LPAR
     if (GetWindowThreadProcessId(window, nullptr) != thread) {
         return false;
     }
-    const auto style = GetWindowLongPtrW(window, GWL_STYLE);
-    const HWND parent = style & WS_CHILD ? GetParent(window) : nullptr;
+    const bool sizingBorder = hit >= HTSIZEFIRST && hit <= HTSIZELAST;
+    const HWND parent = !sizingBorder && (GetWindowLongPtrW(window, GWL_STYLE) & WS_CHILD)
+        ? GetParent(window) : nullptr;
     if (parent && GetWindowThreadProcessId(parent, nullptr) != thread) {
         return false;
     }
     // The cursor owner in WM_SETCURSOR stays the same when the message reaches a parent.
-    const HCURSOR original = DefaultCursorForHit(owner, hit, style);
+    const HCURSOR original = DefaultCursorForHit(owner, hit);
     if (!original) {
         return false;
     }
@@ -2490,8 +2495,8 @@ bool SelectTransparentDefaultCursor(HWND window, HWND owner, WPARAM wParam, LPAR
     if (display == original) {
         return false;
     }
-    // Preserve the WM_SETCURSOR parent-first contract. When the parent defers,
-    // select the transparent cursor without first displaying the opaque one.
+    // Windows handles sizing borders directly and otherwise offers the message
+    // to the parent before setting the default cursor.
     if (!parent || !SendMessageW(parent, WM_SETCURSOR, wParam, lParam)) {
         DisplayPointerTransparency(owner, g_getCursorOriginal(), original, display);
     }
@@ -2759,8 +2764,14 @@ PointerTransparencySettings ReadPointerTransparencySettings() {
 }
 
 PointerTransparencySettings CurrentPointerTransparencySettings() {
-    std::lock_guard lock(g_mutex);
-    return g_stopping ? PointerTransparencySettings{} : g_pointerTransparency;
+    std::lock_guard lock(g_observerSettingsMutex);
+    return g_observerSettings;
+}
+
+void PublishObserverSettings(const PointerTransparencySettings& settings) {
+    // The mouse-hook thread only contends with snapshot publication, never cursor rendering.
+    std::lock_guard lock(g_observerSettingsMutex);
+    g_observerSettings = settings;
 }
 
 // The shell process owns one mouse observer for the session. The callback
@@ -2789,12 +2800,33 @@ struct TransparencyDelivery {
     unsigned step = 0;
     ULONGLONG time = 0;
 
-    bool NeedsFrame(HWND target, unsigned level, ULONGLONG now, bool animating) const {
-        // Skip identical animation frames and retain occasional synchronization
-        // if a level is held for a long time.
-        return !animating || window != target || step != level || now - time >= kTransparencySyncMs;
+    bool NeedsFrame(HWND target, unsigned level, ULONGLONG now) const {
+        return window != target || step != level || now - time >= kTransparencySyncMs;
     }
 };
+
+bool WaitForTransparencyUpdate(const HANDLE* signals, DWORD count, DWORD wait) {
+    const auto nextInputUpdate = TransparencyTimeMs() + (std::min)(wait, kTransparencyFrameMs);
+    for (;;) {
+        const auto result = MsgWaitForMultipleObjectsEx(count, signals, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (result == WAIT_OBJECT_0 || result == WAIT_FAILED) {
+            return false;
+        }
+        // Keep pumping low-level mouse callbacks without doing an owner lookup for each one.
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            DispatchMessageW(&message);
+        }
+        if (result != WAIT_OBJECT_0 + count) {
+            return true;
+        }
+        const auto now = TransparencyTimeMs();
+        if (now >= nextInputUpdate) {
+            return true;
+        }
+        wait = static_cast<DWORD>(nextInputUpdate - now);
+    }
+}
 
 DWORD WINAPI RunPointerTransparencyObserver(void*) {
     DWORD shellPid = 0;
@@ -2814,19 +2846,15 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
                             reinterpret_cast<PCWSTR>(&ObserveMouseActivity), &module)) {
         return 0;
     }
-    const HHOOK mouseHook = SetWindowsHookExW(WH_MOUSE_LL, ObserveMouseActivity, module, 0);
-    if (!mouseHook) {
-        return 0;
-    }
-
+    HHOOK mouseHook = nullptr;
     const HANDLE frameTimer = CreateWaitableTimerExW(nullptr, nullptr,
         CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_MODIFY_STATE | SYNCHRONIZE);
     bool frameTimerRunning = false;
     g_observedMouseActivity = TransparencyTimeMs();
     TransparencyRamp ramp;
     HWND window = nullptr;
-    unsigned previousStep = 0;
-    TransparencyDelivery lastDelivery;
+    unsigned lastPostedStep = 0;
+    TransparencyDelivery lastAttempt;
     bool havePoint = false;
     POINT previousPoint{};
     const HANDLE signals[] = {g_observerStop, g_observerWake, frameTimer};
@@ -2836,6 +2864,17 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
             break;
         }
         const auto now = TransparencyTimeMs();
+        const bool hasTransition = settings.activePercent != settings.idlePercent;
+        if (hasTransition && !mouseHook) {
+            mouseHook = SetWindowsHookExW(WH_MOUSE_LL, ObserveMouseActivity, module, 0);
+            if (!mouseHook) {
+                break;
+            }
+            g_observedMouseActivity = now;
+        } else if (!hasTransition && mouseHook) {
+            UnhookWindowsHookEx(mouseHook);
+            mouseHook = nullptr;
+        }
         POINT point{};
         if (GetCursorPos(&point)) {
             if (havePoint && (point.x != previousPoint.x || point.y != previousPoint.y)) {
@@ -2848,22 +2887,23 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
         if (GetWindowThreadProcessId(owner, nullptr) != GetWindowThreadProcessId(window, nullptr)) {
             PostTransparency(window, kResetTransparencyStep);
             ramp.SnapTo(TransparencyStepForPercent(settings.activePercent), now);
-            previousStep = 0;
+            lastPostedStep = 0;
             g_observedMouseActivity = now;
         }
         window = owner;
 
         const auto elapsed = now >= g_observedMouseActivity ? now - g_observedMouseActivity : 0;
-        const bool hasTransition = settings.activePercent != settings.idlePercent;
         const bool idle = window && hasTransition && elapsed >= settings.idleDelayMs;
         const auto step = PointerTransparencyStep(ramp, settings, idle, now);
         const bool animating = ramp.InProgress(now);
-        if ((step || previousStep || settings.activePercent) &&
-            lastDelivery.NeedsFrame(window, step, now, animating) &&
-            PostTransparency(window, step)) {
-            lastDelivery = {window, step, now};
+        if (window && (step || lastPostedStep || settings.activePercent) &&
+            lastAttempt.NeedsFrame(window, step, now)) {
+            // Throttle failed attempts too. Keep restoration pending until a zero level is posted.
+            lastAttempt = {window, step, now};
+            if (!IsHungAppWindow(window) && PostTransparency(window, step)) {
+                lastPostedStep = step;
+            }
         }
-        previousStep = step;
 
         if (frameTimer && animating && !frameTimerRunning) {
             LARGE_INTEGER firstFrame{};
@@ -2878,20 +2918,17 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
         if (hasTransition && !idle && elapsed < settings.idleDelayMs) {
             wait = static_cast<DWORD>((std::min)(ULONGLONG(wait), settings.idleDelayMs - elapsed));
         }
-        const auto result = MsgWaitForMultipleObjectsEx(frameTimerRunning ? 3 : 2, signals, wait,
-                                                       QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        if (result == WAIT_OBJECT_0 || result == WAIT_FAILED) {
+        if (!WaitForTransparencyUpdate(signals, frameTimerRunning ? 3 : 2, wait)) {
             break;
-        }
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            DispatchMessageW(&message);
         }
     }
     PostTransparency(window, kResetTransparencyStep);
     if (frameTimer) {
         CloseHandle(frameTimer);
     }
-    UnhookWindowsHookEx(mouseHook);
+    if (mouseHook) {
+        UnhookWindowsHookEx(mouseHook);
+    }
     return 0;
 }
 
@@ -2910,9 +2947,8 @@ void UpdatePointerTransparencyObserver() {
     if (!g_transparencyMessage || !HasModuleName(ProcessImagePath(GetCurrentProcess()), L"explorer.exe")) {
         return;
     }
-    const auto settings = CurrentPointerTransparencySettings();
     std::lock_guard lock(g_observerMutex);
-    if (!settings.HasEffect()) {
+    if (!CurrentPointerTransparencySettings().HasEffect()) {
         StopPointerTransparencyObserver();
         return;
     }
@@ -3009,6 +3045,7 @@ void UpdateSettings() {
     g_pointerTransparency = pointerTransparency;
     g_activeTransparencyStep.store(pointerTransparency.HasEffect()
         ? TransparencyStepForPercent(pointerTransparency.activePercent) : 0);
+    PublishObserverSettings(g_stopping ? PointerTransparencySettings{} : pointerTransparency);
 }
 
 }  // namespace
@@ -3053,6 +3090,7 @@ void Wh_ModBeforeUninit() {
     {
         std::lock_guard lock(g_mutex);
         g_stopping = true;
+        PublishObserverSettings({});
     }
     {
         std::lock_guard lock(g_observerMutex);
