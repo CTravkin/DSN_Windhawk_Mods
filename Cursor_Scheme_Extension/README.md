@@ -26,6 +26,11 @@ Cursor artwork: Windows and Office by Microsoft, [W11 Concept](https://www.devia
 
 At the start of autoscroll, the pointer indicates vertical, horizontal, or both axes. Direction arrows use **Alternate select** (`Up`) from the Windows scheme, rotated to match the scrolling direction. Selection arrows use the same role. Transforms account for the pointer hotspot, and animated pointers retain their frame order and timing.
 
+### Additional features
+
+- **Smoothing** softens the edges of autoscroll and selection pointers.
+- **Transparency** adjusts the visibility of recognized pointers while using the mouse and after a pause.
+
 The interface is available in English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
 
 ### Limitations
@@ -46,6 +51,7 @@ Some of this mod's features may overlap with the following mods:
 
 - [Chromium Cursor Remap](https://windhawk.net/mods/chromium-cursor-remap) — additional cursor replacement in Chromium and Electron.
 - [Cursor Override](https://windhawk.net/mods/cursor-override) — additional cursor replacement using `.cur` and `.ani` files.
+- [Cursor Idle Fade](https://windhawk.net/mods/cursor-idle-fade) — fades standard Windows pointers after a pause. When using both mods, turn off **Transparency** in Cursor Scheme Extension.
 
 Do not use multiple mods to replace the same cursors in the same application: the final cursor appearance may depend on the order in which replacements are applied.
 
