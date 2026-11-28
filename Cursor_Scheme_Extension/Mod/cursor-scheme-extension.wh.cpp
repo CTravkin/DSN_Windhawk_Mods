@@ -2,7 +2,7 @@
 // @id              cursor-scheme-extension
 // @name            Cursor Scheme Extension
 // @description     Replaces built-in application pointers with pointers from the selected Windows scheme and adds adjustable pointer transparency
-// @description:ru-RU Заменяет встроенные курсоры приложений курсорами из выбранной схемы Windows и позволяет настроить прозрачность курсора
+// @description:ru-RU Заменяет встроенные курсоры приложений курсорами из выбранной схемы Windows и позволяет настроить их прозрачность
 // @description:es-ES Sustituye los punteros propios de las aplicaciones por los del esquema seleccionado en Windows
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die Zeiger des ausgewählten Windows-Schemas
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows
