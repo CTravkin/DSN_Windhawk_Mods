@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.2.8
+// @version         1.2.9
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 39
+// Build: 40
 
 // ==WindhawkModReadme==
 /*
@@ -381,7 +381,7 @@ Under **Application exclusions**, below the family switches, add one executable 
     $description:de-DE: "Zeigertransparenz bei Mausbewegung, Klicks und Scrollen (bei 100 % ist der Zeiger ausgeblendet)"
     $description:pt-BR: "Transparência do ponteiro ao mover o mouse, clicar ou rolar (com 100%, o ponteiro fica oculto)"
     $description:zh-CN: "移动、点击或滚动鼠标时的指针透明度（100% 时隐藏指针）"
-  - idlePercent: 80
+  - idlePercent: 90
     $name: "While idle (%)"
     $name:ru-RU: "При бездействии (%)"
     $name:es-ES: "En inactividad (%)"
@@ -394,7 +394,7 @@ Under **Application exclusions**, below the family switches, add one executable 
     $description:de-DE: "Zeigertransparenz nach der Verzögerung bis zum Ende des aktiven Zustands"
     $description:pt-BR: "Transparência do ponteiro após o atraso para sair do estado ativo"
     $description:zh-CN: "离开活动状态的延迟结束后的指针透明度"
-  - idleDelaySeconds: 10
+  - idleDelaySeconds: 15
     $name: "Delay (s)"
     $name:ru-RU: "Задержка (с)"
     $name:es-ES: "Retraso (s)"
@@ -407,7 +407,7 @@ Under **Application exclusions**, below the family switches, add one executable 
     $description:de-DE: "Zeit ohne Mausbewegung, Klicks und Scrollen bis zum Beginn der Inaktivität"
     $description:pt-BR: "Tempo sem mover o mouse, clicar ou rolar até entrar em inatividade"
     $description:zh-CN: "进入空闲状态前鼠标没有移动、点击或滚动的时间"
-  - idleTransitionMs: 600
+  - idleTransitionMs: 1000
     $name: "Transition duration (ms)"
     $name:ru-RU: "Длительность перехода (мс)"
     $name:es-ES: "Duración de la transición (ms)"
@@ -420,7 +420,7 @@ Under **Application exclusions**, below the family switches, add one executable 
     $description:de-DE: "Zeit für die Änderung der Transparenz nach Beginn der Inaktivität, 0 für einen sofortigen Wechsel"
     $description:pt-BR: "Tempo para alterar a transparência após entrar em inatividade, 0 para uma transição imediata"
     $description:zh-CN: "进入空闲状态后改变透明度所需的时间，0 表示立即切换"
-  - restoreDurationMs: 0
+  - restoreDurationMs: 200
     $name: "Restore duration (ms)"
     $name:ru-RU: "Длительность восстановления (мс)"
     $name:es-ES: "Duración al restaurar (ms)"
@@ -473,7 +473,7 @@ Under **Application exclusions**, below the family switches, add one executable 
       $description:de-DE: "Hand über Links und Schaltflächen sowie Zeiger für Hilfe, Kartenorte oder Kontakte"
       $description:pt-BR: "Mão sobre links e botões e ponteiros de ajuda, pontos no mapa ou contatos"
       $description:zh-CN: "链接和按钮上的手形指针，以及帮助、地图位置或联系人指针"
-    - moveAndResize: true
+    - moveAndResize: false
       $name: "Move and resize"
       $name:ru-RU: "Перемещение и изменение размеров"
       $name:es-ES: "Mover y cambiar tamaño"
@@ -499,7 +499,7 @@ Under **Application exclusions**, below the family switches, add one executable 
       $description:de-DE: "Zeiger zum Aktivieren des automatischen Scrollens und Pfeile für alle acht Richtungen"
       $description:pt-BR: "Ponteiros de ativação da rolagem automática e setas nas oito direções"
       $description:zh-CN: "自动滚动启动指针和八个方向的箭头"
-    - busyAndUnavailable: false
+    - busyAndUnavailable: true
       $name: "Busy and unavailable"
       $name:ru-RU: "Ожидание и недоступность"
       $name:es-ES: "Espera y no disponible"

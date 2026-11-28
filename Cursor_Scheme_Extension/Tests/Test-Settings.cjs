@@ -90,16 +90,16 @@ assert(Object.hasOwn(engine, 'cursors.selectionArrows'));
 assert(!Object.hasOwn(engine, 'cursors.downSelection'));
 const transparencyDefaults = {
   activePercent: 0,
-  idlePercent: 80,
-  idleDelaySeconds: 10,
-  idleTransitionMs: 600,
-  restoreDurationMs: 0,
+  idlePercent: 90,
+  idleDelaySeconds: 15,
+  idleTransitionMs: 1000,
+  restoreDurationMs: 200,
   'pointerTypes.normal': 1,
   'pointerTypes.inputAndSelection': 1,
   'pointerTypes.linksAndButtons': 1,
-  'pointerTypes.moveAndResize': 1,
+  'pointerTypes.moveAndResize': 0,
   'pointerTypes.autoscroll': 0,
-  'pointerTypes.busyAndUnavailable': 0,
+  'pointerTypes.busyAndUnavailable': 1,
 };
 assert.equal(engine.transparencyEnabled, 0);
 for (const [key, value] of Object.entries(transparencyDefaults)) {
