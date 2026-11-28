@@ -21,6 +21,7 @@ HCURSOR schemeCursor;
 unsigned schemeBitmapReads;
 HCURSOR transparencyTestCursor;
 DWORD transparencyTestHotspot;
+decltype(&DefWindowProcW) defaultWindowProc = DefWindowProcW;
 PCWSTR simulatedCommandLine;
 int selectionArrowsSetting = 1;
 
@@ -47,6 +48,14 @@ int TestIntSetting(PCWSTR name, ...) {
 
 PCWSTR TestStringSetting(PCWSTR, ...) { return L""; }
 void TestFreeStringSetting(PCWSTR) {}
+
+BOOL TestSetFunctionHook(void* target, void* replacement, void** original) {
+    if (target == reinterpret_cast<void*>(DefWindowProcW)) {
+        defaultWindowProc = reinterpret_cast<decltype(defaultWindowProc)>(replacement);
+    }
+    if (original) *original = target;
+    return TRUE;
+}
 
 HWND WINAPI TestGetAncestor(HWND window, UINT flags) {
     if (simulateHostLookup) observedHostRoot = window;
@@ -141,7 +150,9 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #define Wh_GetIntSetting TestIntSetting
 #define Wh_GetStringSetting TestStringSetting
 #define Wh_FreeStringSetting TestFreeStringSetting
+#define Wh_SetFunctionHook TestSetFunctionHook
 #include "../Mod/cursor-scheme-extension.wh.cpp"
+#undef Wh_SetFunctionHook
 #undef Wh_FreeStringSetting
 #undef Wh_GetStringSetting
 #undef Wh_GetIntSetting
@@ -196,7 +207,7 @@ void PointerTransparencyColor() {
     image.color = {0xFFF0B040, 0xFF202020, 0x8070D0F0, 0};
     image.mask = {0, 0, 0, 0xffffff};
     const auto raw = MakeCursor(image);
-    const auto faded = raw ? TransparentCursorFor(raw, 40) : nullptr;
+    const auto faded = raw ? TransparentCursorFor(raw, TransparencyStepForPercent(40)) : nullptr;
     const auto snapshot = ReadCursor(faded, false);
     Check(snapshot && snapshot->color == std::vector<uint32_t>{0x99F0B040, 0x99202020, 0x4D70D0F0, 0} &&
           snapshot->hotX == 1 && snapshot->hotY == 1,
@@ -232,9 +243,9 @@ void PointerTransparency() {
     TransparencyRamp ramp;
     ramp.SetTarget(kTransparencySteps, 600, 1000);
     Check(ramp.ValueAt(1000) == 0, "hide starts at current visibility");
-    Check(ramp.ValueAt(1300) == kTransparencySteps / 2, "hide midpoint");
+    Check(ramp.ValueAt(1300) == 128, "hide midpoint");
     ramp.SetTarget(0, 200, 1300);
-    Check(ramp.ValueAt(1400) == kTransparencySteps / 4, "restore reverses the in-progress hide");
+    Check(ramp.ValueAt(1400) == 64, "restore reverses the in-progress hide");
     Check(ramp.ValueAt(1500) == 0, "restore completes");
     ramp.SetTarget(kTransparencySteps, 0, 1600);
     ramp.SetTarget(0, 0, 1601);
@@ -246,7 +257,7 @@ void PointerTransparency() {
     image.hotX = 1;
     image.mask = {0, 0x00FFFFFF};
     image.smoothPixels = {0xFF804020, 0};
-    const auto faded = MakeTransparentImage(image, kTransparencySteps / 2);
+    const auto faded = MakeTransparentImage(image, TransparencyStepForPercent(50));
     Check(faded.hotX == 1 && faded.color == std::vector<uint32_t>{0x80804020, 0} &&
         faded.mask == image.mask, "alpha transform preserves hotspot and transparent pixels");
     image.smoothPixels.clear();
@@ -306,28 +317,29 @@ void PointerTransparencyRefresh() {
     const auto other = Fixture(0xff789abc);
     transparencyTestCursor = schemeCursor = source;
     transparencyTestHotspot = 1;
-    const auto first = TransparentCursorFor(source, 50);
+    const auto half = TransparencyStepForPercent(50);
+    const auto first = TransparentCursorFor(source, half);
     Check(first && first != source, "creates a transparent variant");
     const auto firstReads = schemeBitmapReads;
 
     transparencyTestHotspot = 2;
     simulatedTime += 999;
-    Check(TransparentCursorFor(source, 50) == first && schemeBitmapReads == firstReads,
+    Check(TransparentCursorFor(source, half) == first && schemeBitmapReads == firstReads,
           "reuses an active variant without reading its pixels between probes");
     simulatedTime += 2;
-    const auto refreshed = TransparentCursorFor(source, 50);
+    const auto refreshed = TransparentCursorFor(source, half);
     Check(refreshed && refreshed != first && refreshed != source && schemeBitmapReads == firstReads + 1,
           "updates a changed cursor with the same handle and no registry notification");
     IconBitmaps info;
     Check(GetIconInfo(refreshed, &info) && info.xHotspot == 2, "variant uses the updated hotspot");
 
-    TransparentCursorFor(other, 50);
-    Check(TransparentCursorFor(source, 50) == refreshed, "cursor changes reuse matching image variants");
+    TransparentCursorFor(other, half);
+    Check(TransparentCursorFor(source, half) == refreshed, "cursor changes reuse matching image variants");
     simulatedTime += 1001;
-    Check(TransparentCursorFor(source, 50) == refreshed, "a probe of unchanged content reuses the variant");
+    Check(TransparentCursorFor(source, half) == refreshed, "a probe of unchanged content reuses the variant");
     transparencyTestHotspot = 1;
     simulatedTime += 1001;
-    Check(TransparentCursorFor(source, 50) == first, "returning to previous content reuses its variant");
+    Check(TransparentCursorFor(source, half) == first, "returning to previous content reuses its variant");
 
     Wh_ModUninit();
     transparencyTestCursor = schemeCursor = nullptr;
@@ -356,13 +368,13 @@ void PointerTransparencyDelivery() {
         }
         DispatchMessageWHook(&message);
     };
-    deliver(60);
+    deliver(TransparencyStepForPercent(60));
     const auto faded = GetCursor();
     Check(faded != arrow && faded && GetCursorHook() == arrow, "standard pointer hides with original logical handle");
-    deliver(60);
+    deliver(TransparencyStepForPercent(60));
     Check(GetCursor() == faded, "same opacity reuses its native cursor");
     g_processExcluded.store(true);
-    deliver(70);
+    deliver(TransparencyStepForPercent(70));
     Check(GetCursor() == arrow, "an exclusion restores visibility");
     g_processExcluded.store(false);
     deliver(0);
@@ -371,11 +383,11 @@ void PointerTransparencyDelivery() {
     SetCursorHook(original);
     const auto replacement = GetCursor();
     Check(replacement != original && replacement, "recognized application pointer is replaced");
-    deliver(80);
+    deliver(TransparencyStepForPercent(80));
     Check(GetCursor() != replacement && GetCursorHook() == original, "mod-created pointer keeps its logical identity");
     deliver(0);
     Check(GetCursor() == replacement, "restoring selects the mod-created base cursor");
-    deliver(100);
+    deliver(kTransparencySteps);
     Wh_ModBeforeUninit();
     Check(GetCursor() == replacement, "unload on the cursor owner restores full visibility");
     Wh_ModUninit();
@@ -393,36 +405,67 @@ void PointerTransparencyLevels() {
     settings.idleTransitionMs = 400;
     settings.restoreMs = 200;
     settings.groups = GroupBit(PointerGroup::Normal) | GroupBit(PointerGroup::InputAndSelection);
+    const auto active = TransparencyStepForPercent(17);
+    const auto idle = TransparencyStepForPercent(83);
     TransparencyRamp ramp;
-    ramp.SetTarget(settings.activePercent, 0, 1000);
-    Check(PointerTransparencyStep(ramp, settings, false, 1000) == 17, "active endpoint is exact");
-    Check(PointerTransparencyStep(ramp, settings, true, 1100) == 17, "idle transition starts at the active level");
-    Check(PointerTransparencyStep(ramp, settings, true, 1104) >= 17, "intermediate frame never drops below active level");
-    Check(PointerTransparencyStep(ramp, settings, true, 1500) == 83, "idle endpoint is exact");
-    Check(PointerTransparencyStep(ramp, settings, false, 1510) == 83, "activity reverses from idle level");
-    Check(PointerTransparencyStep(ramp, settings, false, 1710) == 17, "restoration ends at active transparency");
+    ramp.SetTarget(active, 0, 1000);
+    Check(PointerTransparencyStep(ramp, settings, false, 1000) == active, "active endpoint is exact");
+    Check(PointerTransparencyStep(ramp, settings, true, 1100) == active, "idle transition starts at the active level");
+    Check(PointerTransparencyStep(ramp, settings, true, 1104) >= active,
+          "intermediate frame never drops below active level");
+    Check(PointerTransparencyStep(ramp, settings, true, 1500) == idle, "idle endpoint is exact");
+    Check(PointerTransparencyStep(ramp, settings, false, 1510) == idle, "activity reverses from idle level");
+    Check(PointerTransparencyStep(ramp, settings, false, 1710) == active,
+          "restoration ends at active transparency");
     settings.idlePercent = 17;
-    Check(PointerTransparencyStep(ramp, settings, true, 2000) == 17 && !ramp.InProgress(2000),
+    Check(PointerTransparencyStep(ramp, settings, true, 2000) == active && !ramp.InProgress(2000),
           "equal levels remain constant");
+
+    PointerTransparencySettings narrow = settings;
+    narrow.activePercent = 90;
+    narrow.idlePercent = 100;
+    narrow.idleTransitionMs = 1000;
+    narrow.restoreMs = 1000;
+    TransparencyRamp narrowRamp;
+    const auto narrowActive = TransparencyStepForPercent(narrow.activePercent);
+    narrowRamp.SetTarget(narrowActive, 0, 1000);
+    for (const bool toIdle : {true, false}) {
+        std::vector<unsigned> fineSteps;
+        const ULONGLONG start = toIdle ? 1000 : 2100;
+        for (ULONGLONG now = start; now <= start + 1000; now += 10) {
+            const auto step = PointerTransparencyStep(narrowRamp, narrow, toIdle, now);
+            if (fineSteps.empty() || fineSteps.back() != step) fineSteps.push_back(step);
+        }
+        if (!toIdle) std::reverse(fineSteps.begin(), fineSteps.end());
+        Check(fineSteps.size() == kTransparencySteps - narrowActive + 1 &&
+                  fineSteps.front() == narrowActive && fineSteps.back() == kTransparencySteps &&
+                  std::is_sorted(fineSteps.begin(), fineSteps.end()),
+              "a one-second 90%-100% transition uses native alpha precision in each direction");
+    }
 
     const auto window = AppWindow();
     const auto arrow = LoadCursorW(nullptr, IDC_ARROW);
     const auto text = LoadCursorW(nullptr, IDC_IBEAM);
     Check(window && arrow && text, "native pointer fixtures available");
     if (!window || !arrow || !text) return;
+    Check(Wh_ModInit(), "cursor hooks initialize");
     simulatedPointerOwner = window;
     g_transparencyMessage = RegisterWindowMessageW(L"CSE.Test.PointerTransparencyLevels");
     g_pointerTransparency = settings;
     g_pointerTransparency.idlePercent = 83;
-    g_activeTransparencyPercent = settings.activePercent;
+    g_activeTransparencyStep = active;
     const auto isVariant = [](HCURSOR original, unsigned step) {
         const auto* variant = FindTransparencyVariant(GetCursor());
         return variant && variant->original == original && variant->step == step && GetCursorHook() == original;
     };
     SetCursorHook(arrow);
-    Check(isVariant(arrow, 17), "first active pointer is faded by SetCursor without waiting for the observer");
+    Check(isVariant(arrow, active), "first active pointer is faded by SetCursor without waiting for the observer");
     SetCursorHook(text);
-    Check(isVariant(text, 17), "a different pointer type immediately receives the active transparency");
+    Check(isVariant(text, active), "a different pointer type immediately receives the active transparency");
+    SetCursor(text);
+    defaultWindowProc(window, WM_SETCURSOR, reinterpret_cast<WPARAM>(window),
+                      MAKELPARAM(HTCAPTION, WM_MOUSEMOVE));
+    Check(isVariant(arrow, active), "native default cursor updates preserve active transparency");
 
     const auto deliver = [window](unsigned step) {
         Check(PostTransparency(window, step), "post a transparency step");
@@ -431,15 +474,15 @@ void PointerTransparencyLevels() {
             DispatchMessageWHook(&message);
         }
     };
-    deliver(80);
+    deliver(TransparencyStepForPercent(80));
     SetCursorHook(arrow);
-    Check(isVariant(arrow, 80), "a new pointer inherits the current observed level");
+    Check(isVariant(arrow, TransparencyStepForPercent(80)), "a new pointer inherits the current observed level");
     deliver(0);
     SetCursorHook(text);
     Check(GetCursor() == text, "observed zero overrides nonzero active transparency");
     deliver(kResetTransparencyStep);
     SetCursorHook(arrow);
-    Check(isVariant(arrow, 17), "clearing the previous owner request restores the active fallback");
+    Check(isVariant(arrow, active), "clearing the previous owner request restores the active fallback");
     g_processExcluded.store(true);
     SetCursorHook(text);
     Check(GetCursor() == text, "excluded processes skip immediate active transparency");

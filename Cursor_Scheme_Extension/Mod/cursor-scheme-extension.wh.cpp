@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.2.0
+// @version         1.2.3
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 31
+// Build: 34
 
 // ==WindhawkModReadme==
 /*
@@ -583,12 +583,17 @@ constexpr WORD kVerticalResizeId = 32645;
 constexpr WORD kMoveId = 32646;
 constexpr WORD kLinkId = 32649;
 constexpr int kShapeSize = 32;
-constexpr unsigned kTransparencySteps = 100;
+constexpr unsigned kTransparencySteps = 255;
 constexpr unsigned kResetTransparencyStep = kTransparencySteps + 1;
 constexpr DWORD kTransparencyMessageMaxAgeMs = 250;
 constexpr unsigned kMaxTransparencyVariants = 256;
 constexpr size_t kMaxTransparencyPixels = 4 * 1024 * 1024;
 constexpr ULONGLONG kCursorSourceProbeIntervalMs = 1000;
+constexpr DWORD kTransparencyFrameMs = 10;
+
+constexpr unsigned TransparencyStepForPercent(unsigned percent) {
+    return kTransparencySteps - ((100 - percent) * kTransparencySteps + 50) / 100;
+}
 
 enum class PointerGroup {
     Normal, InputAndSelection, LinksAndButtons, MoveAndResize, Autoscroll,
@@ -658,9 +663,14 @@ public:
 
     unsigned ValueAt(ULONGLONG now) {
         const auto elapsed = now - start_;
-        current_ = elapsed >= duration_ ? target_ : static_cast<unsigned>(std::lround(
-            std::lerp(static_cast<double>(from_), static_cast<double>(target_),
-                      static_cast<double>(elapsed) / static_cast<double>(duration_))));
+        if (elapsed >= duration_) {
+            current_ = target_;
+        } else {
+            const double progress = static_cast<double>(elapsed) / static_cast<double>(duration_);
+            const double weight = progress * progress * (3 - 2 * progress);
+            current_ = static_cast<unsigned>(std::lround(
+                std::lerp(static_cast<double>(from_), static_cast<double>(target_), weight)));
+        }
         return current_;
     }
 
@@ -679,16 +689,20 @@ private:
 unsigned PointerTransparencyStep(TransparencyRamp& ramp, const PointerTransparencySettings& settings,
                                  bool idle, ULONGLONG now) {
     ramp.ValueAt(now);
-    ramp.SetTarget(idle ? settings.idlePercent : settings.activePercent,
+    const auto active = TransparencyStepForPercent(settings.activePercent);
+    const auto inactive = TransparencyStepForPercent(settings.idlePercent);
+    ramp.SetTarget(idle ? inactive : active,
                    idle ? settings.idleTransitionMs : settings.restoreMs, now);
     const auto requested = ramp.ValueAt(now);
-    if (requested == settings.activePercent || requested == settings.idlePercent) {
+    if (requested == active || requested == inactive) {
         return requested;
     }
-    // Bound the number of intermediate images without rounding either endpoint.
-    constexpr unsigned interval = 5;
-    const auto [low, high] = std::minmax(settings.activePercent, settings.idlePercent);
-    return std::clamp((requested / interval) * interval, low, high);
+    // Limit cached images per transition while keeping native alpha precision
+    // for small changes.
+    constexpr unsigned maxIntervals = 32;
+    const auto [low, high] = std::minmax(active, inactive);
+    const unsigned interval = (high - low + maxIntervals - 1) / maxIntervals;
+    return low + ((requested - low) / interval) * interval;
 }
 
 constexpr std::array kMappings = {
@@ -846,7 +860,7 @@ const std::vector<uint32_t>& TransparencyPixels(const CursorImage& image) {
 
 CursorImage MakeTransparentImage(const CursorImage& original, unsigned step) {
     const auto& source = TransparencyPixels(original);
-    if (!step || (source.empty() && step < kTransparencySteps / 2)) {
+    if (!step || (source.empty() && step < TransparencyStepForPercent(50))) {
         return original;
     }
     CursorImage image;
@@ -1059,7 +1073,7 @@ uint64_t g_transparencySourceRevision;
 ULONGLONG g_nextTransparencySourceProbe;
 uint64_t g_schemeRevision;
 PointerTransparencySettings g_pointerTransparency;
-std::atomic<unsigned> g_activeTransparencyPercent;
+std::atomic<unsigned> g_activeTransparencyStep;
 thread_local struct {
     std::optional<unsigned> step;
     DWORD timestamp = 0;
@@ -1073,6 +1087,8 @@ HANDLE g_observerWake;
 HANDLE g_observerThread;
 decltype(&DispatchMessageW) g_dispatchMessageWOriginal;
 decltype(&DispatchMessageA) g_dispatchMessageAOriginal;
+decltype(&DefWindowProcW) g_defWindowProcWOriginal;
+decltype(&DefWindowProcA) g_defWindowProcAOriginal;
 std::atomic<uint32_t> g_enabledTargets;
 std::atomic<uint32_t> g_enabledTypes;
 std::atomic<bool> g_isOffice;
@@ -2259,7 +2275,7 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
     const bool usesInversion = std::all_of(frames.begin(), frames.end(),
         [](const auto& frame) { return TransparencyPixels(frame.image).empty(); });
     if (usesInversion) {
-        if (step < kTransparencySteps / 2) {
+        if (step < TransparencyStepForPercent(50)) {
             return original;
         }
         step = kTransparencySteps;
@@ -2320,6 +2336,12 @@ bool TransparencyMessageIsCurrent(DWORD timestamp) {
     return DWORD(GetTickCount() - timestamp) <= kTransparencyMessageMaxAgeMs;
 }
 
+std::optional<unsigned> ObservedPointerTransparencyStep() {
+    const auto& request = g_pointerTransparencyRequest;
+    return request.step && TransparencyMessageIsCurrent(request.timestamp)
+        ? request.step : std::nullopt;
+}
+
 // Called with g_mutex held.
 HCURSOR SelectTransparencyVariant(HCURSOR original, unsigned step, PointerGroup group, HWND window) {
     if (!step || !window || g_stopping || !g_pointerTransparency.HasEffect() || g_processExcluded.load() ||
@@ -2331,23 +2353,7 @@ HCURSOR SelectTransparencyVariant(HCURSOR original, unsigned step, PointerGroup 
     return TransparentCursorFor(original, step);
 }
 
-void ApplyPointerTransparency(HWND window, unsigned step) {
-    const DWORD thread = GetCurrentThreadId();
-    if (GetWindowThreadProcessId(window, nullptr) != thread) {
-        return;
-    }
-    if (step == kResetTransparencyStep) {
-        g_pointerTransparencyRequest = {};
-        step = 0;
-    } else {
-        const auto owner = PointerOwnerOnCurrentThread();
-        if (!owner) {
-            return;
-        }
-        window = owner;
-        g_pointerTransparencyRequest = {step, GetTickCount()};
-    }
-
+void RefreshDisplayedPointerTransparency(HWND window, unsigned step) {
     const HCURSOR current = g_getCursorOriginal();
     HCURSOR original = current;
     {
@@ -2396,6 +2402,49 @@ void ApplyPointerTransparency(HWND window, unsigned step) {
     }
     // Settings or unload can race a native SetCursor callback.
     g_setCursorOriginal(original);
+}
+
+void ApplyPointerTransparency(HWND window, unsigned step) {
+    if (GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId()) {
+        return;
+    }
+    if (step == kResetTransparencyStep) {
+        g_pointerTransparencyRequest = {};
+        RefreshDisplayedPointerTransparency(window, 0);
+    } else if (const HWND owner = PointerOwnerOnCurrentThread()) {
+        g_pointerTransparencyRequest = {step, GetTickCount()};
+        RefreshDisplayedPointerTransparency(owner, step);
+    }
+}
+
+LRESULT DefaultWindowProcForPointer(decltype(&DefWindowProcW) original, HWND window,
+                                    UINT message, WPARAM wParam, LPARAM lParam) {
+    const auto result = original(window, message, wParam, lParam);
+    thread_local bool refreshing;
+    if (message == WM_SETCURSOR && !refreshing && !g_processExcluded.load()) {
+        // DefWindowProc can select a class or non-client cursor without calling
+        // the public SetCursor entry point. Keep its choice and apply our level.
+        const auto step = ObservedPointerTransparencyStep().value_or(g_activeTransparencyStep.load());
+        const auto owner = reinterpret_cast<HWND>(wParam);
+        if (step && GetWindowThreadProcessId(owner, nullptr) == GetCurrentThreadId()) {
+            refreshing = true;
+            try {
+                RefreshDisplayedPointerTransparency(owner, step);
+            } catch (...) {
+                // Keep the native cursor when the variant cannot be prepared.
+            }
+            refreshing = false;
+        }
+    }
+    return result;
+}
+
+LRESULT WINAPI DefWindowProcWHook(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    return DefaultWindowProcForPointer(g_defWindowProcWOriginal, window, message, wParam, lParam);
+}
+
+LRESULT WINAPI DefWindowProcAHook(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    return DefaultWindowProcForPointer(g_defWindowProcAOriginal, window, message, wParam, lParam);
 }
 
 bool HandlePointerTransparencyMessage(const MSG* message) {
@@ -2486,11 +2535,9 @@ HCURSOR WINAPI GetCursorHook() {
 HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
     try {
         const bool enabled = ReplacementEnabled(match);
-        const auto& request = g_pointerTransparencyRequest;
-        const auto observedStep = request.step && TransparencyMessageIsCurrent(request.timestamp)
-            ? request.step : std::nullopt;
+        const auto observedStep = ObservedPointerTransparencyStep();
         const bool checkTransparency = cursor && g_transparencyMessage && !g_processExcluded.load() &&
-            observedStep.value_or(g_activeTransparencyPercent.load()) != 0;
+            observedStep.value_or(g_activeTransparencyStep.load()) != 0;
         if (!enabled && !checkTransparency && !g_hasInstances.load() && !g_hasTransparencyVariants.load()) {
             return g_setCursorOriginal(cursor);
         }
@@ -2561,7 +2608,7 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
         }
 
         const auto base = display;
-        display = SelectTransparencyVariant(base, observedStep.value_or(g_pointerTransparency.activePercent),
+        display = SelectTransparencyVariant(base, observedStep.value_or(g_activeTransparencyStep.load()),
                                             pointerGroup, pointerOwner);
         ActiveCursorCall active;
         lock.unlock();
@@ -2633,9 +2680,14 @@ PointerTransparencySettings CurrentPointerTransparencySettings() {
 // runs on the observer thread and does not alter the input event.
 thread_local ULONGLONG g_observedMouseActivity;
 
+ULONGLONG TransparencyTimeMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 LRESULT CALLBACK ObserveMouseActivity(int code, WPARAM event, LPARAM data) {
     if (code == HC_ACTION) {
-        g_observedMouseActivity = GetTickCount64();
+        g_observedMouseActivity = TransparencyTimeMs();
     }
     return CallNextHookEx(nullptr, code, event, data);
 }
@@ -2668,19 +2720,22 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
         return 0;
     }
 
-    g_observedMouseActivity = GetTickCount64();
+    const HANDLE frameTimer = CreateWaitableTimerExW(nullptr, nullptr,
+        CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_MODIFY_STATE | SYNCHRONIZE);
+    bool frameTimerRunning = false;
+    g_observedMouseActivity = TransparencyTimeMs();
     TransparencyRamp ramp;
     HWND window = nullptr;
     unsigned previousStep = 0;
     bool havePoint = false;
     POINT previousPoint{};
-    const HANDLE signals[] = {g_observerStop, g_observerWake};
+    const HANDLE signals[] = {g_observerStop, g_observerWake, frameTimer};
     for (;;) {
         const auto settings = CurrentPointerTransparencySettings();
         if (!settings.HasEffect()) {
             break;
         }
-        const auto now = GetTickCount64();
+        const auto now = TransparencyTimeMs();
         POINT point{};
         if (GetCursorPos(&point)) {
             if (havePoint && (point.x != previousPoint.x || point.y != previousPoint.y)) {
@@ -2693,13 +2748,13 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
         if (GetWindowThreadProcessId(owner, nullptr) != GetWindowThreadProcessId(window, nullptr)) {
             PostTransparency(window, kResetTransparencyStep);
             ramp = {};
-            ramp.SetTarget(settings.activePercent, 0, now);
+            ramp.SetTarget(TransparencyStepForPercent(settings.activePercent), 0, now);
             previousStep = 0;
             g_observedMouseActivity = now;
         }
         window = owner;
 
-        const auto elapsed = now - g_observedMouseActivity;
+        const auto elapsed = now >= g_observedMouseActivity ? now - g_observedMouseActivity : 0;
         const bool hasTransition = settings.activePercent != settings.idlePercent;
         const bool idle = window && hasTransition && elapsed >= settings.idleDelayMs;
         const auto step = PointerTransparencyStep(ramp, settings, idle, now);
@@ -2708,11 +2763,21 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
         }
         previousStep = step;
 
-        DWORD wait = ramp.InProgress(now) ? 20 : 125;
+        const bool animating = ramp.InProgress(now);
+        if (frameTimer && animating && !frameTimerRunning) {
+            LARGE_INTEGER firstFrame{};
+            firstFrame.QuadPart = -static_cast<LONGLONG>(kTransparencyFrameMs) * 10'000;
+            frameTimerRunning = SetWaitableTimer(
+                frameTimer, &firstFrame, kTransparencyFrameMs, nullptr, nullptr, FALSE);
+        } else if (!animating && frameTimerRunning) {
+            CancelWaitableTimer(frameTimer);
+            frameTimerRunning = false;
+        }
+        DWORD wait = frameTimerRunning ? INFINITE : (animating ? kTransparencyFrameMs : 125);
         if (hasTransition && !idle && elapsed < settings.idleDelayMs) {
             wait = static_cast<DWORD>((std::min)(ULONGLONG(wait), settings.idleDelayMs - elapsed));
         }
-        const auto result = MsgWaitForMultipleObjectsEx(ARRAYSIZE(signals), signals, wait,
+        const auto result = MsgWaitForMultipleObjectsEx(frameTimerRunning ? 3 : 2, signals, wait,
                                                        QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (result == WAIT_OBJECT_0 || result == WAIT_FAILED) {
             break;
@@ -2722,6 +2787,9 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
         }
     }
     PostTransparency(window, kResetTransparencyStep);
+    if (frameTimer) {
+        CloseHandle(frameTimer);
+    }
     UnhookWindowsHookEx(mouseHook);
     return 0;
 }
@@ -2838,7 +2906,8 @@ void UpdateSettings() {
     g_enabledTargets.store(enabledTargets, std::memory_order_release);
     g_enabledTypes.store(enabledTypes, std::memory_order_release);
     g_pointerTransparency = pointerTransparency;
-    g_activeTransparencyPercent.store(pointerTransparency.HasEffect() ? pointerTransparency.activePercent : 0);
+    g_activeTransparencyStep.store(pointerTransparency.HasEffect()
+        ? TransparencyStepForPercent(pointerTransparency.activePercent) : 0);
 }
 
 }  // namespace
@@ -2856,11 +2925,13 @@ BOOL Wh_ModInit() {
         CloseSettingsWatch();
         return FALSE;
     }
-    const UINT transparencyMessage = RegisterWindowMessageW(L"Windhawk.CursorSchemeExtension.PointerTransparency.v1");
+    const UINT transparencyMessage = RegisterWindowMessageW(L"Windhawk.CursorSchemeExtension.PointerTransparency.v2");
     if (transparencyMessage &&
         WindhawkUtils::SetFunctionHook(DispatchMessageW, DispatchMessageWHook, &g_dispatchMessageWOriginal) &&
         WindhawkUtils::SetFunctionHook(DispatchMessageA, DispatchMessageAHook, &g_dispatchMessageAOriginal)) {
         g_transparencyMessage = transparencyMessage;
+        WindhawkUtils::SetFunctionHook(DefWindowProcW, DefWindowProcWHook, &g_defWindowProcWOriginal);
+        WindhawkUtils::SetFunctionHook(DefWindowProcA, DefWindowProcAHook, &g_defWindowProcAOriginal);
     }
     return TRUE;
 }
