@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die Zeiger des ausgewählten Windows-Schemas
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows
 // @description:zh-CN 将应用内置的鼠标指针替换为所选 Windows 方案中的指针
-// @version         1.1.2
+// @version         1.1.3
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 29
+// Build: 30
 
 // ==WindhawkModReadme==
 /*
@@ -792,6 +792,7 @@ struct CursorImage {
     std::vector<uint32_t> mask;
     std::vector<uint32_t> color;
     std::vector<uint32_t> smoothPixels;
+    bool colorHasAlpha = false;
 
     bool operator==(const CursorImage&) const = default;
 };
@@ -803,8 +804,13 @@ struct CursorFrame {
     bool operator==(const CursorFrame&) const = default;
 };
 
+const std::vector<uint32_t>& TransparencyPixels(const CursorImage& image) {
+    return image.colorHasAlpha ? image.color : image.smoothPixels;
+}
+
 CursorImage MakeTransparentImage(const CursorImage& original, unsigned step) {
-    if (!step || (original.smoothPixels.empty() && step < kTransparencySteps / 2)) {
+    const auto& source = TransparencyPixels(original);
+    if (!step || (source.empty() && step < kTransparencySteps / 2)) {
         return original;
     }
     CursorImage image;
@@ -815,22 +821,20 @@ CursorImage MakeTransparentImage(const CursorImage& original, unsigned step) {
     const size_t pixels = size_t(image.width) * image.height;
     image.mask.assign(pixels, 0x00FFFFFF);
     const auto opacity = kTransparencySteps - step;
-    if (!opacity || original.smoothPixels.empty()) {
+    if (!opacity || source.empty()) {
         // AND = 1 and XOR = 0 leaves the background unchanged.
         image.mask.resize(pixels * 2);
         return image;
     }
     image.color.resize(pixels);
     for (size_t i = 0; i < pixels; ++i) {
-        const uint32_t source = original.smoothPixels[i];
-        uint32_t faded = 0;
-        for (unsigned shift = 0; shift <= 24; shift += 8) {
-            faded |= ((((source >> shift) & 0xFF) * opacity + kTransparencySteps / 2) /
-                      kTransparencySteps) << shift;
-        }
-        image.color[i] = faded;
-        if (faded >> 24) {
+        const uint32_t pixel = source[i];
+        const uint32_t alpha = ((pixel >> 24) * opacity + kTransparencySteps / 2) / kTransparencySteps;
+        if (alpha) {
+            // Native cursor bitmaps take straight BGRA. Win32 applies alpha when drawing.
+            image.color[i] = (pixel & 0x00FFFFFF) | (alpha << 24);
             image.mask[i] = 0;
+            image.colorHasAlpha = true;
         }
     }
     return image;
@@ -1186,13 +1190,7 @@ std::vector<uint32_t> DrawAlphaCursor(HCURSOR cursor, HDC dc, int width, int hei
     return result;
 }
 
-std::vector<uint32_t> PrepareSmoothPixels(HCURSOR cursor, HDC dc,
-                                        const CursorImage& image) {
-    if (std::any_of(image.color.begin(), image.color.end(),
-                    [](uint32_t pixel) { return pixel >> 24; })) {
-        return DrawAlphaCursor(cursor, dc, image.width, image.height);
-    }
-
+std::vector<uint32_t> MaskToAlphaPixels(const CursorImage& image) {
     const size_t count = size_t(image.width) * image.height;
     std::vector<uint32_t> result(count);
     for (size_t i = 0; i < count; ++i) {
@@ -1247,10 +1245,13 @@ std::optional<CursorImage> ReadCursorBitmaps(HCURSOR cursor, const ICONINFO& inf
                         image.color)) {
             return std::nullopt;
         }
+        image.colorHasAlpha = std::any_of(image.color.begin(), image.color.end(),
+                                         [](uint32_t pixel) { return pixel >> 24; });
     }
 
     if (prepareSmoothing) {
-        image.smoothPixels = PrepareSmoothPixels(cursor, dc.value, image);
+        image.smoothPixels = image.colorHasAlpha ? DrawAlphaCursor(cursor, dc.value, image.width, image.height)
+                                               : MaskToAlphaPixels(image);
     }
     return image;
 }
@@ -2175,7 +2176,13 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
         DWORD steps = 1;
         DWORD rate = 0;
         const HCURSOR first = frameInfo ? frameInfo(original, 0, 0, &rate, &steps) : original;
-        auto source = ReadCursorSource(original, true, first, steps, frameInfo);
+        auto source = ReadCursorSource(original, false, first, steps, frameInfo);
+        for (auto& frame : source.frames) {
+            // Mask-derived pixels have binary alpha, so the same pixels also work for smoothing.
+            if (!frame.image.colorHasAlpha) {
+                frame.image.smoothPixels = MaskToAlphaPixels(frame.image);
+            }
+        }
         // System cursor artwork can change without a new handle or registry event.
         const auto cached = std::find_if(g_transparencyVariants.begin(), g_transparencyVariants.end(),
             [&](const auto& variant) {
@@ -2197,7 +2204,7 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
     }
     const auto& frames = g_transparencySource->frames;
     const bool usesInversion = std::all_of(frames.begin(), frames.end(),
-        [](const auto& frame) { return frame.image.smoothPixels.empty(); });
+        [](const auto& frame) { return TransparencyPixels(frame.image).empty(); });
     if (usesInversion) {
         if (step < kTransparencySteps / 2) {
             return original;

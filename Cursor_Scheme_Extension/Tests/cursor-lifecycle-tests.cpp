@@ -165,6 +165,61 @@ namespace {
 int failures;
 void Check(bool value, const char* name);
 
+std::optional<std::array<uint32_t, 4>> DrawTestCursor(HCURSOR cursor) {
+    constexpr uint32_t background = 0xFF909090;
+    MemoryDc dc;
+    auto dib = ColorBitmapInfo(2, 2);
+    IconBitmaps bitmap;
+    void* pixels = nullptr;
+    bitmap.hbmColor = dc.value
+        ? CreateDIBSection(dc.value, &dib, DIB_RGB_COLORS, &pixels, nullptr, 0)
+        : nullptr;
+    if (!bitmap.hbmColor || !pixels) return std::nullopt;
+    const auto previous = SelectObject(dc.value, bitmap.hbmColor);
+    if (!previous || previous == HGDI_ERROR) return std::nullopt;
+    std::array<uint32_t, 4> result;
+    result.fill(background);
+    std::memcpy(pixels, result.data(), sizeof(result));
+    const bool drawn = DrawIconEx(dc.value, 0, 0, cursor, 2, 2, 0, nullptr, DI_NORMAL | DI_NOMIRROR);
+    GdiFlush();
+    std::memcpy(result.data(), pixels, sizeof(result));
+    SelectObject(dc.value, previous);
+    return drawn ? std::optional(result) : std::nullopt;
+}
+
+void IdleTransparencyColor() {
+    CursorImage image;
+    image.width = 2;
+    image.height = 2;
+    image.hotX = 1;
+    image.hotY = 1;
+    image.color = {0xFFF0B040, 0xFF202020, 0x8070D0F0, 0};
+    image.mask = {0, 0, 0, 0xffffff};
+    const auto raw = MakeCursor(image);
+    const auto faded = raw ? TransparentCursorFor(raw, 40) : nullptr;
+    const auto snapshot = ReadCursor(faded, false);
+    Check(snapshot && snapshot->color == std::vector<uint32_t>{0x99F0B040, 0x99202020, 0x4D70D0F0, 0} &&
+          snapshot->hotX == 1 && snapshot->hotY == 1,
+          "40% transparency preserves native RGB and scales only alpha, including antialiased edges");
+    const auto before = DrawTestCursor(raw);
+    const auto after = DrawTestCursor(faded);
+    bool blended = before && after;
+    if (blended) {
+        for (size_t pixel = 0; pixel < before->size(); ++pixel) {
+            for (unsigned shift = 0; shift < 24; shift += 8) {
+                const int full = ((*before)[pixel] >> shift) & 0xFF;
+                const int dimmed = ((*after)[pixel] >> shift) & 0xFF;
+                const auto expected = std::lround(144 + (full - 144) * 0.6);
+                blended &= std::abs(dimmed - expected) <= 2;
+            }
+        }
+    }
+    Check(blended, "Win32 rendering retains 60% of the original contrast on gray");
+    Wh_ModUninit();
+    if (faded && faded != raw) DestroyCursor(faded);
+    if (raw) DestroyCursor(raw);
+}
+
 void IdleTransparency() {
     Check(PointerGroupForSystemId(32512) == PointerGroup::Normal, "standard arrow group");
     Check(PointerGroupForSystemId(32516) == PointerGroup::InputAndSelection, "alternate select group");
@@ -192,7 +247,7 @@ void IdleTransparency() {
     image.mask = {0, 0x00FFFFFF};
     image.smoothPixels = {0xFF804020, 0};
     const auto faded = MakeTransparentImage(image, kTransparencySteps / 2);
-    Check(faded.hotX == 1 && faded.color == std::vector<uint32_t>{0x80402010, 0} &&
+    Check(faded.hotX == 1 && faded.color == std::vector<uint32_t>{0x80804020, 0} &&
         faded.mask == image.mask, "alpha transform preserves hotspot and transparent pixels");
     image.smoothPixels.clear();
     image.color = {0, 0x00FFFFFF};
@@ -805,6 +860,7 @@ int main(int argc, char** argv) {
     else if (test == "host-reentrant") HostLookup(true);
     else if (test == "host-throttle") HostLookup(false);
     else if (test == "idle-transparency") IdleTransparency();
+    else if (test == "idle-transparency-color") IdleTransparencyColor();
     else if (test == "idle-transparency-refresh") IdleTransparencyRefresh();
     else if (test == "idle-transparency-delivery") IdleTransparencyDelivery();
     else return 2;
