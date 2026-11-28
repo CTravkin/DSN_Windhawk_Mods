@@ -15,6 +15,7 @@ unsigned fullWindowScans;
 ULONGLONG simulatedTime = 1000;
 HWND simulatedWindowAtPointer;
 HWND observedHostRoot;
+HWND simulatedPointerOwner;
 bool simulateScheme;
 HCURSOR schemeCursor;
 unsigned schemeBitmapReads;
@@ -36,6 +37,7 @@ BOOL WINAPI TestIconInfo(HICON cursor, PICONINFO info) {
 }
 
 int TestIntSetting(PCWSTR name, ...) {
+    if (std::wstring_view(name).starts_with(L"idleTransparency.")) return 0;
     return wcscmp(name, L"cursors.selectionArrows") == 0 ? selectionArrowsSetting : 1;
 }
 
@@ -52,8 +54,20 @@ HWND WINAPI TestWindowFromPoint(POINT point) {
 }
 
 BOOL WINAPI TestGuiThreadInfo(DWORD thread, PGUITHREADINFO info) {
+    if (!thread && simulatedPointerOwner) {
+        *info = {sizeof(*info)};
+        info->hwndCapture = simulatedPointerOwner;
+        return TRUE;
+    }
     if (!simulateHostLookup) return GetGUIThreadInfo(thread, info);
     *info = {sizeof(*info)};
+    return TRUE;
+}
+
+BOOL WINAPI TestCursorInfo(PCURSORINFO info) {
+    if (!simulatedPointerOwner) return GetCursorInfo(info);
+    info->flags = CURSOR_SHOWING;
+    info->hCursor = GetCursor();
     return TRUE;
 }
 
@@ -105,6 +119,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #define CreateWindowExW TestCreateWindow
 #define WindowFromPoint TestWindowFromPoint
 #define GetGUIThreadInfo TestGuiThreadInfo
+#define GetCursorInfo TestCursorInfo
 #define EnumThreadWindows TestEnumThreadWindows
 #define EnumWindows TestEnumWindows
 #define GetTickCount64 TestTickCount
@@ -127,6 +142,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #undef EnumWindows
 #undef EnumThreadWindows
 #undef GetGUIThreadInfo
+#undef GetCursorInfo
 #undef WindowFromPoint
 #undef CreateWindowExW
 #undef CreateThread
@@ -135,6 +151,44 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 
 namespace {
 int failures;
+void Check(bool value, const char* name);
+
+void IdleTransparency() {
+    Check(PointerGroupForSystemId(32512) == PointerGroup::Normal, "standard arrow group");
+    Check(PointerGroupForSystemId(32516) == PointerGroup::InputAndSelection, "alternate select group");
+    Check(PointerGroupForSystemId(32671) == PointerGroup::LinksAndButtons, "location select group");
+    Check(PointerGroupForSystemId(32643) == PointerGroup::MoveAndResize, "diagonal resize group");
+    Check(PointerGroupForSystemId(32662) == PointerGroup::Autoscroll, "autoscroll overrides geometry");
+    Check(PointerGroupForSystemId(32514) == PointerGroup::BusyAndUnavailable, "busy group");
+    Check(PointerGroupForSystemId(0) == PointerGroup::Unknown, "unknown cursor remains untouched");
+
+    TransparencyRamp ramp;
+    ramp.SetTarget(kTransparencySteps, 600, 1000);
+    Check(ramp.ValueAt(1000) == 0, "hide starts at current visibility");
+    Check(ramp.ValueAt(1300) == kTransparencySteps / 2, "hide midpoint");
+    ramp.SetTarget(0, 200, 1300);
+    Check(ramp.ValueAt(1400) == kTransparencySteps / 4, "restore reverses the in-progress hide");
+    Check(ramp.ValueAt(1500) == 0, "restore completes");
+    ramp.SetTarget(kTransparencySteps, 0, 1600);
+    ramp.SetTarget(0, 0, 1601);
+    Check(ramp.ValueAt(1601) == 0, "zero duration restores immediately");
+
+    CursorImage image;
+    image.width = 2;
+    image.height = 1;
+    image.hotX = 1;
+    image.mask = {0, 0x00FFFFFF};
+    image.smoothPixels = {0xFF804020, 0};
+    const auto faded = MakeTransparentImage(image, kTransparencySteps / 2);
+    Check(faded.hotX == 1 && faded.color == std::vector<uint32_t>{0x80402010, 0} &&
+        faded.mask == image.mask, "alpha transform preserves hotspot and transparent pixels");
+    image.smoothPixels.clear();
+    image.color = {0, 0x00FFFFFF};
+    Check(MakeTransparentImage(image, kTransparencySteps / 4) == image, "inverted cursor remains visible above threshold");
+    const auto hidden = MakeTransparentImage(image, kTransparencySteps);
+    Check(hidden.color.empty() && hidden.mask == std::vector<uint32_t>{0x00FFFFFF, 0x00FFFFFF, 0, 0},
+        "inverted cursor can be fully hidden without inverting the background");
+}
 HCURSOR expectedInObserver;
 HCURSOR nestedInput;
 HCURSOR nestedPrevious;
@@ -177,6 +231,53 @@ HCURSOR Fixture(uint32_t color) {
 HWND AppWindow() {
     return CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"CSE test", WS_POPUP,
                            0, 0, 40, 40, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+}
+
+void IdleTransparencyDelivery() {
+    const HWND window = AppWindow();
+    const auto arrow = LoadCursorW(nullptr, IDC_ARROW);
+    Check(window && arrow, "dialog and standard pointer available");
+    if (!window || !arrow) return;
+    simulatedPointerOwner = window;
+    SetCursor(arrow);
+    g_transparencyMessage = RegisterWindowMessageW(L"CSE.Test.IdleTransparency");
+    g_idleTransparency.enabled = true;
+    g_idleTransparency.groups = GroupBit(PointerGroup::Normal) | GroupBit(PointerGroup::InputAndSelection);
+    const auto deliver = [window](unsigned step) {
+        Check(PostTransparency(window, step), "post to the owner window");
+        MSG message{};
+        if (!PeekMessageW(&message, window, g_transparencyMessage, g_transparencyMessage, PM_REMOVE)) {
+            Check(false, "owner dequeues the transparency message");
+            return;
+        }
+        DispatchMessageWHook(&message);
+    };
+    deliver(60);
+    const auto faded = GetCursor();
+    Check(faded != arrow && faded && GetCursorHook() == arrow, "standard pointer hides with original logical handle");
+    deliver(60);
+    Check(GetCursor() == faded, "same opacity reuses its native cursor");
+    g_processExcluded.store(true);
+    deliver(70);
+    Check(GetCursor() == arrow, "an exclusion restores visibility");
+    g_processExcluded.store(false);
+
+    const auto original = Fixture(0xFF204060);
+    SetCursorHook(original);
+    const auto replacement = GetCursor();
+    Check(replacement != original && replacement, "recognized application pointer is replaced");
+    deliver(80);
+    Check(GetCursor() != replacement && GetCursorHook() == original, "mod-created pointer keeps its logical identity");
+    deliver(0);
+    Check(GetCursor() == replacement, "restoring selects the mod-created base cursor");
+    deliver(100);
+    Wh_ModBeforeUninit();
+    Check(GetCursor() == replacement, "unload on the cursor owner restores full visibility");
+    Wh_ModUninit();
+    simulatedPointerOwner = nullptr;
+    SetCursor(arrow);
+    DestroyCursor(original);
+    DestroyWindow(window);
 }
 
 void Start() {
@@ -655,6 +756,8 @@ int main(int argc, char** argv) {
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "host-reentrant") HostLookup(true);
     else if (test == "host-throttle") HostLookup(false);
+    else if (test == "idle-transparency") IdleTransparency();
+    else if (test == "idle-transparency-delivery") IdleTransparencyDelivery();
     else return 2;
     std::printf("%s: %s\n", argv[1], failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;

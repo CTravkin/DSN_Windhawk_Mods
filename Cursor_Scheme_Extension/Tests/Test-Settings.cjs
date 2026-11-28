@@ -34,11 +34,20 @@ const locales = ['en', 'ru-ru', 'es-es', 'de-de', 'pt-br', 'zh-cn'];
 const expectedTargets = ['windows', 'office', 'chromium', 'gecko', 'qt', 'excludedApplications'];
 const expectedCursors = ['link', 'resize', 'move', 'autoscrollOrigin', 'autoscrollArrows', 'selectionArrows', 'cell', 'marginSelection', 'verticalText'];
 const expectedSmoothing = ['autoscrollOrigin', 'autoscrollArrows', 'selectionArrows'];
+const expectedTransparency = ['enabled', 'parameters', 'pointerTypes'];
+const expectedParameters = ['amount', 'delaySeconds', 'hideDurationMs', 'restoreDurationMs'];
+const expectedPointerTypes = ['normal', 'inputAndSelection', 'linksAndButtons', 'moveAndResize', 'autoscroll', 'busyAndUnavailable'];
 for (const locale of locales) {
   const settings = parser.extractInitialSettings(source, locale);
-  assert.equal(JSON.stringify(settings.map(x => x.key)), JSON.stringify(['targets', 'cursors', 'smoothing']));
-  for (const [group, expected] of [[settings[0], expectedTargets], [settings[1], expectedCursors], [settings[2], expectedSmoothing]]) {
+  assert.equal(JSON.stringify(settings.map(x => x.key)), JSON.stringify(['targets', 'cursors', 'smoothing', 'idleTransparency']));
+  const transparency = settings[3];
+  for (const [group, expected] of [[settings[0], expectedTargets], [settings[1], expectedCursors], [settings[2], expectedSmoothing],
+    [transparency, expectedTransparency], [transparency.value[1], expectedParameters], [transparency.value[2], expectedPointerTypes]]) {
     assert.equal(JSON.stringify(group.value.map(x => x.key)), JSON.stringify(expected));
+  }
+  if (locale === 'ru-ru') {
+    assert.equal(transparency.name, 'Прозрачность при бездействии');
+    assert.equal(transparency.value[2].name, 'Типы указателей');
   }
   const metadata = parser.extractMetadata(source, locale);
   assert.match(metadata.version, /^\d+\.\d+\.\d+$/);
@@ -59,10 +68,27 @@ function check(items) {
 }
 check(raw);
 const engine = parser.extractInitialSettingsForEngine(source);
-assert.equal(Object.keys(engine).length, 18);
+assert.equal(Object.keys(engine).length, 29);
 assert(Object.hasOwn(engine, 'cursors.selectionArrows'));
 assert(!Object.hasOwn(engine, 'cursors.downSelection'));
+const transparencyDefaults = {
+  enabled: 0,
+  'parameters.amount': 80,
+  'parameters.delaySeconds': 10,
+  'parameters.hideDurationMs': 600,
+  'parameters.restoreDurationMs': 0,
+  'pointerTypes.normal': 1,
+  'pointerTypes.inputAndSelection': 1,
+  'pointerTypes.linksAndButtons': 1,
+  'pointerTypes.moveAndResize': 1,
+  'pointerTypes.autoscroll': 0,
+  'pointerTypes.busyAndUnavailable': 0,
+};
+for (const [key, value] of Object.entries(transparencyDefaults)) {
+  assert.equal(engine[`idleTransparency.${key}`], value, key);
+}
 for (const [key, value] of Object.entries(engine)) {
+  if (key.startsWith('idleTransparency.parameters.')) continue;
   assert(key.endsWith('[0]') ? typeof value === 'string' : value === 0 || value === 1, key);
 }
 console.log(JSON.stringify({ locales: locales.length, localizedItems, engineSettings: Object.keys(engine).length, result: 'PASS' }));
