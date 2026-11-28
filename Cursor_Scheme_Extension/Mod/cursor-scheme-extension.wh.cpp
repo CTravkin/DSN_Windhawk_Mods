@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die Zeiger des ausgewählten Windows-Schemas
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows
 // @description:zh-CN 将应用内置的鼠标指针替换为所选 Windows 方案中的指针
-// @version         1.1.1
+// @version         1.1.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 28
+// Build: 29
 
 // ==WindhawkModReadme==
 /*
@@ -572,6 +572,7 @@ constexpr int kShapeSize = 32;
 constexpr unsigned kTransparencySteps = 100;
 constexpr unsigned kMaxTransparencyVariants = 256;
 constexpr size_t kMaxTransparencyPixels = 4 * 1024 * 1024;
+constexpr ULONGLONG kCursorSourceProbeIntervalMs = 1000;
 
 enum class PointerGroup {
     Normal, InputAndSelection, LinksAndButtons, MoveAndResize, Autoscroll,
@@ -882,7 +883,7 @@ struct CursorInstance {
 struct TransparencyVariant {
     HCURSOR cursor;
     HCURSOR original;
-    uint64_t schemeRevision;
+    std::shared_ptr<const CursorSource> source;
     unsigned step;
 };
 
@@ -1012,9 +1013,10 @@ std::atomic<bool> g_hasInstances;
 std::atomic<bool> g_hasTransparencyVariants;
 std::vector<TransparencyVariant> g_transparencyVariants;
 size_t g_transparencyPixels;
-CursorSource g_transparencySource;
+std::shared_ptr<const CursorSource> g_transparencySource;
 HCURSOR g_transparencySourceHandle;
 uint64_t g_transparencySourceRevision;
+ULONGLONG g_nextTransparencySourceProbe;
 uint64_t g_schemeRevision;
 IdleTransparencySettings g_idleTransparency;
 UINT g_transparencyMessage;
@@ -1934,7 +1936,7 @@ bool RefreshSource(Role role) {
     auto& previous = g_sources[index];
     if (!g_needsRefresh[index] && animated && previous &&
         previous->firstAnimationFrame == firstFrame) {
-        g_nextSourceProbe[index] = GetTickCount64() + 1000;
+        g_nextSourceProbe[index] = GetTickCount64() + kCursorSourceProbeIntervalMs;
         return true;
     }
     auto source = ReadCursorSource(cursor, prepareSmoothing, firstFrame, steps, frameInfo);
@@ -1955,7 +1957,7 @@ bool RefreshSource(Role role) {
     g_needsRefresh[index] = false;
     // Registry notifications refresh immediately. A bounded fallback also sees
     // SetSystemCursor changes and works when the registry watch is unavailable.
-    g_nextSourceProbe[index] = GetTickCount64() + 1000;
+    g_nextSourceProbe[index] = GetTickCount64() + kCursorSourceProbeIntervalMs;
     return true;
 }
 
@@ -2166,20 +2168,36 @@ PointerGroup IdentifyPointerGroup(HCURSOR cursor) {
 }
 
 HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
-    if (g_transparencySourceHandle != original || g_transparencySourceRevision != g_schemeRevision) {
+    const auto now = GetTickCount64();
+    if (g_transparencySourceHandle != original || g_transparencySourceRevision != g_schemeRevision ||
+        now >= g_nextTransparencySourceProbe) {
         const auto frameInfo = CursorFrameInfo();
         DWORD steps = 1;
         DWORD rate = 0;
         const HCURSOR first = frameInfo ? frameInfo(original, 0, 0, &rate, &steps) : original;
-        g_transparencySource = ReadCursorSource(original, true, first, steps, frameInfo);
+        auto source = ReadCursorSource(original, true, first, steps, frameInfo);
+        // System cursor artwork can change without a new handle or registry event.
+        const auto cached = std::find_if(g_transparencyVariants.begin(), g_transparencyVariants.end(),
+            [&](const auto& variant) {
+                return variant.original == original && variant.source->frames == source.frames;
+            });
+        if (source.frames.empty()) {
+            g_transparencySource.reset();
+        } else if (cached != g_transparencyVariants.end()) {
+            g_transparencySource = cached->source;
+        } else {
+            g_transparencySource = std::make_shared<const CursorSource>(std::move(source));
+        }
         g_transparencySourceHandle = original;
         g_transparencySourceRevision = g_schemeRevision;
+        g_nextTransparencySourceProbe = now + kCursorSourceProbeIntervalMs;
     }
-    if (g_transparencySource.frames.empty()) {
+    if (!g_transparencySource) {
         return original;
     }
-    const bool usesInversion = std::all_of(g_transparencySource.frames.begin(),
-        g_transparencySource.frames.end(), [](const auto& frame) { return frame.image.smoothPixels.empty(); });
+    const auto& frames = g_transparencySource->frames;
+    const bool usesInversion = std::all_of(frames.begin(), frames.end(),
+        [](const auto& frame) { return frame.image.smoothPixels.empty(); });
     if (usesInversion) {
         if (step < kTransparencySteps / 2) {
             return original;
@@ -2187,28 +2205,28 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
         step = kTransparencySteps;
     }
     for (const auto& variant : g_transparencyVariants) {
-        if (variant.original == original && variant.schemeRevision == g_schemeRevision && variant.step == step) {
+        if (variant.original == original && variant.source == g_transparencySource && variant.step == step) {
             return variant.cursor;
         }
     }
     // Published handles can still be selected in an attached input queue.
     // Keep them valid, and cap the number created per process.
     size_t pixels = 0;
-    for (const auto& frame : g_transparencySource.frames) {
+    for (const auto& frame : frames) {
         pixels += size_t(frame.image.width) * frame.image.height;
     }
     if (g_transparencyVariants.size() >= kMaxTransparencyVariants ||
         pixels > kMaxTransparencyPixels - g_transparencyPixels) {
         return original;
     }
-    const HCURSOR cursor = MakeCursorSequence(g_transparencySource, [step](const CursorImage& image) {
+    const HCURSOR cursor = MakeCursorSequence(*g_transparencySource, [step](const CursorImage& image) {
         return MakeTransparentImage(image, step);
     });
     if (!cursor) {
         return original;
     }
     try {
-        g_transparencyVariants.push_back({cursor, original, g_schemeRevision, step});
+        g_transparencyVariants.push_back({cursor, original, g_transparencySource, step});
     } catch (...) {
         DestroyCursor(cursor);
         throw;
@@ -2794,7 +2812,7 @@ void Wh_ModUninit() {
     g_transparencyVariants.clear();
     g_transparencyPixels = 0;
     g_hasTransparencyVariants.store(false);
-    g_transparencySource = {};
+    g_transparencySource.reset();
     g_transparencySourceHandle = nullptr;
     g_hostWindow = {};
 }

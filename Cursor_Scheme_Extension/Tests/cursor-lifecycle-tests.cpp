@@ -19,6 +19,8 @@ HWND simulatedPointerOwner;
 bool simulateScheme;
 HCURSOR schemeCursor;
 unsigned schemeBitmapReads;
+HCURSOR transparencyTestCursor;
+DWORD transparencyTestHotspot;
 PCWSTR simulatedCommandLine;
 int selectionArrowsSetting = 1;
 
@@ -33,11 +35,13 @@ HCURSOR WINAPI TestLoadCursor(HINSTANCE module, LPCWSTR name) {
 
 BOOL WINAPI TestIconInfo(HICON cursor, PICONINFO info) {
     if (simulateScheme && cursor == schemeCursor) ++schemeBitmapReads;
-    return GetIconInfo(cursor, info);
+    const BOOL found = GetIconInfo(cursor, info);
+    if (found && cursor == transparencyTestCursor) info->xHotspot = transparencyTestHotspot;
+    return found;
 }
 
 int TestIntSetting(PCWSTR name, ...) {
-    if (std::wstring_view(name).starts_with(L"idleTransparency.")) return 0;
+    if (std::wstring_view(name).starts_with(L"idleTransparency")) return 0;
     return wcscmp(name, L"cursors.selectionArrows") == 0 ? selectionArrowsSetting : 1;
 }
 
@@ -51,6 +55,12 @@ HWND WINAPI TestGetAncestor(HWND window, UINT flags) {
 
 HWND WINAPI TestWindowFromPoint(POINT point) {
     return simulateHostLookup ? HostLookupReentry() : WindowFromPoint(point);
+}
+
+BOOL WINAPI TestCursorPosition(LPPOINT point) {
+    if (!simulateHostLookup) return GetCursorPos(point);
+    *point = {};
+    return TRUE;
 }
 
 BOOL WINAPI TestGuiThreadInfo(DWORD thread, PGUITHREADINFO info) {
@@ -118,6 +128,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #define CreateThread TestCreateThread
 #define CreateWindowExW TestCreateWindow
 #define WindowFromPoint TestWindowFromPoint
+#define GetCursorPos TestCursorPosition
 #define GetGUIThreadInfo TestGuiThreadInfo
 #define GetCursorInfo TestCursorInfo
 #define EnumThreadWindows TestEnumThreadWindows
@@ -144,6 +155,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #undef GetGUIThreadInfo
 #undef GetCursorInfo
 #undef WindowFromPoint
+#undef GetCursorPos
 #undef CreateWindowExW
 #undef CreateThread
 #undef SetWindowsHookExW
@@ -231,6 +243,42 @@ HCURSOR Fixture(uint32_t color) {
 HWND AppWindow() {
     return CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"CSE test", WS_POPUP,
                            0, 0, 40, 40, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+}
+
+void IdleTransparencyRefresh() {
+    simulateScheme = true;
+    const auto source = Fixture(0xff123456);
+    const auto other = Fixture(0xff789abc);
+    transparencyTestCursor = schemeCursor = source;
+    transparencyTestHotspot = 1;
+    const auto first = TransparentCursorFor(source, 50);
+    Check(first && first != source, "creates a transparent variant");
+    const auto firstReads = schemeBitmapReads;
+
+    transparencyTestHotspot = 2;
+    simulatedTime += 999;
+    Check(TransparentCursorFor(source, 50) == first && schemeBitmapReads == firstReads,
+          "reuses an active variant without reading its pixels between probes");
+    simulatedTime += 2;
+    const auto refreshed = TransparentCursorFor(source, 50);
+    Check(refreshed && refreshed != first && refreshed != source && schemeBitmapReads == firstReads + 1,
+          "updates a changed cursor with the same handle and no registry notification");
+    IconBitmaps info;
+    Check(GetIconInfo(refreshed, &info) && info.xHotspot == 2, "variant uses the updated hotspot");
+
+    TransparentCursorFor(other, 50);
+    Check(TransparentCursorFor(source, 50) == refreshed, "cursor changes reuse matching image variants");
+    simulatedTime += 1001;
+    Check(TransparentCursorFor(source, 50) == refreshed, "a probe of unchanged content reuses the variant");
+    transparencyTestHotspot = 1;
+    simulatedTime += 1001;
+    Check(TransparentCursorFor(source, 50) == first, "returning to previous content reuses its variant");
+
+    Wh_ModUninit();
+    transparencyTestCursor = schemeCursor = nullptr;
+    simulateScheme = false;
+    DestroyCursor(source);
+    DestroyCursor(other);
 }
 
 void IdleTransparencyDelivery() {
@@ -757,6 +805,7 @@ int main(int argc, char** argv) {
     else if (test == "host-reentrant") HostLookup(true);
     else if (test == "host-throttle") HostLookup(false);
     else if (test == "idle-transparency") IdleTransparency();
+    else if (test == "idle-transparency-refresh") IdleTransparencyRefresh();
     else if (test == "idle-transparency-delivery") IdleTransparencyDelivery();
     else return 2;
     std::printf("%s: %s\n", argv[1], failures ? "FAIL" : "PASS");
