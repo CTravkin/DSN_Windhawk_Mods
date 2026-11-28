@@ -26,6 +26,11 @@ Cursor artwork: Windows and Office by Microsoft, [W11 Concept](https://www.devia
 
 At the start of autoscroll, the pointer indicates vertical, horizontal, or both axes. Direction arrows use **Alternate select** (`Up`) from the Windows scheme, rotated to match the scrolling direction. Selection arrows use the same role. Transforms account for the pointer hotspot, and animated pointers retain their frame order and timing.
 
+### Additional features
+
+- **Smoothing** softens the edges of autoscroll and selection pointers.
+- **Transparency** adjusts the visibility of recognized pointers while using the mouse and after a pause.
+
 The interface is available in English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
 
 ### Limitations
@@ -46,6 +51,7 @@ Some of this mod's features may overlap with the following mods:
 
 - [Chromium Cursor Remap](https://windhawk.net/mods/chromium-cursor-remap) — additional cursor replacement in Chromium and Electron.
 - [Cursor Override](https://windhawk.net/mods/cursor-override) — additional cursor replacement using `.cur` and `.ani` files.
+- [Cursor Idle Fade](https://windhawk.net/mods/cursor-idle-fade) — fades standard Windows pointers after a pause. When using both mods, turn off **Transparency** in Cursor Scheme Extension.
 
 Do not use multiple mods to replace the same cursors in the same application: the final cursor appearance may depend on the order in which replacements are applied.
 
@@ -86,6 +92,14 @@ Select a pointer scheme in Windows, then open the mod's **Settings** in Windhawk
 Under **Application exclusions**, below the family switches, add one executable name or full path per row. A name matches any installation of that executable; a full path matches one location.
 
 **Smoothing** has separate switches for **Autoscroll activation**, **Autoscroll arrows**, and **Selection arrows**. Autoscroll smoothing covers all eight directions.
+
+### Transparency
+
+Enable **Transparency** to set separate levels for recognized system and application pointers **While active** and **While idle**. At 0% the pointer is fully visible. At 100% it is hidden. Use the same value for constant transparency. The delay and transition duration control the change after a pause. Mouse movement, clicks, and scrolling return the pointer to the active level over the restore duration.
+
+**Pointer categories** selects which types use both levels. The **Move and resize** and **Autoscroll** switches are off by default. **Application exclusions** also applies to both levels, including when the pointer is over an excluded window. This feature is off by default.
+
+Inverting pointers switch visibility at a threshold because their pixels depend on the background. Animated pointers can restart their animation as visibility changes. Transparency requires the mod in the process that owns the pointer and access to its window message queue. The mod bounds the number and total size of transparency variants it keeps per process.
 
 ### Verification
 
