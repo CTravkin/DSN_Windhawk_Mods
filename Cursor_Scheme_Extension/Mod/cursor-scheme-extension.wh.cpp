@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.2.7
+// @version         1.2.8
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 38
+// Build: 39
 
 // ==WindhawkModReadme==
 /*
@@ -653,6 +653,12 @@ struct PointerTransparencySettings {
 
 class TransparencyRamp {
 public:
+    void SnapTo(unsigned step, ULONGLONG now) {
+        current_ = from_ = target_ = step;
+        start_ = now;
+        duration_ = 0;
+    }
+
     void SetTarget(unsigned step, ULONGLONG duration, ULONGLONG now) {
         if (step != target_) {
             start_ = now;
@@ -689,9 +695,17 @@ private:
 
 unsigned PointerTransparencyStep(TransparencyRamp& ramp, const PointerTransparencySettings& settings,
                                  bool idle, ULONGLONG now) {
-    ramp.ValueAt(now);
     const auto active = TransparencyStepForPercent(settings.activePercent);
     const auto inactive = TransparencyStepForPercent(settings.idlePercent);
+    if (active == inactive) {
+        ramp.SnapTo(active, now);
+        return active;
+    }
+    const auto [low, high] = std::minmax(active, inactive);
+    const auto current = ramp.ValueAt(now);
+    if (current < low || current > high) {
+        ramp.SnapTo(std::clamp(current, low, high), now);
+    }
     ramp.SetTarget(idle ? inactive : active,
                    idle ? settings.idleTransitionMs : settings.restoreMs, now);
     const auto requested = ramp.ValueAt(now);
@@ -701,7 +715,6 @@ unsigned PointerTransparencyStep(TransparencyRamp& ramp, const PointerTransparen
     // Limit cached images per transition while keeping native alpha precision
     // for small changes.
     constexpr unsigned maxIntervals = 32;
-    const auto [low, high] = std::minmax(active, inactive);
     const unsigned interval = (high - low + maxIntervals - 1) / maxIntervals;
     return low + ((requested - low) / interval) * interval;
 }
@@ -861,7 +874,7 @@ const std::vector<uint32_t>& TransparencyPixels(const CursorImage& image) {
 
 CursorImage MakeTransparentImage(const CursorImage& original, unsigned step) {
     const auto& source = TransparencyPixels(original);
-    if (!step || (source.empty() && step < TransparencyStepForPercent(50))) {
+    if (source.empty() && step < TransparencyStepForPercent(50)) {
         return original;
     }
     CursorImage image;
@@ -2354,7 +2367,7 @@ HCURSOR SelectTransparencyVariant(HCURSOR original, unsigned step, PointerGroup 
     return TransparentCursorFor(original, step);
 }
 
-bool DisplayPointerTransparency(HWND window, HCURSOR current, HCURSOR original, HCURSOR display) {
+void DisplayPointerTransparency(HWND window, HCURSOR current, HCURSOR original, HCURSOR display) {
     // SetCursor can synchronously call out to application code.
     if (display != current) {
         g_setCursorOriginal(display);
@@ -2365,21 +2378,20 @@ bool DisplayPointerTransparency(HWND window, HCURSOR current, HCURSOR original, 
         if (display != original && selected == display) {
             if (!g_stopping && g_pointerTransparency.HasEffect() && !g_processExcluded.load()) {
                 g_transparencyWindow.store(window);
-                return true;
+                return;
             }
         } else {
             if (g_transparencyWindow.compare_exchange_strong(window, nullptr)) {
                 g_transparencyRestored.notify_all();
             }
-            return false;
+            return;
         }
     }
     // Settings or unload can race a native SetCursor callback.
     g_setCursorOriginal(original);
-    return false;
 }
 
-bool RefreshDisplayedPointerTransparency(HWND window, unsigned step) {
+void RefreshDisplayedPointerTransparency(HWND window, unsigned step) {
     const HCURSOR current = g_getCursorOriginal();
     HCURSOR original = current;
     {
@@ -2392,7 +2404,7 @@ bool RefreshDisplayedPointerTransparency(HWND window, unsigned step) {
         CURSORINFO visible{sizeof(visible)};
         if (!original || !GetCursorInfo(&visible) || !(visible.flags & CURSOR_SHOWING) ||
             visible.hCursor != current) {
-            return false;
+            return;
         }
     }
 
@@ -2407,7 +2419,7 @@ bool RefreshDisplayedPointerTransparency(HWND window, unsigned step) {
         std::lock_guard lock(g_mutex);
         display = SelectTransparencyVariant(original, step, group, window);
     }
-    return DisplayPointerTransparency(window, current, original, display);
+    DisplayPointerTransparency(window, current, original, display);
 }
 
 void ApplyPointerTransparency(HWND window, unsigned step) {
@@ -2505,13 +2517,12 @@ LRESULT DefaultWindowProcForPointer(decltype(&DefWindowProcW) original, HWND win
     }
     const auto result = original(window, message, wParam, lParam);
     refreshing = true;
-    bool handled = false;
     try {
-        handled = RefreshDisplayedPointerTransparency(owner, step);
+        RefreshDisplayedPointerTransparency(owner, step);
     } catch (...) {
     }
     refreshing = false;
-    return handled ? TRUE : result;
+    return result;
 }
 
 LRESULT WINAPI DefWindowProcWHook(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -2835,8 +2846,7 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
         const HWND owner = PointerOwnerWindow();
         if (GetWindowThreadProcessId(owner, nullptr) != GetWindowThreadProcessId(window, nullptr)) {
             PostTransparency(window, kResetTransparencyStep);
-            ramp = {};
-            ramp.SetTarget(TransparencyStepForPercent(settings.activePercent), 0, now);
+            ramp.SnapTo(TransparencyStepForPercent(settings.activePercent), now);
             previousStep = 0;
             g_observedMouseActivity = now;
         }

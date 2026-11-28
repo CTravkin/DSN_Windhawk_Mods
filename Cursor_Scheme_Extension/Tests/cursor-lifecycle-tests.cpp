@@ -421,6 +421,50 @@ LRESULT CALLBACK TransparencyParentWindowProc(HWND window, UINT message, WPARAM 
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
+void PointerTransparencyReconfigure() {
+    SetErrorMode(SEM_NOGPFAULTERRORBOX);
+    PointerTransparencySettings previous;
+    previous.activePercent = 17;
+    previous.idlePercent = 83;
+    previous.idleTransitionMs = previous.restoreMs = 1000;
+    for (const bool idle : {false, true}) {
+        const auto startingPercent = idle ? previous.activePercent : previous.idlePercent;
+        const auto targetPercent = idle ? previous.idlePercent : previous.activePercent;
+        for (const ULONGLONG changeTime : {1300ULL, 2100ULL}) {
+            for (const unsigned equalPercent : {40u, targetPercent}) {
+                TransparencyRamp ramp;
+                ramp.SetTarget(TransparencyStepForPercent(startingPercent), 0, 1000);
+                PointerTransparencyStep(ramp, previous, idle, 1000);
+                auto settings = previous;
+                settings.activePercent = settings.idlePercent = equalPercent;
+                const auto expected = TransparencyStepForPercent(equalPercent);
+                Check(PointerTransparencyStep(ramp, settings, idle, changeTime) == expected &&
+                          !ramp.InProgress(changeTime) &&
+                          PointerTransparencyStep(ramp, settings, !idle, changeTime + 10) == expected,
+                      "equal levels immediately replace the old transition in either direction");
+            }
+        }
+        for (const bool shiftedUp : {false, true}) {
+            TransparencyRamp ramp;
+            ramp.SetTarget(TransparencyStepForPercent(startingPercent), 0, 1000);
+            PointerTransparencyStep(ramp, previous, idle, 1000);
+            auto settings = previous;
+            settings.activePercent = shiftedUp ? 70 : 2;
+            settings.idlePercent = shiftedUp ? 95 : 25;
+            const auto low = TransparencyStepForPercent(settings.activePercent);
+            const auto high = TransparencyStepForPercent(settings.idlePercent);
+            const auto first = PointerTransparencyStep(ramp, settings, idle, 1300);
+            Check(first == (shiftedUp ? low : high), "a shifted range starts at its closest endpoint");
+            for (ULONGLONG now = 1400; now <= 2200; now += 100) {
+                const auto step = PointerTransparencyStep(ramp, settings, idle, now);
+                Check(step >= low && step <= high, "every retargeted frame stays in the new range");
+            }
+            Check(PointerTransparencyStep(ramp, settings, idle, 2300) == (idle ? high : low),
+                  "a shifted range reaches the new target on time");
+        }
+    }
+}
+
 void PointerTransparencyLevels() {
     PointerTransparencySettings settings;
     settings.enabled = true;
@@ -539,6 +583,28 @@ void PointerTransparencyLevels() {
     if (parent) DestroyWindow(parent);
     UnregisterClassW(parentClass, module);
     UnregisterClassW(childClass, module);
+
+    constexpr wchar_t noCursorClass[] = L"CSE.Test.NoDefaultCursor";
+    definition.lpszClassName = noCursorClass;
+    definition.hCursor = nullptr;
+    Check(RegisterClassW(&definition) != 0, "no-cursor fixture registers");
+    const HWND noCursor = CreateWindowExW(0, noCursorClass, L"", WS_POPUP, 0, 0, 40, 40,
+                                         nullptr, nullptr, module, nullptr);
+    const auto hand = LoadCursorW(nullptr, IDC_HAND);
+    Check(noCursor && hand, "application cursor fallback fixture is available");
+    if (noCursor && hand) {
+        simulatedPointerOwner = noCursor;
+        g_pointerTransparency.groups |= GroupBit(PointerGroup::LinksAndButtons);
+        SetCursorHook(arrow);
+        const auto result = defaultWindowProc(noCursor, WM_SETCURSOR, reinterpret_cast<WPARAM>(noCursor),
+                                              MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+        if (!result) SetCursorHook(hand);
+        Check(result == FALSE && isVariant(hand, active),
+              "native FALSE allows the application to select its own cursor");
+        simulatedPointerOwner = window;
+    }
+    if (noCursor) DestroyWindow(noCursor);
+    UnregisterClassW(noCursorClass, module);
 
     const auto deliver = [window](unsigned step) {
         Check(PostTransparency(window, step), "post a transparency step");
@@ -1050,6 +1116,7 @@ int main(int argc, char** argv) {
     else if (test == "pointer-transparency-refresh") PointerTransparencyRefresh();
     else if (test == "pointer-transparency-delivery") PointerTransparencyDelivery();
     else if (test == "pointer-transparency-levels") PointerTransparencyLevels();
+    else if (test == "pointer-transparency-reconfigure") PointerTransparencyReconfigure();
     else return 2;
     std::printf("%s: %s\n", argv[1], failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
