@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.2.14
+// @version         1.2.15
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 45
+// Build: 46
 
 // ==WindhawkModReadme==
 /*
@@ -591,6 +591,7 @@ constexpr DWORD kTransparencyMessageMaxAgeMs = 250;
 constexpr unsigned kMaxTransparencyVariants = 256;
 constexpr size_t kMaxTransparencyPixels = 4 * 1024 * 1024;
 constexpr ULONGLONG kCursorSourceProbeIntervalMs = 1000;
+constexpr size_t kRecentTransparencySources = 8;
 constexpr DWORD kTransparencyFrameMs = 10;
 constexpr DWORD kTransparencySyncMs = 125;
 
@@ -957,6 +958,14 @@ struct TransparencyVariant {
     unsigned step;
 };
 
+struct TransparencySourceCacheEntry {
+    HCURSOR cursor = nullptr;
+    std::shared_ptr<const CursorSource> source;
+    uint32_t schemeRevision = 0;
+    ULONGLONG nextProbe = 0;
+    uint64_t lastUsed = 0;
+};
+
 struct HostWindow {
     HWND root = nullptr;
     DWORD processId = 0;
@@ -1083,11 +1092,9 @@ std::atomic<bool> g_hasInstances;
 std::atomic<bool> g_hasTransparencyVariants;
 std::vector<TransparencyVariant> g_transparencyVariants;
 size_t g_transparencyPixels;
-std::shared_ptr<const CursorSource> g_transparencySource;
-HCURSOR g_transparencySourceHandle;
-uint64_t g_transparencySourceRevision;
-ULONGLONG g_nextTransparencySourceProbe;
-uint64_t g_schemeRevision;
+std::array<TransparencySourceCacheEntry, kRecentTransparencySources> g_transparencySources;
+uint64_t g_transparencySourceUseCount;
+std::atomic<uint32_t> g_schemeRevision;
 PointerTransparencySettings g_pointerTransparency;
 uint64_t g_transparencySettingsRevision;
 std::atomic<unsigned> g_activeTransparencyStep;
@@ -2232,17 +2239,29 @@ PointerGroup ReadSystemPointerGroup(HCURSOR cursor) {
     return PointerGroup::Unknown;
 }
 
-thread_local struct {
-    HCURSOR cursor;
-    PointerGroup group;
-} g_systemPointerGroup{};
+struct SystemPointerGroupCacheEntry {
+    HCURSOR cursor = nullptr;
+    PointerGroup group = PointerGroup::Unknown;
+    uint32_t schemeRevision = 0;
+    ULONGLONG nextProbe = 0;
+};
+
+thread_local std::array<SystemPointerGroupCacheEntry, kRecentTransparencySources> g_systemPointerGroups;
+
+SystemPointerGroupCacheEntry* FindSystemPointerGroup(HCURSOR cursor) {
+    const auto found = std::find_if(g_systemPointerGroups.begin(), g_systemPointerGroups.end(),
+        [cursor](const auto& entry) { return entry.cursor == cursor; });
+    return found == g_systemPointerGroups.end() ? nullptr : &*found;
+}
 
 std::optional<PointerGroup> KnownPointerGroup(HCURSOR cursor, CursorMatch match) {
     if (match.slot != kUnknownSlot) {
         return PointerGroupForType(kMappings[match.slot].type);
     }
-    if (cursor && cursor == g_systemPointerGroup.cursor) {
-        return g_systemPointerGroup.group;
+    if (const auto* entry = cursor ? FindSystemPointerGroup(cursor) : nullptr;
+        entry && entry->schemeRevision == g_schemeRevision.load(std::memory_order_relaxed) &&
+        GetTickCount64() < entry->nextProbe) {
+        return entry->group;
     }
     return std::nullopt;
 }
@@ -2251,8 +2270,18 @@ PointerGroup PointerGroupForCursor(HCURSOR cursor, CursorMatch match) {
     if (const auto group = KnownPointerGroup(cursor, match)) {
         return *group;
     }
-    g_systemPointerGroup = {cursor, ReadSystemPointerGroup(cursor)};
-    return g_systemPointerGroup.group;
+    if (!cursor) {
+        return PointerGroup::Unknown;
+    }
+    auto* entry = FindSystemPointerGroup(cursor);
+    if (!entry) {
+        entry = &*std::min_element(g_systemPointerGroups.begin(), g_systemPointerGroups.end(),
+            [](const auto& a, const auto& b) { return a.nextProbe < b.nextProbe; });
+    }
+    const auto schemeRevision = g_schemeRevision.load(std::memory_order_relaxed);
+    const auto group = ReadSystemPointerGroup(cursor);
+    *entry = {cursor, group, schemeRevision, GetTickCount64() + kCursorSourceProbeIntervalMs};
+    return group;
 }
 
 PointerGroup IdentifyPointerGroup(HCURSOR cursor) {
@@ -2267,51 +2296,76 @@ PointerGroup IdentifyPointerGroup(HCURSOR cursor) {
     return PointerGroupForCursor(cursor, IdentifyCursor(cursor));
 }
 
-HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
+// The transparency source cache is read and written under g_mutex.
+TransparencySourceCacheEntry* FindTransparencySource(HCURSOR cursor) {
+    const auto found = std::find_if(g_transparencySources.begin(), g_transparencySources.end(),
+        [cursor](const auto& entry) { return entry.cursor == cursor; });
+    return found == g_transparencySources.end() ? nullptr : &*found;
+}
+
+bool TransparencySourceIsCurrent(const TransparencySourceCacheEntry& entry, ULONGLONG now) {
+    return entry.schemeRevision == g_schemeRevision.load(std::memory_order_relaxed) && now < entry.nextProbe;
+}
+
+const std::shared_ptr<const CursorSource>& RefreshTransparencySource(HCURSOR original) {
     const auto now = GetTickCount64();
-    if (g_transparencySourceHandle != original || g_transparencySourceRevision != g_schemeRevision ||
-        now >= g_nextTransparencySourceProbe) {
-        const auto frameInfo = CursorFrameInfo();
-        DWORD steps = 1;
-        DWORD rate = 0;
-        const HCURSOR first = frameInfo ? frameInfo(original, 0, 0, &rate, &steps) : original;
-        auto source = ReadCursorSource(original, false, first, steps, frameInfo);
-        for (auto& frame : source.frames) {
-            // Mask-derived pixels have binary alpha, so the same pixels also work for smoothing.
-            if (!frame.image.colorHasAlpha) {
-                frame.image.smoothPixels = MaskToAlphaPixels(frame.image);
-            }
+    auto* entry = FindTransparencySource(original);
+    if (entry && TransparencySourceIsCurrent(*entry, now)) {
+        entry->lastUsed = ++g_transparencySourceUseCount;
+        return entry->source;
+    }
+    if (!entry) {
+        entry = &*std::min_element(g_transparencySources.begin(), g_transparencySources.end(),
+            [](const auto& a, const auto& b) { return a.lastUsed < b.lastUsed; });
+    }
+    const auto schemeRevision = g_schemeRevision.load(std::memory_order_relaxed);
+    const auto frameInfo = CursorFrameInfo();
+    DWORD steps = 1;
+    DWORD rate = 0;
+    const HCURSOR first = frameInfo ? frameInfo(original, 0, 0, &rate, &steps) : original;
+    auto image = ReadCursorSource(original, false, first, steps, frameInfo);
+    for (auto& frame : image.frames) {
+        // Mask-derived pixels have binary alpha, so the same pixels also work for smoothing.
+        if (!frame.image.colorHasAlpha) {
+            frame.image.smoothPixels = MaskToAlphaPixels(frame.image);
         }
-        // System cursor artwork can change without a new handle or registry event.
-        if (source.frames.empty()) {
-            g_transparencySource.reset();
+    }
+    // System cursor artwork can change without a new handle or registry event.
+    std::shared_ptr<const CursorSource> source;
+    if (!image.frames.empty()) {
+        const auto* previous = entry->cursor == original ? entry->source.get() : nullptr;
+        if (previous && previous->frames == image.frames) {
+            source = entry->source;
         } else {
             std::array<const CursorSource*, kMaxTransparencyVariants> compared;
             auto end = compared.begin();
-            g_transparencySource.reset();
             for (const auto& variant : g_transparencyVariants) {
-                if (variant.original != original ||
+                if (variant.original != original || variant.source.get() == previous ||
                     std::find(compared.begin(), end, variant.source.get()) != end) {
                     continue;
                 }
                 *end++ = variant.source.get();
-                if (variant.source->frames == source.frames) {
-                    g_transparencySource = variant.source;
+                if (variant.source->frames == image.frames) {
+                    source = variant.source;
                     break;
                 }
             }
-            if (!g_transparencySource) {
-                g_transparencySource = std::make_shared<const CursorSource>(std::move(source));
+            if (!source) {
+                source = std::make_shared<const CursorSource>(std::move(image));
             }
         }
-        g_transparencySourceHandle = original;
-        g_transparencySourceRevision = g_schemeRevision;
-        g_nextTransparencySourceProbe = now + kCursorSourceProbeIntervalMs;
     }
-    if (!g_transparencySource) {
+    *entry = {original, std::move(source), schemeRevision, now + kCursorSourceProbeIntervalMs,
+              ++g_transparencySourceUseCount};
+    return entry->source;
+}
+
+HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
+    const auto source = RefreshTransparencySource(original);
+    if (!source) {
         return original;
     }
-    const auto& frames = g_transparencySource->frames;
+    const auto& frames = source->frames;
     const bool usesInversion = std::all_of(frames.begin(), frames.end(),
         [](const auto& frame) { return TransparencyPixels(frame.image).empty(); });
     if (usesInversion) {
@@ -2321,7 +2375,7 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
         step = kTransparencySteps;
     }
     for (const auto& variant : g_transparencyVariants) {
-        if (variant.original == original && variant.source == g_transparencySource && variant.step == step) {
+        if (variant.original == original && variant.source == source && variant.step == step) {
             return variant.cursor;
         }
     }
@@ -2335,14 +2389,14 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
         pixels > kMaxTransparencyPixels - g_transparencyPixels) {
         return original;
     }
-    const HCURSOR cursor = MakeCursorSequence(*g_transparencySource, [step](const CursorImage& image) {
+    const HCURSOR cursor = MakeCursorSequence(*source, [step](const CursorImage& image) {
         return MakeTransparentImage(image, step);
     });
     if (!cursor) {
         return original;
     }
     try {
-        g_transparencyVariants.push_back({cursor, original, g_transparencySource, step});
+        g_transparencyVariants.push_back({cursor, original, source, step});
     } catch (...) {
         DestroyCursor(cursor);
         throw;
@@ -2433,11 +2487,11 @@ void RefreshDisplayedPointerTransparency(HWND window, unsigned step, bool repeat
         std::lock_guard lock(g_mutex);
         if (repeatedLevel && step && applied.owner == window && current == applied.display &&
             applied.step == step && applied.settingsRevision == g_transparencySettingsRevision &&
-            !g_stopping && !g_hasExclusions.load() && g_transparencyWindow.load() == window &&
-            applied.original == g_transparencySourceHandle && applied.source == g_transparencySource.get()) {
+            !g_stopping && !g_hasExclusions.load() && g_transparencyWindow.load() == window) {
             CheckCursorSettings();
-            if (g_transparencySourceRevision == g_schemeRevision &&
-                GetTickCount64() < g_nextTransparencySourceProbe) {
+            const auto* entry = FindTransparencySource(applied.original);
+            if (entry && applied.source == entry->source.get() &&
+                TransparencySourceIsCurrent(*entry, GetTickCount64())) {
                 return;
             }
         }
@@ -2463,8 +2517,9 @@ void RefreshDisplayedPointerTransparency(HWND window, unsigned step, bool repeat
     {
         std::lock_guard lock(g_mutex);
         display = SelectTransparencyVariant(original, step, group, window);
-        applied = display != original
-            ? AppliedTransparency{window, display, original, g_transparencySource.get(),
+        const auto* entry = display != original ? FindTransparencySource(original) : nullptr;
+        applied = entry
+            ? AppliedTransparency{window, display, original, entry->source.get(),
                                   step, g_transparencySettingsRevision}
             : AppliedTransparency{};
     }
@@ -3201,7 +3256,6 @@ void Wh_ModUninit() {
     g_transparencyVariants.clear();
     g_transparencyPixels = 0;
     g_hasTransparencyVariants.store(false);
-    g_transparencySource.reset();
-    g_transparencySourceHandle = nullptr;
+    g_transparencySources.fill({});
     g_hostWindow = {};
 }

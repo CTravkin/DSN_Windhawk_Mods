@@ -396,10 +396,24 @@ void PointerTransparencyRefresh() {
     IconBitmaps info;
     Check(GetIconInfo(refreshed, &info) && info.xHotspot == 2, "variant uses the updated hotspot");
 
-    TransparentCursorFor(other, half);
-    Check(TransparentCursorFor(source, half) == refreshed, "cursor changes reuse matching image variants");
+    const auto otherVariant = TransparentCursorFor(other, half);
+    Check(otherVariant && otherVariant != other, "second cursor has a cached variant");
+    const auto alternatingReads = schemeBitmapReads;
+    for (unsigned i = 0; i < 100; ++i) {
+        Check(TransparentCursorFor(source, half) == refreshed &&
+                  TransparentCursorFor(other, half) == otherVariant,
+              "cursor changes reuse matching image variants");
+    }
+    Check(schemeBitmapReads == alternatingReads, "alternating cached cursors do not reread their bitmaps");
+
+    transparencyTestHotspot = 3;
+    ++g_schemeRevision;
+    const auto afterScheme = TransparentCursorFor(source, half);
+    Check(afterScheme && afterScheme != refreshed && schemeBitmapReads == alternatingReads + 1,
+          "a scheme change refreshes a cached cursor immediately");
+    Check(TransparentCursorFor(other, half) == otherVariant, "an unchanged cursor retains its variant after scheme refresh");
     simulatedTime += 1001;
-    Check(TransparentCursorFor(source, half) == refreshed, "a probe of unchanged content reuses the variant");
+    Check(TransparentCursorFor(source, half) == afterScheme, "a probe of unchanged content reuses the variant");
     transparencyTestHotspot = 1;
     simulatedTime += 1001;
     Check(TransparentCursorFor(source, half) == first, "returning to previous content reuses its variant");
@@ -416,6 +430,18 @@ void PointerTransparencyDelivery() {
     const auto arrow = LoadCursorW(nullptr, IDC_ARROW);
     Check(window && arrow, "dialog and standard pointer available");
     if (!window || !arrow) return;
+    const auto text = LoadCursorW(nullptr, IDC_IBEAM);
+    const auto arrowGroup = PointerGroupForCursor(arrow, {});
+    const auto textGroup = PointerGroupForCursor(text, {});
+    const auto classificationReads = cursorResourceChecks;
+    for (unsigned i = 0; i < 100; ++i) {
+        Check(PointerGroupForCursor(arrow, {}) == arrowGroup && PointerGroupForCursor(text, {}) == textGroup,
+              "alternating native cursor roles keep their classification");
+    }
+    Check(cursorResourceChecks == classificationReads, "alternating known native cursors skip resource reads");
+    ++g_schemeRevision;
+    Check(PointerGroupForCursor(arrow, {}) == arrowGroup && cursorResourceChecks == classificationReads + 1,
+          "a new scheme invalidates native cursor classification");
     const TransparencyDelivery lastFrame{window, 42, 1000};
     Check(!lastFrame.NeedsFrame(window, 42, 1010), "an unchanged level is skipped between syncs");
     Check(lastFrame.NeedsFrame(window, 43, 1010), "a different transparency level is delivered");
