@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.2.12
+// @version         1.2.13
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 43
+// Build: 44
 
 // ==WindhawkModReadme==
 /*
@@ -1088,7 +1088,9 @@ uint64_t g_transparencySourceRevision;
 ULONGLONG g_nextTransparencySourceProbe;
 uint64_t g_schemeRevision;
 PointerTransparencySettings g_pointerTransparency;
+uint64_t g_transparencySettingsRevision;
 std::atomic<unsigned> g_activeTransparencyStep;
+std::atomic<unsigned> g_transparencyGroups;
 thread_local struct {
     std::optional<unsigned> step;
     DWORD timestamp = 0;
@@ -2229,17 +2231,27 @@ PointerGroup ReadSystemPointerGroup(HCURSOR cursor) {
     return PointerGroup::Unknown;
 }
 
-PointerGroup PointerGroupForCursor(HCURSOR cursor, CursorMatch match) {
+thread_local struct {
+    HCURSOR cursor;
+    PointerGroup group;
+} g_systemPointerGroup{};
+
+std::optional<PointerGroup> KnownPointerGroup(HCURSOR cursor, CursorMatch match) {
     if (match.slot != kUnknownSlot) {
         return PointerGroupForType(kMappings[match.slot].type);
     }
-    thread_local HCURSOR classified;
-    thread_local PointerGroup group = PointerGroup::Unknown;
-    if (cursor != classified) {
-        group = ReadSystemPointerGroup(cursor);
-        classified = cursor;
+    if (cursor && cursor == g_systemPointerGroup.cursor) {
+        return g_systemPointerGroup.group;
     }
-    return group;
+    return std::nullopt;
+}
+
+PointerGroup PointerGroupForCursor(HCURSOR cursor, CursorMatch match) {
+    if (const auto group = KnownPointerGroup(cursor, match)) {
+        return *group;
+    }
+    g_systemPointerGroup = {cursor, ReadSystemPointerGroup(cursor)};
+    return g_systemPointerGroup.group;
 }
 
 PointerGroup IdentifyPointerGroup(HCURSOR cursor) {
@@ -2270,16 +2282,26 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
             }
         }
         // System cursor artwork can change without a new handle or registry event.
-        const auto cached = std::find_if(g_transparencyVariants.begin(), g_transparencyVariants.end(),
-            [&](const auto& variant) {
-                return variant.original == original && variant.source->frames == source.frames;
-            });
         if (source.frames.empty()) {
             g_transparencySource.reset();
-        } else if (cached != g_transparencyVariants.end()) {
-            g_transparencySource = cached->source;
         } else {
-            g_transparencySource = std::make_shared<const CursorSource>(std::move(source));
+            std::array<const CursorSource*, kMaxTransparencyVariants> compared;
+            auto end = compared.begin();
+            g_transparencySource.reset();
+            for (const auto& variant : g_transparencyVariants) {
+                if (variant.original != original ||
+                    std::find(compared.begin(), end, variant.source.get()) != end) {
+                    continue;
+                }
+                *end++ = variant.source.get();
+                if (variant.source->frames == source.frames) {
+                    g_transparencySource = variant.source;
+                    break;
+                }
+            }
+            if (!g_transparencySource) {
+                g_transparencySource = std::make_shared<const CursorSource>(std::move(source));
+            }
         }
         g_transparencySourceHandle = original;
         g_transparencySourceRevision = g_schemeRevision;
@@ -2329,12 +2351,12 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
     return cursor;
 }
 
-HWND PointerOwnerWindow() {
+HWND PointerOwnerWindow(const POINT* position = nullptr) {
     GUITHREADINFO foreground{sizeof(foreground)};
     if (GetGUIThreadInfo(0, &foreground) && foreground.hwndCapture) {
         return foreground.hwndCapture;
     }
-    return CursorWindowAtPointer();
+    return position ? WindowFromPoint(*position) : CursorWindowAtPointer();
 }
 
 HWND PointerOwnerOnCurrentThread() {
@@ -2394,11 +2416,30 @@ void DisplayPointerTransparency(HWND window, HCURSOR current, HCURSOR original, 
     g_setCursorOriginal(original);
 }
 
-void RefreshDisplayedPointerTransparency(HWND window, unsigned step) {
+void RefreshDisplayedPointerTransparency(HWND window, unsigned step, bool repeatedLevel = false) {
+    struct AppliedTransparency {
+        HWND owner;
+        HCURSOR display;
+        HCURSOR original;
+        const CursorSource* source;
+        unsigned step;
+        uint64_t settingsRevision;
+    };
+    thread_local AppliedTransparency applied{};
     const HCURSOR current = g_getCursorOriginal();
     HCURSOR original = current;
     {
         std::lock_guard lock(g_mutex);
+        if (repeatedLevel && step && applied.owner == window && current == applied.display &&
+            applied.step == step && applied.settingsRevision == g_transparencySettingsRevision &&
+            !g_stopping && !g_hasExclusions.load() && g_transparencyWindow.load() == window &&
+            applied.original == g_transparencySourceHandle && applied.source == g_transparencySource.get()) {
+            CheckCursorSettings();
+            if (g_transparencySourceRevision == g_schemeRevision &&
+                GetTickCount64() < g_nextTransparencySourceProbe) {
+                return;
+            }
+        }
         if (const auto* variant = FindTransparencyVariant(current)) {
             original = variant->original;
         }
@@ -2421,6 +2462,10 @@ void RefreshDisplayedPointerTransparency(HWND window, unsigned step) {
     {
         std::lock_guard lock(g_mutex);
         display = SelectTransparencyVariant(original, step, group, window);
+        applied = display != original
+            ? AppliedTransparency{window, display, original, g_transparencySource.get(),
+                                  step, g_transparencySettingsRevision}
+            : AppliedTransparency{};
     }
     DisplayPointerTransparency(window, current, original, display);
 }
@@ -2433,8 +2478,9 @@ void ApplyPointerTransparency(HWND window, unsigned step) {
         g_pointerTransparencyRequest = {};
         RefreshDisplayedPointerTransparency(window, 0);
     } else if (const HWND owner = PointerOwnerOnCurrentThread()) {
+        const bool repeatedLevel = ObservedPointerTransparencyStep() == step;
         g_pointerTransparencyRequest = {step, GetTickCount()};
-        RefreshDisplayedPointerTransparency(owner, step);
+        RefreshDisplayedPointerTransparency(owner, step, repeatedLevel);
     }
 }
 
@@ -2506,7 +2552,7 @@ bool SelectTransparentDefaultCursor(HWND window, HWND owner, WPARAM wParam, LPAR
 LRESULT DefaultWindowProcForPointer(decltype(&DefWindowProcW) original, HWND window,
                                     UINT message, WPARAM wParam, LPARAM lParam) {
     thread_local bool refreshing;
-    if (message != WM_SETCURSOR || refreshing || g_processExcluded.load()) {
+    if (message != WM_SETCURSOR || refreshing || !g_transparencyGroups.load() || g_processExcluded.load()) {
         return original(window, message, wParam, lParam);
     }
     const auto step = ObservedPointerTransparencyStep().value_or(g_activeTransparencyStep.load());
@@ -2542,6 +2588,10 @@ LRESULT WINAPI DefWindowProcAHook(HWND window, UINT message, WPARAM wParam, LPAR
 bool HandlePointerTransparencyMessage(const MSG* message) {
     if (!message || !g_transparencyMessage || message->message != g_transparencyMessage) {
         return false;
+    }
+    if (!g_transparencyGroups.load() && !g_transparencyWindow.load()) {
+        g_pointerTransparencyRequest = {};
+        return true;
     }
     const auto step = message->wParam;
     if (step == kResetTransparencyStep ||
@@ -2628,8 +2678,11 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
     try {
         const bool enabled = ReplacementEnabled(match);
         const auto observedStep = ObservedPointerTransparencyStep();
-        const bool checkTransparency = cursor && g_transparencyMessage && !g_processExcluded.load() &&
+        const auto groups = g_transparencyGroups.load();
+        const bool hasTransparency = cursor && g_transparencyMessage && groups && !g_processExcluded.load() &&
             observedStep.value_or(g_activeTransparencyStep.load()) != 0;
+        const auto knownGroup = hasTransparency ? KnownPointerGroup(cursor, match) : std::nullopt;
+        const bool checkTransparency = hasTransparency && (!knownGroup || (groups & GroupBit(*knownGroup)));
         if (!enabled && !checkTransparency && !g_hasInstances.load() && !g_hasTransparencyVariants.load()) {
             return g_setCursorOriginal(cursor);
         }
@@ -2662,7 +2715,8 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
             findingHostWindow = false;
         }
         const auto pointerOwner = checkTransparency && hostReady ? PointerOwnerOnCurrentThread() : nullptr;
-        const auto pointerGroup = pointerOwner ? PointerGroupForCursor(cursor, match) : PointerGroup::Unknown;
+        const auto pointerGroup = pointerOwner
+            ? (knownGroup ? *knownGroup : PointerGroupForCursor(cursor, match)) : PointerGroup::Unknown;
 
         std::unique_lock lock(g_mutex);
         HCURSOR display = cursor;
@@ -2731,8 +2785,12 @@ HCURSOR WINAPI SetCursorHook(HCURSOR cursor) {
             std::lock_guard lock(g_mutex);
             cursor = LogicalCursor(cursor);
         }
-        const auto match = g_processExcluded.load(std::memory_order_acquire)
-            ? CursorMatch{} : IdentifyCursor(cursor);
+        const bool hasReplacements = g_enabledTargets.load(std::memory_order_acquire) &&
+                                     g_enabledTypes.load(std::memory_order_acquire);
+        const bool shouldIdentify = !g_processExcluded.load(std::memory_order_acquire) &&
+            (hasReplacements || (g_transparencyMessage && g_transparencyGroups.load() &&
+             ObservedPointerTransparencyStep().value_or(g_activeTransparencyStep.load())));
+        const auto match = shouldIdentify ? IdentifyCursor(cursor) : CursorMatch{};
         return SetCursorForMatch(cursor, match);
     } catch (...) {
         return g_setCursorOriginal(cursor);
@@ -2853,6 +2911,7 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
     g_observedMouseActivity = TransparencyTimeMs();
     TransparencyRamp ramp;
     HWND window = nullptr;
+    ULONGLONG nextOwnerCheck = 0;
     unsigned lastPostedStep = 0;
     TransparencyDelivery lastAttempt;
     bool havePoint = false;
@@ -2875,24 +2934,34 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
             UnhookWindowsHookEx(mouseHook);
             mouseHook = nullptr;
         }
-        POINT point{};
-        if (GetCursorPos(&point)) {
-            if (havePoint && (point.x != previousPoint.x || point.y != previousPoint.y)) {
+        const auto sinceMouse = [now] {
+            return now >= g_observedMouseActivity ? now - g_observedMouseActivity : 0;
+        };
+        // A fully visible active cursor needs no owner lookup for each input wake.
+        // Keep periodic checks for windows that appear beneath a stationary pointer.
+        if (settings.activePercent || lastPostedStep || ramp.InProgress(now) ||
+            (hasTransition && sinceMouse() >= settings.idleDelayMs) || now >= nextOwnerCheck) {
+            POINT point{};
+            const bool positioned = GetCursorPos(&point);
+            if (positioned && hasTransition) {
+                if (havePoint && (point.x != previousPoint.x || point.y != previousPoint.y)) {
+                    g_observedMouseActivity = now;
+                }
+                previousPoint = point;
+                havePoint = true;
+            }
+            const HWND owner = PointerOwnerWindow(positioned ? &point : nullptr);
+            if (GetWindowThreadProcessId(owner, nullptr) != GetWindowThreadProcessId(window, nullptr)) {
+                PostTransparency(window, kResetTransparencyStep);
+                ramp.SnapTo(TransparencyStepForPercent(settings.activePercent), now);
+                lastPostedStep = 0;
                 g_observedMouseActivity = now;
             }
-            previousPoint = point;
-            havePoint = true;
+            window = owner;
+            nextOwnerCheck = now + kTransparencySyncMs;
         }
-        const HWND owner = PointerOwnerWindow();
-        if (GetWindowThreadProcessId(owner, nullptr) != GetWindowThreadProcessId(window, nullptr)) {
-            PostTransparency(window, kResetTransparencyStep);
-            ramp.SnapTo(TransparencyStepForPercent(settings.activePercent), now);
-            lastPostedStep = 0;
-            g_observedMouseActivity = now;
-        }
-        window = owner;
 
-        const auto elapsed = now >= g_observedMouseActivity ? now - g_observedMouseActivity : 0;
+        const auto elapsed = sinceMouse();
         const bool idle = window && hasTransition && elapsed >= settings.idleDelayMs;
         const auto step = PointerTransparencyStep(ramp, settings, idle, now);
         const bool animating = ramp.InProgress(now);
@@ -2917,6 +2986,9 @@ DWORD WINAPI RunPointerTransparencyObserver(void*) {
         DWORD wait = frameTimerRunning ? INFINITE : (animating ? kTransparencyFrameMs : kTransparencySyncMs);
         if (hasTransition && !idle && elapsed < settings.idleDelayMs) {
             wait = static_cast<DWORD>((std::min)(ULONGLONG(wait), settings.idleDelayMs - elapsed));
+        }
+        if (now < nextOwnerCheck) {
+            wait = static_cast<DWORD>((std::min)(ULONGLONG(wait), nextOwnerCheck - now));
         }
         if (!WaitForTransparencyUpdate(signals, frameTimerRunning ? 3 : 2, wait)) {
             break;
@@ -3017,6 +3089,7 @@ void UpdateSettings() {
             enabledTypes |= TypeBit(type);
         }
     }
+    smoothingTypes &= enabledTypes;
     uint32_t enabledTargets = 0;
     for (const auto& [target, name] : targetSettings) {
         if (Wh_GetIntSetting(name)) {
@@ -3043,8 +3116,10 @@ void UpdateSettings() {
     g_enabledTargets.store(enabledTargets, std::memory_order_release);
     g_enabledTypes.store(enabledTypes, std::memory_order_release);
     g_pointerTransparency = pointerTransparency;
+    ++g_transparencySettingsRevision;
     g_activeTransparencyStep.store(pointerTransparency.HasEffect()
         ? TransparencyStepForPercent(pointerTransparency.activePercent) : 0);
+    g_transparencyGroups.store(pointerTransparency.HasEffect() ? pointerTransparency.groups : 0);
     PublishObserverSettings(g_stopping ? PointerTransparencySettings{} : pointerTransparency);
 }
 
@@ -3055,7 +3130,6 @@ BOOL Wh_ModInit() {
         return FALSE;
     }
     g_needsRefresh.fill(true);
-    ObserveOffice();
     UpdateSettings();
 
     if (!WindhawkUtils::SetFunctionHook(GetCursor, GetCursorHook, &g_getCursorOriginal) ||
@@ -3090,6 +3164,7 @@ void Wh_ModBeforeUninit() {
     {
         std::lock_guard lock(g_mutex);
         g_stopping = true;
+        g_transparencyGroups.store(0);
         PublishObserverSettings({});
     }
     {

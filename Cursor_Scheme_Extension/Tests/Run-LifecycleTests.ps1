@@ -27,7 +27,7 @@ foreach ($architecture in 'x86_64', 'i686') {
     foreach ($scenario in 'host-reentrant', 'host-throttle', 'unload-contract', 'reentrant', 'shared', 'cache', 'slow', 'reload',
                           'inherited', 'stopping', 'limit', 'reuse', 'refresh', 'command-line', 'selection-setting',
                           'pointer-transparency', 'pointer-transparency-color', 'pointer-transparency-refresh',
-                          'pointer-transparency-delivery', 'pointer-transparency-observer-load',
+                          'pointer-transparency-delivery', 'pointer-transparency-observer-load', 'pointer-transparency-observer-opaque',
                           'pointer-transparency-levels', 'pointer-transparency-reconfigure') {
         $log = Join-Path $buildRoot "cursor-lifecycle-$architecture-$scenario.txt"
         $launch = @{

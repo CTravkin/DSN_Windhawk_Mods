@@ -19,6 +19,7 @@ HWND observedHostRoot;
 HWND simulatedPointerOwner;
 HWND observerFixture;
 unsigned observerLookups;
+unsigned observerPositions;
 UINT observerTestMessage;
 unsigned observerFrames;
 bool simulateScheme;
@@ -31,6 +32,10 @@ unsigned nativeDefaultCursorCalls;
 PCWSTR simulatedCommandLine;
 int selectionArrowsSetting = 1;
 int transparencyPercentSetting;
+int transparencyIdlePercentSetting;
+unsigned cursorVisibilityChecks;
+unsigned cursorOwnerChecks;
+unsigned cursorResourceChecks;
 
 LPWSTR WINAPI TestCommandLine() {
     return simulatedCommandLine ? const_cast<LPWSTR>(simulatedCommandLine) : GetCommandLineW();
@@ -48,11 +53,17 @@ BOOL WINAPI TestIconInfo(HICON cursor, PICONINFO info) {
     return found;
 }
 
+BOOL WINAPI TestIconInfoEx(HICON cursor, PICONINFOEXW info) {
+    ++cursorResourceChecks;
+    return GetIconInfoExW(cursor, info);
+}
+
 int TestIntSetting(PCWSTR name, ...) {
     const std::wstring_view setting(name);
     if (setting == L"transparencyEnabled" || setting == L"transparency.pointerTypes.normal") {
-        return transparencyPercentSetting != 0;
+        return transparencyPercentSetting != 0 || transparencyIdlePercentSetting != 0;
     }
+    if (setting == L"transparency.idlePercent" && transparencyIdlePercentSetting) return transparencyIdlePercentSetting;
     if (setting == L"transparency.activePercent" || setting == L"transparency.idlePercent") {
         return transparencyPercentSetting;
     }
@@ -102,6 +113,7 @@ BOOL WINAPI TestPostMessage(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 }
 
 BOOL WINAPI TestCursorPosition(LPPOINT point) {
+    if (observerFixture) ++observerPositions;
     if (!simulateHostLookup && !observerFixture) return GetCursorPos(point);
     *point = {};
     return TRUE;
@@ -109,6 +121,7 @@ BOOL WINAPI TestCursorPosition(LPPOINT point) {
 
 BOOL WINAPI TestGuiThreadInfo(DWORD thread, PGUITHREADINFO info) {
     if (!thread && simulatedPointerOwner) {
+        ++cursorOwnerChecks;
         *info = {sizeof(*info)};
         info->hwndCapture = simulatedPointerOwner;
         return TRUE;
@@ -120,6 +133,7 @@ BOOL WINAPI TestGuiThreadInfo(DWORD thread, PGUITHREADINFO info) {
 
 BOOL WINAPI TestCursorInfo(PCURSORINFO info) {
     if (!simulatedPointerOwner) return GetCursorInfo(info);
+    ++cursorVisibilityChecks;
     info->flags = CURSOR_SHOWING;
     info->hCursor = GetCursor();
     return TRUE;
@@ -149,7 +163,13 @@ BOOL WINAPI TestModuleHandle(DWORD flags, LPCWSTR address, HMODULE* module) {
 
 HHOOK WINAPI TestWindowsHook(int type, HOOKPROC procedure, HINSTANCE module, DWORD thread) {
     ++threadHookRegistrations;
+    if (observerFixture && type == WH_MOUSE_LL) return reinterpret_cast<HHOOK>(1);
     return SetWindowsHookExW(type, procedure, module, thread);
+}
+
+BOOL WINAPI TestUnhookWindowsHook(HHOOK hook) {
+    if (observerFixture && hook == reinterpret_cast<HHOOK>(1)) return TRUE;
+    return UnhookWindowsHookEx(hook);
 }
 
 HANDLE WINAPI TestCreateThread(LPSECURITY_ATTRIBUTES attributes, SIZE_T stackSize,
@@ -169,6 +189,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 
 #define GetModuleHandleExW TestModuleHandle
 #define SetWindowsHookExW TestWindowsHook
+#define UnhookWindowsHookEx TestUnhookWindowsHook
 #define CreateThread TestCreateThread
 #define CreateWindowExW TestCreateWindow
 #define WindowFromPoint TestWindowFromPoint
@@ -184,6 +205,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #define GetCommandLineW TestCommandLine
 #define LoadCursorW TestLoadCursor
 #define GetIconInfo TestIconInfo
+#define GetIconInfoExW TestIconInfoEx
 #define Wh_GetIntSetting TestIntSetting
 #define Wh_GetStringSetting TestStringSetting
 #define Wh_FreeStringSetting TestFreeStringSetting
@@ -194,6 +216,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #undef Wh_GetStringSetting
 #undef Wh_GetIntSetting
 #undef GetIconInfo
+#undef GetIconInfoExW
 #undef LoadCursorW
 #undef GetCommandLineW
 #undef GetAncestor
@@ -209,6 +232,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #undef CreateWindowExW
 #undef CreateThread
 #undef SetWindowsHookExW
+#undef UnhookWindowsHookEx
 #undef GetModuleHandleExW
 
 namespace {
@@ -408,15 +432,33 @@ void PointerTransparencyDelivery() {
     const auto observed = observerSettings.get();
     Check(observerCanRead && observed.HasEffect() && observed.activePercent == 40 && observed.idlePercent == 40,
           "the mouse observer reads published settings while the cursor lock is held");
+
+    simulatedPointerOwner = window;
+    g_transparencyMessage = RegisterWindowMessageW(L"CSE.Test.PointerTransparency");
+    const auto disabledCursor = Fixture(0xFF204060);
+    const auto disabledMatch = IdentifyCursor(disabledCursor);
+    Check(disabledMatch.slot != kUnknownSlot &&
+              PointerGroupForCursor(disabledCursor, disabledMatch) == PointerGroup::InputAndSelection,
+          "test cursor belongs to a recognized disabled category");
+    const auto ownerChecks = cursorOwnerChecks;
+    SetCursorForMatch(disabledCursor, disabledMatch);
+    Check(cursorOwnerChecks == ownerChecks, "disabled known categories skip the transparency owner lookup");
+    SetCursor(arrow);
+    DestroyCursor(disabledCursor);
+
     transparencyPercentSetting = 0;
     UpdateSettings();
     Check(!CurrentPointerTransparencySettings().HasEffect(), "disabling transparency updates the observer snapshot");
-    simulatedPointerOwner = window;
+    const auto resourceChecks = cursorResourceChecks;
+    g_enabledTypes = 0;
+    SetCursorHook(LoadCursorW(nullptr, IDC_WAIT));
+    Check(cursorResourceChecks == resourceChecks, "when replacement and transparency are off SetCursor skips classification");
+    UpdateSettings();
     SetCursor(arrow);
-    g_transparencyMessage = RegisterWindowMessageW(L"CSE.Test.PointerTransparency");
     g_pointerTransparency.enabled = true;
     g_pointerTransparency.idlePercent = 80;
     g_pointerTransparency.groups = GroupBit(PointerGroup::Normal) | GroupBit(PointerGroup::InputAndSelection);
+    g_transparencyGroups = g_pointerTransparency.groups;
     const auto deliver = [window](unsigned step) {
         Check(PostTransparency(window, step), "post to the owner window");
         MSG message{};
@@ -429,8 +471,13 @@ void PointerTransparencyDelivery() {
     deliver(TransparencyStepForPercent(60));
     const auto faded = GetCursor();
     Check(faded != arrow && faded && GetCursorHook() == arrow, "standard pointer hides with original logical handle");
+    const auto visibilityChecks = cursorVisibilityChecks;
     deliver(TransparencyStepForPercent(60));
     Check(GetCursor() == faded, "same opacity reuses its native cursor");
+    Check(cursorVisibilityChecks == visibilityChecks, "steady synchronization keeps the applied cursor without rechecking its visibility");
+    ++g_schemeRevision;
+    deliver(TransparencyStepForPercent(60));
+    Check(cursorVisibilityChecks > visibilityChecks, "a scheme revision invalidates steady synchronization");
     g_processExcluded.store(true);
     deliver(TransparencyStepForPercent(70));
     Check(GetCursor() == arrow, "an exclusion restores visibility");
@@ -455,7 +502,7 @@ void PointerTransparencyDelivery() {
     DestroyWindow(window);
 }
 
-void PointerTransparencyObserverLoad() {
+void PointerTransparencyObserverLoad(bool opaqueWhileActive) {
     observerFixture = AppWindow();
     g_observerStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g_observerWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -464,7 +511,8 @@ void PointerTransparencyObserverLoad() {
           "observer stress fixtures are available");
     if (!observerFixture || !g_observerStop || !g_observerWake || !observerTestMessage) return;
 
-    transparencyPercentSetting = 40;
+    transparencyPercentSetting = opaqueWhileActive ? 0 : 40;
+    transparencyIdlePercentSetting = opaqueWhileActive ? 90 : 40;
     UpdateSettings();
     const auto hookCount = threadHookRegistrations;
     const auto threadId = GetCurrentThreadId();
@@ -488,14 +536,21 @@ void PointerTransparencyObserverLoad() {
     const auto posted = sender.get();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started).count();
-    std::printf("observer input: %u wakes, %u owner lookups, %u level posts in %lld ms\n",
-                posted, observerLookups, observerFrames, static_cast<long long>(elapsed));
+    std::printf("observer input: %u wakes, %u owner lookups, %u position reads, %u level posts in %lld ms\n",
+                posted, observerLookups, observerPositions, observerFrames, static_cast<long long>(elapsed));
     Check(posted == 2000, "all synthetic input wakeups are enqueued");
     Check(observerLookups > 0 && observerLookups <= elapsed / 10 + 3,
           "frequent queue wakeups do not exceed the observer frame rate");
-    Check(observerFrames > 0 && observerFrames <= elapsed / 125 + 2,
-          "the constant level follows the periodic synchronization cadence");
-    Check(threadHookRegistrations == hookCount, "constant transparency needs no low-level mouse hook");
+    Check(observerPositions == observerLookups, "observer updates use one cursor position per owner lookup");
+    if (opaqueWhileActive) {
+        Check(observerLookups <= elapsed / 125 + 2 && observerFrames == 0,
+              "fully visible active cursor needs only periodic owner checks");
+        Check(threadHookRegistrations == hookCount + 1, "idle transparency still observes mouse activity");
+    } else {
+        Check(observerFrames > 0 && observerFrames <= elapsed / 125 + 2,
+              "the constant level follows the periodic synchronization cadence");
+        Check(threadHookRegistrations == hookCount, "constant transparency needs no low-level mouse hook");
+    }
     CloseHandle(g_observerWake);
     CloseHandle(g_observerStop);
     DestroyWindow(observerFixture);
@@ -619,6 +674,7 @@ void PointerTransparencyLevels() {
     g_pointerTransparency = settings;
     g_pointerTransparency.idlePercent = 83;
     g_activeTransparencyStep = active;
+    g_transparencyGroups = settings.groups;
     const auto isVariant = [](HCURSOR original, unsigned step) {
         const auto* variant = FindTransparencyVariant(GetCursor());
         return variant && variant->original == original && variant->step == step && GetCursorHook() == original;
@@ -741,6 +797,7 @@ void PointerTransparencyLevels() {
     if (noCursor && hand) {
         simulatedPointerOwner = noCursor;
         g_pointerTransparency.groups |= GroupBit(PointerGroup::LinksAndButtons);
+        g_transparencyGroups = g_pointerTransparency.groups;
         SetCursorHook(arrow);
         const auto result = defaultWindowProc(noCursor, WM_SETCURSOR, reinterpret_cast<WPARAM>(noCursor),
                                               MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
@@ -1169,10 +1226,15 @@ void SelectionSetting() {
     UpdateSettings();
     Check(!(g_enabledTypes & TypeBit(CursorType::SelectionArrows)),
           "renamed selection setting preserves disabled value");
+    Check(!(g_smoothingTypes & TypeBit(CursorType::SelectionArrows)),
+          "a disabled replacement does not prepare smoothing for its shared source");
     selectionArrowsSetting = 1;
     UpdateSettings();
     Check((g_enabledTypes & TypeBit(CursorType::SelectionArrows)) != 0,
           "renamed selection setting enables selection arrows");
+    Check((g_smoothingTypes & TypeBit(CursorType::SelectionArrows)) != 0 &&
+              g_needsRefresh[static_cast<size_t>(Role::Up)],
+          "re-enabling a smoothed replacement refreshes its shared source");
     Finish();
 }
 
@@ -1261,7 +1323,8 @@ int main(int argc, char** argv) {
     else if (test == "pointer-transparency-color") PointerTransparencyColor();
     else if (test == "pointer-transparency-refresh") PointerTransparencyRefresh();
     else if (test == "pointer-transparency-delivery") PointerTransparencyDelivery();
-    else if (test == "pointer-transparency-observer-load") PointerTransparencyObserverLoad();
+    else if (test == "pointer-transparency-observer-load") PointerTransparencyObserverLoad(false);
+    else if (test == "pointer-transparency-observer-opaque") PointerTransparencyObserverLoad(true);
     else if (test == "pointer-transparency-levels") PointerTransparencyLevels();
     else if (test == "pointer-transparency-reconfigure") PointerTransparencyReconfigure();
     else return 2;
