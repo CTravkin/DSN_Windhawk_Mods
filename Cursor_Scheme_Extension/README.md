@@ -37,8 +37,9 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 
 - Replacement applies to recognized pointers displayed through Windows cursor APIs. The application controls whether autoscroll is available, its speed, and its direction.
 - Excel and Firefox draw their stationary autoscroll markers separately. These markers keep their original appearance.
-- Monochrome pointers that invert the background retain their original pixel rendering without smoothing.
-- Each mod load creates at most 128 replacement instances per process. Returning to a previously used scheme or smoothing setting reuses matching instances. When full, requests that need a new instance use the application's original pointer.
+- Monochrome cursors that invert the background are drawn without smoothing. They keep their original appearance below 50% transparency and are hidden at 50% or above.
+- Each mod load creates at most 128 replacement instances per process. Returning to a previously used scheme or smoothing setting reuses matching instances. When the limit is reached, cursors that need a new replacement are shown in their original form.
+- Each mod load can create up to 256 transparency variants per process, with a total budget of 4.2 million pixels. Existing variants remain usable. If a needed variant cannot be created, the cursor is shown without added transparency.
 - After disabling, the application restores its pointer at its next cursor update, usually the next mouse move. Replacement cursor handles remain allocated until the process exits so that pointers still used by Windows stay valid.
 
 ## Platforms
@@ -100,7 +101,7 @@ Enable **Transparency** to set separate levels for recognized system and applica
 
 **Pointer categories** selects which types use both levels. The **Move and resize** and **Autoscroll** switches are off by default. **Application exclusions** also applies to both levels, including when the pointer is over an excluded window. This feature is off by default.
 
-Inverting pointers switch visibility at a threshold because their pixels depend on the background. Animated pointers can restart their animation as visibility changes. Transparency requires the mod in the process that owns the pointer and access to its window message queue. The mod bounds the number and total size of transparency variants it keeps per process.
+Animated pointers can restart their animation as visibility changes. Transparency requires the mod in the process that owns the pointer and access to its window message queue.
 
 ### Verification
 
