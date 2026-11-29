@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.2.13
+// @version         1.2.14
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 44
+// Build: 45
 
 // ==WindhawkModReadme==
 /*
@@ -376,8 +376,8 @@ Under **Application exclusions**, below the family switches, add one executable 
     $name:de-DE: "Bei Aktivität (%)"
     $name:pt-BR: "Durante a atividade (%)"
     $name:zh-CN: "活动时 (%)"
-    $description: "Pointer transparency during mouse movement, clicks, and scrolling (at 100% the pointer is hidden)"
-    $description:ru-RU: "Постоянная прозрачность указателя при движении мыши, кликах и прокрутке (при 100% курсор скрыт)"
+    $description: "Cursor transparency during mouse movement, clicks, and scrolling (100% hides the cursor)"
+    $description:ru-RU: "Прозрачность курсора при движении мыши, кликах и прокрутке (при 100% курсор скрыт)"
     $description:es-ES: "Transparencia del puntero al mover el ratón, hacer clic o desplazarse (al 100 % queda oculto)"
     $description:de-DE: "Zeigertransparenz bei Mausbewegung, Klicks und Scrollen (bei 100 % ist der Zeiger ausgeblendet)"
     $description:pt-BR: "Transparência do ponteiro ao mover o mouse, clicar ou rolar (com 100%, o ponteiro fica oculto)"
@@ -389,12 +389,12 @@ Under **Application exclusions**, below the family switches, add one executable 
     $name:de-DE: "Bei Inaktivität (%)"
     $name:pt-BR: "Em inatividade (%)"
     $name:zh-CN: "空闲时 (%)"
-    $description: "Pointer transparency after the delay before leaving the active state"
-    $description:ru-RU: "Прозрачность указателя после задержки перехода из активного состояния"
-    $description:es-ES: "Transparencia del puntero tras el retraso antes de salir del estado activo"
-    $description:de-DE: "Zeigertransparenz nach der Verzögerung bis zum Ende des aktiven Zustands"
-    $description:pt-BR: "Transparência do ponteiro após o atraso para sair do estado ativo"
-    $description:zh-CN: "离开活动状态的延迟结束后的指针透明度"
+    $description: "The transparency the cursor transitions to after the idle delay"
+    $description:ru-RU: "Прозрачность, к которой курсор переходит после паузы"
+    $description:es-ES: "Transparencia a la que pasa el puntero tras el tiempo de inactividad"
+    $description:de-DE: "Transparenz, die der Zeiger nach der Wartezeit bei Inaktivität annimmt"
+    $description:pt-BR: "Nível de transparência para o qual o ponteiro muda após o tempo de inatividade"
+    $description:zh-CN: "空闲延迟结束后指针过渡到的透明度"
   - idleDelaySeconds: 15
     $name: "Delay (s)"
     $name:ru-RU: "Задержка (с)"
@@ -3041,7 +3041,7 @@ void UpdatePointerTransparencyObserver() {
     }
 }
 
-void RestorePointerBeforeUnload() {
+void ResetPointerTransparency() {
     const HWND window = g_transparencyWindow.load();
     if (window && GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId()) {
         ApplyPointerTransparency(window, kResetTransparencyStep);
@@ -3156,7 +3156,7 @@ void Wh_ModSettingsChanged() {
     UpdateSettings();
     UpdatePointerTransparencyObserver();
     if (!CurrentPointerTransparencySettings().HasEffect() || g_processExcluded.load()) {
-        RestorePointerBeforeUnload();
+        ResetPointerTransparency();
     }
 }
 
@@ -3171,7 +3171,7 @@ void Wh_ModBeforeUninit() {
         std::lock_guard lock(g_observerMutex);
         StopPointerTransparencyObserver();
     }
-    RestorePointerBeforeUnload();
+    ResetPointerTransparency();
 }
 
 void Wh_ModUninit() {

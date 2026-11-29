@@ -50,13 +50,17 @@ for (const locale of locales) {
   }
   assert(transparency.value.slice(0, 5).every(setting => typeof setting.value === 'number'));
   assert.equal(transparency.name, ' ');
+  if (locale === 'en') {
+    assert.equal(transparency.value[0].description, 'Cursor transparency during mouse movement, clicks, and scrolling (100% hides the cursor)');
+    assert.equal(transparency.value[1].description, 'The transparency the cursor transitions to after the idle delay');
+  }
   if (locale === 'ru-ru') {
     assert.equal(master.name, 'Прозрачность');
     assert.equal(master.description, 'При 0% указатель полностью виден, при 100% скрыт');
     assert.equal(transparency.value[0].name, 'При активности (%)');
-    assert.equal(transparency.value[0].description, 'Постоянная прозрачность указателя при движении мыши, кликах и прокрутке (при 100% курсор скрыт)');
+    assert.equal(transparency.value[0].description, 'Прозрачность курсора при движении мыши, кликах и прокрутке (при 100% курсор скрыт)');
     assert.equal(transparency.value[1].name, 'При бездействии (%)');
-    assert.equal(transparency.value[1].description, 'Прозрачность указателя после задержки перехода из активного состояния');
+    assert.equal(transparency.value[1].description, 'Прозрачность, к которой курсор переходит после паузы');
     assert.equal(transparency.value[2].description, 'Время без движения мыши, кликов и прокрутки до начала бездействия');
     assert.equal(transparency.value[3].description, 'Время изменения прозрачности после перехода к бездействию, 0 — мгновенно');
     assert.equal(transparency.value[4].description, 'Время возврата к значению «При активности», 0 — мгновенно');
