@@ -1628,7 +1628,7 @@
           },
           {
             "id": "computer",
-            "glyph": "e770",
+            "glyph": "e7f4",
             "action": "folder:0AC0837C-BBF8-452A-850D-79D08E667CA7",
             "resource": "windows.storage.dll,-9216",
             "names": [

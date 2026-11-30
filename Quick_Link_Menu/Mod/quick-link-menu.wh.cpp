@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         1.2.2
+// @version         1.2.3
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite
 // ==/WindhawkMod==
-// Build: 50
+// Build: 51
 
 // ==WindhawkModReadme==
 /*
@@ -1544,7 +1544,7 @@ constexpr CatalogItem catalog[] = {
      {L"File Explorer", L"Проводник", L"Explorador de archivos", L"Explorer", L"Explorador de Arquivos", L"文件资源管理器"}},
     {L"commands.explorer.desktop", 3, 103, 0xe7fb, L"folder:B4BFCC3A-DB2C-424C-B029-7FE99A87C641", L"shell32.dll,-21769",
      {L"Desktop", L"Рабочий стол", L"Escritorio", L"Desktop", L"Área de Trabalho", L"桌面"}},
-    {L"commands.explorer.computer", 3, 103, 0xe770, L"folder:0AC0837C-BBF8-452A-850D-79D08E667CA7", L"windows.storage.dll,-9216",
+    {L"commands.explorer.computer", 3, 103, 0xe7f4, L"folder:0AC0837C-BBF8-452A-850D-79D08E667CA7", L"windows.storage.dll,-9216",
      {L"This PC", L"Этот компьютер", L"Este equipo", L"Dieser PC", L"Este Computador", L"此电脑"}},
     {L"commands.explorer.personal", 3, 103, 0xec25, L"folder:F3CE0F7C-4901-4ACC-8648-D5D44B04EF8F", L"shell32.dll,-22076",
      {L"Personal Folder", L"Личная папка", L"Carpeta personal", L"Persönlicher Ordner", L"Pasta Pessoal", L"个人文件夹"}},
