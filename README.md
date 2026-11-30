@@ -14,5 +14,6 @@ DSN Windhawk Mods is a collection of Windhawk mods for Windows. Each mod can be 
 | [Quick Link Menu](Quick_Link_Menu/README.md) | `quick-link-menu` | Customize the Win+X menu and add more commands (right-click the Start button) |
 | [Refined Quick Settings and Sound](Refined_Quick_Settings_and_Sound/README.md) | `refined-quick-settings-and-sound` | More options for Quick Settings and direct access to sound settings |
 | [Modern Run Dialog UI](Modern_Run_Dialog_UI/README.md) | `modern-run-dialog-ui` | Replaces Run (Win + R) and the Run new task dialog in Task Manager, adding themes, history, suggestions, and custom commands |
+| [Hyprland Windows](Hyprland_Windows/README.md) | `hyprland-windows` | Move and resize windows with mouse gestures, hide title bars, and switch virtual desktops |
 
-The [root MIT license](LICENSE) covers the original DSN mods. Refined Quick Settings and Sound uses [GPL-3.0-only](Refined_Quick_Settings_and_Sound/LICENSE). Modern Run Dialog UI uses its [upstream MIT license](Modern_Run_Dialog_UI/LICENSE).
+The [root MIT license](LICENSE) covers the original DSN mods. Refined Quick Settings and Sound uses [GPL-3.0-only](Refined_Quick_Settings_and_Sound/LICENSE). Modern Run Dialog UI uses its [upstream MIT license](Modern_Run_Dialog_UI/LICENSE). [Hyprland Windows by HiWord9](https://github.com/HiWord9/hyprland-windows) uses [GPL-3.0](Hyprland_Windows/LICENSE).
