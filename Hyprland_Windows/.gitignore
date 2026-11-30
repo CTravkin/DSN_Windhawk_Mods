@@ -1,0 +1,12 @@
+# generated: the single-file mod that Tools/bundle.py assembles from Mod/Source/
+build/
+dist/
+
+# build output
+test/out/
+*.dll
+*.exe
+*.pdb
+
+# test run logs
+test/*.txt
