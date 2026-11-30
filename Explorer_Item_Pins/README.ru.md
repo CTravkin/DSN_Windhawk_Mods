@@ -1,6 +1,6 @@
 # Explorer Item Pins
 
-[English](README.md) · **Русский**
+[English](README.md) · **Русский** · [DSN Windhawk Mods](../README.ru.md)
 
 Explorer Item Pins закрепляет выбранные файлы и подпапки вверху списка открытой папки Проводника Windows. У каждой папки свои закрепления.
 

@@ -14,6 +14,11 @@ DSN Windhawk Mods — набор модов Windhawk для Windows. Кажды�
 | [Quick Link Menu](Quick_Link_Menu/README.ru.md) | `quick-link-menu` | Кастомизация и расширение возможностей меню Win+X (правый клик по кнопке «Пуск») |
 | [Refined Quick Settings and Sound](Refined_Quick_Settings_and_Sound/README.ru.md) | `refined-quick-settings-and-sound` | Дополнительные параметры панели «Быстрые настройки» и открытие раздела «Звук» одним нажатием |
 | [Modern Run Dialog UI](Modern_Run_Dialog_UI/README.ru.md) | `modern-run-dialog-ui` | Заменяет окно «Выполнить» (Win + R) и диалог запуска новой задачи в Диспетчере задач, добавляя темы, историю, подсказки и собственные команды |
-| [Hyprland Windows](Hyprland_Windows/README.md) | `hyprland-windows` | Перемещение и изменение размера окон жестами мыши, скрытие заголовков и переключение рабочих столов |
+| [Hyprland Windows](Hyprland_Windows/README.ru.md) | `hyprland-windows` | Перемещение и изменение размера окон жестами мыши, скрытие заголовков и переключение рабочих столов |
 
-[Лицензия MIT](LICENSE) распространяется на собственные моды DSN. Для Refined Quick Settings and Sound действует [GPL-3.0-only](Refined_Quick_Settings_and_Sound/LICENSE). Для Modern Run Dialog UI действует [лицензия MIT исходного проекта](Modern_Run_Dialog_UI/LICENSE). Для [Hyprland Windows от HiWord9](https://github.com/HiWord9/hyprland-windows) действует [GPL-3.0](Hyprland_Windows/LICENSE).
+## Лицензии
+
+Основная [лицензия MIT](LICENSE) распространяется на собственные моды DSN.
+
+- **GNU GPL v3** распространяется на Refined Quick Settings and Sound ([GPL-3.0-only](Refined_Quick_Settings_and_Sound/LICENSE)) и Hyprland Windows ([GPL-3.0](Hyprland_Windows/LICENSE)).
+- Для Modern Run Dialog UI действует [лицензия MIT исходного проекта](Modern_Run_Dialog_UI/LICENSE).
