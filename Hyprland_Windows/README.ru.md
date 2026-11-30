@@ -1,12 +1,14 @@
 # Hyprland Windows
 
-[English](README.md) · **Русский** · [DSN Windhawk Mods](../README.ru.md)
+[English](README.md) · **Русский**
 
 Управление окнами в Windows в стиле [Hyprland](https://hypr.land/).
 
 Эта версия основана на [оригинальном моде HiWord9](https://github.com/HiWord9/hyprland-windows).
 
-![Hyprland Windows в работе](https://raw.githubusercontent.com/HiWord9/hyprland-windows/extra/demo/1.2.0.gif)
+![Hyprland Windows в работе](Assets/Previews/Demo.gif)
+
+## Функции
 
 * **Win + левая кнопка мыши** — перетаскивает окно за любую точку, включая заголовок.
 * **Win + правая кнопка мыши** — меняет размер окна за ближайший к курсору угол.
