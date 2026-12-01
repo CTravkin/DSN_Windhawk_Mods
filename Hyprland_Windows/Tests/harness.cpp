@@ -520,7 +520,11 @@ static void TestParsers() {
 struct CaptionCommands {
     bool move = false;
     bool menu = false;
+    bool menuState = false;
+    RECT menuRect{};
 };
+
+constexpr UINT_PTR kCaptionMenuTestTimer = 0x100;
 
 static LRESULT CALLBACK ObserveCaptionCommands(HWND hwnd, UINT message,
                                                WPARAM wp, LPARAM lp,
@@ -530,11 +534,28 @@ static LRESULT CALLBACK ObserveCaptionCommands(HWND hwnd, UINT message,
         commands.move = true;
         return 0;
     }
-    if (message == WM_INITMENUPOPUP && HIWORD(lp)) {
+    if (message == WM_INITMENUPOPUP &&
+        reinterpret_cast<HMENU>(wp) == GetSystemMenu(hwnd, FALSE)) {
         commands.menu = true;
     }
-    if (message == WM_ENTERMENULOOP) {
-        PostMessageW(hwnd, WM_CANCELMODE, 0, 0);
+    if (message == WM_ENTERIDLE && wp == MSGF_MENU &&
+        GetWindowRect(reinterpret_cast<HWND>(lp), &commands.menuRect)) {
+        HMENU menu = GetSystemMenu(hwnd, FALSE);
+        const bool maximized = IsZoomed(hwnd);
+        auto enabled = [menu](UINT command) {
+            return (GetMenuState(menu, command, MF_BYCOMMAND) &
+                    (MF_DISABLED | MF_GRAYED)) == 0;
+        };
+        commands.menuState = enabled(SC_RESTORE) == maximized &&
+                             enabled(SC_MOVE) == !maximized &&
+                             enabled(SC_SIZE) == !maximized &&
+                             enabled(SC_MAXIMIZE) == !maximized &&
+                             enabled(SC_MINIMIZE);
+        EndMenu();
+    }
+    if (message == WM_TIMER && wp == kCaptionMenuTestTimer) {
+        EndMenu();
+        return 0;
     }
     return DefSubclassProc(hwnd, message, wp, lp);
 }
@@ -611,14 +632,29 @@ static void TestTopEdgeDrag() {
     if (caption == HTCAPTION) {
         const LPARAM point = MAKELPARAM(middle, rect.top + split);
         CaptionCommands commands;
-        if (SetWindowSubclass(hwnd, ObserveCaptionCommands, 1,
-                              reinterpret_cast<DWORD_PTR>(&commands))) {
+        const bool observing = SetWindowSubclass(
+            hwnd, ObserveCaptionCommands, 1, reinterpret_cast<DWORD_PTR>(&commands));
+        auto openMenu = [hwnd](LPARAM at) {
+            SetTimer(hwnd, kCaptionMenuTestTimer, 1000, nullptr);
+            SendMessageW(hwnd, WM_NCRBUTTONDOWN, HTCAPTION, at);
+            SendMessageW(hwnd, WM_NCRBUTTONUP, HTCAPTION, at);
+            KillTimer(hwnd, kCaptionMenuTestTimer);
+        };
+        if (observing) {
             SendMessageW(hwnd, WM_NCLBUTTONDOWN, caption, point);
             CHECK(commands.move, "a native caption press starts the system move command");
-            SendMessageW(hwnd, WM_NCRBUTTONDOWN, caption, point);
-            SendMessageW(hwnd, WM_NCRBUTTONUP, caption, point);
+            openMenu(point);
             CHECK(commands.menu, "right-clicking the drag strip opens the system menu");
-            RemoveWindowSubclass(hwnd, ObserveCaptionCommands, 1);
+            CHECK(commands.menuState, "the system menu uses the restored window's commands");
+            const LONG menuEdge = GetSystemMetrics(SM_MENUDROPALIGNMENT)
+                                     ? commands.menuRect.right
+                                     : commands.menuRect.left;
+            CHECK(!IsRectEmpty(&commands.menuRect) &&
+                      std::abs(menuEdge - GET_X_LPARAM(point)) <= 4 &&
+                      std::abs(commands.menuRect.top - GET_Y_LPARAM(point)) <= 4,
+                  "window menu opens at the click (%ld,%ld), actual (%ld,%ld)",
+                  (long)GET_X_LPARAM(point), (long)GET_Y_LPARAM(point),
+                  menuEdge, commands.menuRect.top);
         } else {
             CHECK(false, "observe the caption move and menu commands");
         }
@@ -630,9 +666,18 @@ static void TestTopEdgeDrag() {
         caption = hit(hwnd, middle, client.top);
         CHECK(caption == HTCAPTION, "maximized windows can be dragged from the visible top");
         if (caption == HTCAPTION) {
-            SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, caption,
-                         MAKELPARAM(middle, client.top));
+            const LPARAM maxPoint = MAKELPARAM(middle, client.top);
+            if (observing) {
+                commands = {};
+                openMenu(maxPoint);
+                CHECK(commands.menu && commands.menuState,
+                      "the system menu uses the maximized window's commands");
+            }
+            SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, caption, maxPoint);
             CHECK(!IsZoomed(hwnd), "a native caption double-click restores the window");
+        }
+        if (observing) {
+            RemoveWindowSubclass(hwnd, ObserveCaptionCommands, 1);
         }
         ShowWindow(hwnd, SW_RESTORE);
     }

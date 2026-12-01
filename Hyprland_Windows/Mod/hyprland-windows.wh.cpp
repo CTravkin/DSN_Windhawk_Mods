@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.4.0
+// @version         1.4.1
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 117
+// Build: 118
 
 // ==WindhawkModReadme==
 /*
@@ -1988,6 +1988,35 @@ void ShowHiddenMenuBar(HWND hwnd, bool show) {
                  RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
+static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, LONG_PTR style) {
+    HMENU menu = GetSystemMenu(hwnd, FALSE);
+    if (!menu) {
+        return;
+    }
+
+    // Popup tracking doesn't update the system commands for the window state.
+    // Set the standard availability before the app receives WM_INITMENU.
+    auto setEnabled = [menu](UINT command, bool enabled) {
+        EnableMenuItem(menu, command, MF_BYCOMMAND |
+                                          (enabled ? MF_ENABLED : MF_GRAYED));
+    };
+    const bool maximized = (style & WS_MAXIMIZE) != 0;
+    setEnabled(SC_RESTORE, maximized);
+    setEnabled(SC_MOVE, !maximized);
+    setEnabled(SC_SIZE, !maximized && (style & WS_THICKFRAME));
+    setEnabled(SC_MINIMIZE, (style & WS_MINIMIZEBOX) != 0);
+    setEnabled(SC_MAXIMIZE, !maximized && (style & WS_MAXIMIZEBOX));
+
+    const UINT alignment = GetSystemMetrics(SM_MENUDROPALIGNMENT)
+                               ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+    const UINT command = TrackPopupMenuEx(
+        menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | alignment,
+        GET_X_LPARAM(click), GET_Y_LPARAM(click), hwnd, nullptr);
+    if (command) {
+        PostMessageW(hwnd, WM_SYSCOMMAND, command, click);
+    }
+}
+
 LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                                        UINT uMsg,
                                        WPARAM wParam,
@@ -2073,18 +2102,21 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
         }
 
         case WM_NCRBUTTONDOWN:
-        case WM_NCRBUTTONUP:
-            if (wParam == HTCAPTION && g_settings.topEdgeDrag &&
-                (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_SYSMENU) &&
+        case WM_NCRBUTTONUP: {
+            if (wParam != HTCAPTION || !g_settings.topEdgeDrag) {
+                break;
+            }
+            const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            if ((style & WS_SYSMENU) &&
                 AdjustHitTest(hwnd, HTCLIENT, lParam, keepMenu) == HTCAPTION) {
-                // DefWindowProc checks the original caption bounds for the
-                // mouse menu, so ask for the native system menu explicitly.
+                // DefWindowProc checks the original caption bounds.
                 if (uMsg == WM_NCRBUTTONUP) {
-                    SendMessageW(hwnd, WM_SYSCOMMAND, SC_KEYMENU, L' ');
+                    ShowTopEdgeSystemMenu(hwnd, lParam, style);
                 }
                 return 0;
             }
             break;
+        }
 
         case WM_SETCURSOR: {
             if (g_settings.topEdgeDrag && g_settings.topEdgeDragCursor &&
