@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.5.0
+// @version         1.5.1
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 119
+// Build: 120
 
 // ==WindhawkModReadme==
 /*
@@ -54,12 +54,12 @@ Title bars can also go away on their own: with hiding by default turned on,
 every new window opens without one, except the programs on a list of
 exceptions (Paint and the Snipping Tool to begin with).
 
-Turn on **Enable top-edge dragging** to move a window with a hidden title bar
+Turn on **Drag from the top edge** to move a window with a hidden title bar
 without a modifier. With both top-edge options on, the window resizes from
 the upper half of the system resize strip and moves from the adjustable
-strip below it. In **Drag from the top edge**, right-click opens the system
-menu and double-click maximizes or restores the window by default. The strip
-can also use the same opacity and fade times as modifier dragging.
+strip below it. Right-click opens the system menu and double-click maximizes
+or restores the window by default. Both actions and drag translucency can be
+configured below the switch.
 
 Give windows a border color - your own, or `accent` to follow the Windows
 accent color - and it fades from one color to the other as focus moves, the
@@ -291,10 +291,10 @@ feedback is welcome.
       Use the top few pixels as a resize handle when the title bar is hidden,
       taking precedence over app controls in that strip
   - topEdgeDrag: false
-    $name: Enable top-edge dragging
+    $name: Drag from the top edge
     $description: >-
-      Move windows with a hidden title bar by their top edge, with the resize
-      strip reduced by half when top-edge resizing is also enabled
+      With both options on, the full drag strip starts below the halved resize
+      strip on restored, resizable windows
   - topEdgeDragOptions:
     - height: 8
       $name: Drag strip height
@@ -303,12 +303,14 @@ feedback is welcome.
       $name: Show the move cursor
     - systemMenu: true
       $name: Open the system menu with a right-click
+      $description: The menu opens at the pointer
     - doubleClick: true
       $name: Maximize or restore with a double-click
+      $description: Double-clicks with the drag modifier use the action in Gestures
     - translucency: false
       $name: Use translucency while dragging
-      $description: Apply the translucency mode, opacity and fade times from Moving and resizing
-    $name: Drag from the top edge
+      $description: Uses the translucency mode, opacity and fade times from Moving and resizing
+    $name: " "
   $name: Title bar
 - border:
   - active: ""

@@ -44,12 +44,12 @@ Title bars can also go away on their own: with hiding by default turned on,
 every new window opens without one, except the programs on a list of
 exceptions (Paint and the Snipping Tool to begin with).
 
-Turn on **Enable top-edge dragging** to move a window with a hidden title bar
+Turn on **Drag from the top edge** to move a window with a hidden title bar
 without a modifier. With both top-edge options on, the window resizes from
 the upper half of the system resize strip and moves from the adjustable
-strip below it. In **Drag from the top edge**, right-click opens the system
-menu and double-click maximizes or restores the window by default. The strip
-can also use the same opacity and fade times as modifier dragging.
+strip below it. Right-click opens the system menu and double-click maximizes
+or restores the window by default. Both actions and drag translucency can be
+configured below the switch.
 
 Give windows a border color — your own, or `accent` to follow the Windows
 accent color — and it fades from one color to the other as focus moves, the
