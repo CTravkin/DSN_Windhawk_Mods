@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.4.1
+// @version         1.5.0
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 118
+// Build: 119
 
 // ==WindhawkModReadme==
 /*
@@ -54,10 +54,12 @@ Title bars can also go away on their own: with hiding by default turned on,
 every new window opens without one, except the programs on a list of
 exceptions (Paint and the Snipping Tool to begin with).
 
-Enable **Drag from the top edge** to move a window with a hidden title bar
+Turn on **Enable top-edge dragging** to move a window with a hidden title bar
 without a modifier. With both top-edge options on, the window resizes from
 the upper half of the system resize strip and moves from the adjustable
-strip below it. Windows still handles double-clicks and the system menu.
+strip below it. In **Drag from the top edge**, right-click opens the system
+menu and double-click maximizes or restores the window by default. The strip
+can also use the same opacity and fade times as modifier dragging.
 
 Give windows a border color - your own, or `accent` to follow the Windows
 accent color - and it fades from one color to the other as focus moves, the
@@ -289,16 +291,24 @@ feedback is welcome.
       Use the top few pixels as a resize handle when the title bar is hidden,
       taking precedence over app controls in that strip
   - topEdgeDrag: false
-    $name: Drag from the top edge
+    $name: Enable top-edge dragging
     $description: >-
       Move windows with a hidden title bar by their top edge, with the resize
       strip reduced by half when top-edge resizing is also enabled
-  - topEdgeDragHeight: 8
-    $name: Top-edge drag height
-    $description: >-
-      Height of the drag strip in pixels at 100% scaling, from 1 to 64
-  - topEdgeDragCursor: false
-    $name: Show the move cursor in the drag strip
+  - topEdgeDragOptions:
+    - height: 8
+      $name: Drag strip height
+      $description: Height in pixels at 100% scaling, from 1 to 64
+    - cursor: false
+      $name: Show the move cursor
+    - systemMenu: true
+      $name: Open the system menu with a right-click
+    - doubleClick: true
+      $name: Maximize or restore with a double-click
+    - translucency: false
+      $name: Use translucency while dragging
+      $description: Apply the translucency mode, opacity and fade times from Moving and resizing
+    $name: Drag from the top edge
   $name: Title bar
 - border:
   - active: ""
@@ -486,6 +496,9 @@ struct Settings {
     std::atomic<bool> topEdgeDrag{false};
     std::atomic<int> topEdgeDragHeight{kDefaultTopEdgeDragHeight};
     std::atomic<bool> topEdgeDragCursor{false};
+    std::atomic<bool> topEdgeDragSystemMenu{true};
+    std::atomic<bool> topEdgeDragDoubleClick{true};
+    std::atomic<bool> topEdgeDragTranslucency{false};
     std::atomic<WindowAction> doubleClickAction{WindowAction::ToggleMaximize};
     std::atomic<int> doubleClickTime{0};  // 0: the Windows double-click speed
     std::atomic<DragTranslucency> dragTranslucency{DragTranslucency::Both};
@@ -1177,11 +1190,26 @@ void LoadSettings() {
 
     g_settings.topEdgeResize = Wh_GetIntSetting(L"titleBar.topEdgeResize") != 0;
     g_settings.topEdgeDrag = Wh_GetIntSetting(L"titleBar.topEdgeDrag") != 0;
-    g_settings.topEdgeDragHeight =
-        ClampedSetting(Wh_GetIntSetting(L"titleBar.topEdgeDragHeight"),
-                       kDefaultTopEdgeDragHeight, 1, 64);
-    g_settings.topEdgeDragCursor =
-        Wh_GetIntSetting(L"titleBar.topEdgeDragCursor") != 0;
+    const int topEdgeHeight =
+        Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.height");
+    // A configuration without the subgroup still has the original flat keys.
+    const bool hasTopEdgeOptions = topEdgeHeight != 0;
+    g_settings.topEdgeDragHeight = ClampedSetting(
+        hasTopEdgeOptions ? topEdgeHeight
+                          : Wh_GetIntSetting(L"titleBar.topEdgeDragHeight"),
+        kDefaultTopEdgeDragHeight, 1, 64);
+    g_settings.topEdgeDragCursor = Wh_GetIntSetting(
+        hasTopEdgeOptions ? L"titleBar.topEdgeDragOptions.cursor"
+                          : L"titleBar.topEdgeDragCursor") != 0;
+    g_settings.topEdgeDragSystemMenu =
+        !hasTopEdgeOptions ||
+        Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.systemMenu") != 0;
+    g_settings.topEdgeDragDoubleClick =
+        !hasTopEdgeOptions ||
+        Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.doubleClick") != 0;
+    g_settings.topEdgeDragTranslucency =
+        hasTopEdgeOptions &&
+        Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.translucency") != 0;
 
     WindhawkUtils::StringSetting doubleClick(
         Wh_GetStringSetting(L"gestures.doubleClickAction"));
@@ -2017,6 +2045,9 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, LONG_PTR style) {
     }
 }
 
+// The native move loop runs inside the caption press on this same thread.
+static thread_local HWND g_topEdgeMoveWindow;
+
 LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                                        UINT uMsg,
                                        WPARAM wParam,
@@ -2026,6 +2057,9 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
     ModRef ref;  // the image must not go away under this procedure
 
     bool keepMenu = (dwRefData & kRefKeepMenu) != 0;
+    auto inTopEdgeDragStrip = [hwnd, keepMenu](LPARAM point) {
+        return AdjustHitTest(hwnd, HTCLIENT, point, keepMenu) == HTCAPTION;
+    };
 
     switch (uMsg) {
         case WM_NCCALCSIZE:
@@ -2101,16 +2135,38 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             return adjusted;
         }
 
+        case WM_NCLBUTTONDOWN:
+            if (wParam == HTCAPTION && g_settings.topEdgeDragTranslucency &&
+                inTopEdgeDragStrip(lParam)) {
+                HWND previous = std::exchange(g_topEdgeMoveWindow, hwnd);
+                LRESULT result = DefSubclassProc(hwnd, uMsg, wParam, lParam);
+                g_topEdgeMoveWindow = previous;
+                return result;
+            }
+            break;
+
+        case WM_ENTERSIZEMOVE:
+            if (g_topEdgeMoveWindow == hwnd && g_settings.topEdgeDragTranslucency) {
+                BeginDragFade(hwnd, kDragMove);
+            }
+            break;
+
+        case WM_NCLBUTTONDBLCLK:
+            if (wParam == HTCAPTION && !g_settings.topEdgeDragDoubleClick &&
+                inTopEdgeDragStrip(lParam)) {
+                return 0;
+            }
+            break;
+
         case WM_NCRBUTTONDOWN:
         case WM_NCRBUTTONUP: {
             if (wParam != HTCAPTION || !g_settings.topEdgeDrag) {
                 break;
             }
             const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-            if ((style & WS_SYSMENU) &&
-                AdjustHitTest(hwnd, HTCLIENT, lParam, keepMenu) == HTCAPTION) {
+            if ((style & WS_SYSMENU) && inTopEdgeDragStrip(lParam)) {
                 // DefWindowProc checks the original caption bounds.
-                if (uMsg == WM_NCRBUTTONUP) {
+                if (uMsg == WM_NCRBUTTONUP && g_settings.topEdgeDragSystemMenu) {
                     ShowTopEdgeSystemMenu(hwnd, lParam, style);
                 }
                 return 0;
@@ -2124,8 +2180,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                 LOWORD(lParam) == HTCAPTION && HIWORD(lParam) != 0) {
                 POINT pt{};
                 if (GetCursorPos(&pt) &&
-                    AdjustHitTest(hwnd, HTCLIENT, MAKELPARAM(pt.x, pt.y),
-                                  keepMenu) == HTCAPTION) {
+                    inTopEdgeDragStrip(MAKELPARAM(pt.x, pt.y))) {
                     SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
                     return TRUE;
                 }

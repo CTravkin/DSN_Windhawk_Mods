@@ -519,6 +519,8 @@ static void TestParsers() {
 
 struct CaptionCommands {
     bool move = false;
+    bool simulateMoveLoop = false;
+    bool fadeAtMove = false;
     bool menu = false;
     bool menuState = false;
     RECT menuRect{};
@@ -532,6 +534,11 @@ static LRESULT CALLBACK ObserveCaptionCommands(HWND hwnd, UINT message,
     auto& commands = *reinterpret_cast<CaptionCommands*>(data);
     if (message == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_MOVE) {
         commands.move = true;
+        if (commands.simulateMoveLoop) {
+            SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
+            commands.fadeAtMove = IsDragFading(hwnd);
+            SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+        }
         return 0;
     }
     if (message == WM_INITMENUPOPUP &&
@@ -655,6 +662,43 @@ static void TestTopEdgeDrag() {
                   "window menu opens at the click (%ld,%ld), actual (%ld,%ld)",
                   (long)GET_X_LPARAM(point), (long)GET_Y_LPARAM(point),
                   menuEdge, commands.menuRect.top);
+
+            g_testIntSettings[L"titleBar.topEdgeDragOptions.height"] = 8;
+            g_testIntSettings[L"titleBar.topEdgeDragOptions.systemMenu"] = 0;
+            g_testIntSettings[L"titleBar.topEdgeDragOptions.doubleClick"] = 0;
+            LoadSettings();
+            commands = {};
+            openMenu(point);
+            CHECK(!commands.menu, "the top-edge switch disables the right-click menu");
+            SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, caption, point);
+            CHECK(!IsZoomed(hwnd), "the top-edge switch disables native double-click maximize");
+            ShowWindow(hwnd, SW_RESTORE);
+
+            commands.simulateMoveLoop = true;
+            SendMessageW(hwnd, WM_NCLBUTTONDOWN, caption, point);
+            CHECK(!commands.fadeAtMove, "top-edge movement is opaque by default");
+            g_testIntSettings[L"titleBar.topEdgeDragOptions.translucency"] = 1;
+            g_testIntSettings[L"drag.fadeOut"] = 1;
+            g_testStringSettings[L"drag.translucency"] = L"opaque";
+            LoadSettings();
+            SendMessageW(hwnd, WM_NCLBUTTONDOWN, caption, point);
+            CHECK(!commands.fadeAtMove, "top-edge fading respects the global off setting");
+            g_testStringSettings[L"drag.translucency"] = L"move";
+            LoadSettings();
+            SendMessageW(hwnd, WM_NCLBUTTONDOWN, caption, point);
+            CHECK(commands.fadeAtMove, "top-edge movement uses the existing drag fade");
+            Pump(150);
+            CHECK(!IsDragFading(hwnd) &&
+                      !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED),
+                  "top-edge movement restores the original opacity");
+            commands = {};
+            g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.height");
+            g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.systemMenu");
+            g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.doubleClick");
+            g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.translucency");
+            g_testIntSettings.erase(L"drag.fadeOut");
+            g_testStringSettings.erase(L"drag.translucency");
+            LoadSettings();
         } else {
             CHECK(false, "observe the caption move and menu commands");
         }

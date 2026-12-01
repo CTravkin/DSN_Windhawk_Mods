@@ -182,6 +182,9 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, LONG_PTR style) {
     }
 }
 
+// The native move loop runs inside the caption press on this same thread.
+static thread_local HWND g_topEdgeMoveWindow;
+
 LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                                        UINT uMsg,
                                        WPARAM wParam,
@@ -191,6 +194,9 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
     ModRef ref;  // the image must not go away under this procedure
 
     bool keepMenu = (dwRefData & kRefKeepMenu) != 0;
+    auto inTopEdgeDragStrip = [hwnd, keepMenu](LPARAM point) {
+        return AdjustHitTest(hwnd, HTCLIENT, point, keepMenu) == HTCAPTION;
+    };
 
     switch (uMsg) {
         case WM_NCCALCSIZE:
@@ -266,16 +272,38 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             return adjusted;
         }
 
+        case WM_NCLBUTTONDOWN:
+            if (wParam == HTCAPTION && g_settings.topEdgeDragTranslucency &&
+                inTopEdgeDragStrip(lParam)) {
+                HWND previous = std::exchange(g_topEdgeMoveWindow, hwnd);
+                LRESULT result = DefSubclassProc(hwnd, uMsg, wParam, lParam);
+                g_topEdgeMoveWindow = previous;
+                return result;
+            }
+            break;
+
+        case WM_ENTERSIZEMOVE:
+            if (g_topEdgeMoveWindow == hwnd && g_settings.topEdgeDragTranslucency) {
+                BeginDragFade(hwnd, kDragMove);
+            }
+            break;
+
+        case WM_NCLBUTTONDBLCLK:
+            if (wParam == HTCAPTION && !g_settings.topEdgeDragDoubleClick &&
+                inTopEdgeDragStrip(lParam)) {
+                return 0;
+            }
+            break;
+
         case WM_NCRBUTTONDOWN:
         case WM_NCRBUTTONUP: {
             if (wParam != HTCAPTION || !g_settings.topEdgeDrag) {
                 break;
             }
             const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-            if ((style & WS_SYSMENU) &&
-                AdjustHitTest(hwnd, HTCLIENT, lParam, keepMenu) == HTCAPTION) {
+            if ((style & WS_SYSMENU) && inTopEdgeDragStrip(lParam)) {
                 // DefWindowProc checks the original caption bounds.
-                if (uMsg == WM_NCRBUTTONUP) {
+                if (uMsg == WM_NCRBUTTONUP && g_settings.topEdgeDragSystemMenu) {
                     ShowTopEdgeSystemMenu(hwnd, lParam, style);
                 }
                 return 0;
@@ -289,8 +317,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                 LOWORD(lParam) == HTCAPTION && HIWORD(lParam) != 0) {
                 POINT pt{};
                 if (GetCursorPos(&pt) &&
-                    AdjustHitTest(hwnd, HTCLIENT, MAKELPARAM(pt.x, pt.y),
-                                  keepMenu) == HTCAPTION) {
+                    inTopEdgeDragStrip(MAKELPARAM(pt.x, pt.y))) {
                     SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
                     return TRUE;
                 }

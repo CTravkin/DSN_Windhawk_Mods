@@ -350,11 +350,26 @@ void LoadSettings() {
 
     g_settings.topEdgeResize = Wh_GetIntSetting(L"titleBar.topEdgeResize") != 0;
     g_settings.topEdgeDrag = Wh_GetIntSetting(L"titleBar.topEdgeDrag") != 0;
-    g_settings.topEdgeDragHeight =
-        ClampedSetting(Wh_GetIntSetting(L"titleBar.topEdgeDragHeight"),
-                       kDefaultTopEdgeDragHeight, 1, 64);
-    g_settings.topEdgeDragCursor =
-        Wh_GetIntSetting(L"titleBar.topEdgeDragCursor") != 0;
+    const int topEdgeHeight =
+        Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.height");
+    // A configuration without the subgroup still has the original flat keys.
+    const bool hasTopEdgeOptions = topEdgeHeight != 0;
+    g_settings.topEdgeDragHeight = ClampedSetting(
+        hasTopEdgeOptions ? topEdgeHeight
+                          : Wh_GetIntSetting(L"titleBar.topEdgeDragHeight"),
+        kDefaultTopEdgeDragHeight, 1, 64);
+    g_settings.topEdgeDragCursor = Wh_GetIntSetting(
+        hasTopEdgeOptions ? L"titleBar.topEdgeDragOptions.cursor"
+                          : L"titleBar.topEdgeDragCursor") != 0;
+    g_settings.topEdgeDragSystemMenu =
+        !hasTopEdgeOptions ||
+        Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.systemMenu") != 0;
+    g_settings.topEdgeDragDoubleClick =
+        !hasTopEdgeOptions ||
+        Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.doubleClick") != 0;
+    g_settings.topEdgeDragTranslucency =
+        hasTopEdgeOptions &&
+        Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.translucency") != 0;
 
     WindhawkUtils::StringSetting doubleClick(
         Wh_GetStringSetting(L"gestures.doubleClickAction"));

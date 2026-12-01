@@ -147,6 +147,9 @@ struct Settings {
     std::atomic<bool> topEdgeDrag{false};
     std::atomic<int> topEdgeDragHeight{kDefaultTopEdgeDragHeight};
     std::atomic<bool> topEdgeDragCursor{false};
+    std::atomic<bool> topEdgeDragSystemMenu{true};
+    std::atomic<bool> topEdgeDragDoubleClick{true};
+    std::atomic<bool> topEdgeDragTranslucency{false};
     std::atomic<WindowAction> doubleClickAction{WindowAction::ToggleMaximize};
     std::atomic<int> doubleClickTime{0};  // 0: the Windows double-click speed
     std::atomic<DragTranslucency> dragTranslucency{DragTranslucency::Both};
