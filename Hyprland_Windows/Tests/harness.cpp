@@ -623,6 +623,19 @@ static LRESULT CALLBACK UseNativeCaptionForTest(HWND hwnd, UINT msg, WPARAM wp,
                                 : DefSubclassProc(hwnd, msg, wp, lp);
 }
 
+static LRESULT CALLBACK AppCaptionButtonsForTest(HWND hwnd, UINT msg, WPARAM wp,
+                                                LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_NCHITTEST) {
+        const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        const int button = CaptionPanelButtonAt(GetCaptionPanelLayout(hwnd), point);
+        if (button >= 0) {
+            static constexpr LRESULT hits[] = {HTMINBUTTON, HTMAXBUTTON, HTCLOSE};
+            return hits[button];
+        }
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
 static void TestCaptionPanel() {
     printf("\n== caption buttons on hover ==\n");
     constexpr PCWSTR widthKey = L"titleBar.captionPanelOptions.revealWidth";
@@ -910,6 +923,22 @@ static void TestCaptionPanel() {
     }
     if (framedCover) {
         DestroyWindow(framedCover);
+    }
+    hover(2);
+    if (g_captionPanel && SetWindowSubclass(owner, AppCaptionButtonsForTest, 10, 0)) {
+        const POINT point = pointer(2, true);
+        CHECK(ClientRectOnScreen(owner).top == ownerBounds.top &&
+                  SendMessageW(owner, WM_NCHITTEST, 0, MAKELPARAM(point.x, point.y)) == HTCLOSE,
+              "the frameless client can still expose its own caption buttons");
+        UpdateCaptionPanel(*g_captionPanel, point, GetTickCount() + 300);
+        CHECK(!g_captionPanel, "a visible panel closes when the app supplies caption buttons");
+        DismissCaptionPanel(owner);
+        hover(2);
+        CHECK(!g_captionPanel, "an app with working caption buttons cannot open a duplicate panel");
+        DismissCaptionPanel(owner);
+        RemoveWindowSubclass(owner, AppCaptionButtonsForTest, 10);
+    } else {
+        CHECK(false, "switch the app to its own title-bar controls while the panel is visible");
     }
     hover(2);
     if (g_captionPanel) {

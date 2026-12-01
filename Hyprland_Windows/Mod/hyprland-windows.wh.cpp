@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.1
+// @version         1.10.2
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 135
+// Build: 136
 
 // ==WindhawkModReadme==
 /*
@@ -1617,6 +1617,7 @@ static constexpr WCHAR kCaptionPanelClass[] = L"HyprlandWindowsCaptionPanel_" WH
 static constexpr DWORD kNoRedirectionBitmap = 0x00200000L;
 static constexpr UINT_PTR kCaptionPanelTimer = 1;
 static constexpr UINT kCaptionPanelInterval = 16;
+static constexpr DWORD kCaptionButtonCheckInterval = 100;
 static constexpr WindowAction kCaptionPanelActions[] = {
     WindowAction::Minimize, WindowAction::ToggleMaximize, WindowAction::Close,
 };
@@ -1711,6 +1712,7 @@ struct CaptionPanel {
     HWND visual = nullptr;
     CaptionPanelLayout layout;
     CaptionPanelFade fade;
+    DWORD lastButtonCheck = 0;
     BYTE alpha = 0;
     int hot = -1;
     int pressed = -1;
@@ -1775,6 +1777,28 @@ static bool CaptionPanelEligible(HWND owner) {
     POINT clientTop{};
     return GetWindowRect(owner, &frame) && ClientToScreen(owner, &clientTop) &&
            clientTop.y <= frame.top + MaximizedTopInset(owner, frame);
+}
+
+static bool HasAppCaptionButtons(HWND owner, CaptionPanelLayout layout) {
+    // An app that draws its own caption can keep returning its button hits
+    // after the native frame has gone. Ask it directly, even behind our popup.
+    static thread_local bool probing;
+    if (std::exchange(probing, true)) {
+        return true;
+    }
+    const LONG y = layout.bounds.top + (layout.bounds.bottom - layout.bounds.top) / 2;
+    bool found = false;
+    for (int i = 0; i < (int)ARRAYSIZE(kCaptionPanelActions); ++i) {
+        const LONG x = layout.bounds.right - 1 - layout.buttonWidth / 2 -
+                       i * layout.buttonWidth;
+        const LRESULT hit = SendMessageW(owner, WM_NCHITTEST, 0, MAKELPARAM(x, y));
+        if (hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE || hit == HTHELP) {
+            found = true;
+            break;
+        }
+    }
+    probing = false;
+    return found;
 }
 
 static bool CaptionPanelOwnsPoint(HWND owner, HWND panel, POINT point) {
@@ -1934,6 +1958,18 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
         DestroyWindow(panel.window);
         return;
     }
+    if (now - panel.lastButtonCheck >= kCaptionButtonCheckInterval) {
+        const HWND window = panel.window;
+        panel.lastButtonCheck = now;
+        const bool hasAppButtons = HasAppCaptionButtons(panel.owner, layout);
+        if (g_captionPanel != &panel || panel.window != window) {
+            return;
+        }
+        if (hasAppButtons) {
+            DestroyWindow(window);
+            return;
+        }
+    }
     // The z-order can change after the panel opens. Put it beside its owner
     // before treating a hit on the panel as a hit on that owner.
     if (IsWindowVisible(panel.window) && !PlaceCaptionPanel(panel)) {
@@ -2030,6 +2066,8 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
                 const int pressed = std::exchange(panel->pressed, -1);
                 if (pressed == button && CaptionPanelEligible(panel->owner) &&
                     CaptionPanelButtonEnabled(panel->owner, button) &&
+                    !HasAppCaptionButtons(panel->owner, panel->layout) &&
+                    g_captionPanel == panel && panel->window == window &&
                     PlaceCaptionPanel(*panel) &&
                     CaptionPanelOwnsPoint(panel->owner, window, point)) {
                     RequestWindowAction(panel->owner, kCaptionPanelActions[button]);
@@ -2122,6 +2160,9 @@ void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
         PostMessageW(owner, g_msgFrameless, kActionCaptionHover, 0);
         return;
     }
+    if (HasAppCaptionButtons(owner, layout) || g_captionPanel || !IsWindow(owner)) {
+        return;
+    }
     const HINSTANCE module = RegisterCaptionPanelClass();
     if (!module) {
         return;
@@ -2145,6 +2186,7 @@ void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
         return;
     }
     g_captionPanel = new CaptionPanel{owner, window, visual, layout};
+    g_captionPanel->lastButtonCheck = now;
     SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(g_captionPanel));
     UpdateCaptionPanel(*g_captionPanel, point, now);
 }
