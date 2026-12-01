@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.3.2
+// @version         1.4.0
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 116
+// Build: 117
 
 // ==WindhawkModReadme==
 /*
@@ -53,6 +53,11 @@ keep the window's proportions.
 Title bars can also go away on their own: with hiding by default turned on,
 every new window opens without one, except the programs on a list of
 exceptions (Paint and the Snipping Tool to begin with).
+
+Enable **Drag from the top edge** to move a window with a hidden title bar
+without a modifier. With both top-edge options on, the window resizes from
+the upper half of the system resize strip and moves from the adjustable
+strip below it. Windows still handles double-clicks and the system menu.
 
 Give windows a border color - your own, or `accent` to follow the Windows
 accent color - and it fades from one color to the other as focus moves, the
@@ -283,6 +288,17 @@ feedback is welcome.
     $description: >-
       Use the top few pixels as a resize handle when the title bar is hidden,
       taking precedence over app controls in that strip
+  - topEdgeDrag: false
+    $name: Drag from the top edge
+    $description: >-
+      Move windows with a hidden title bar by their top edge, with the resize
+      strip reduced by half when top-edge resizing is also enabled
+  - topEdgeDragHeight: 8
+    $name: Top-edge drag height
+    $description: >-
+      Height of the drag strip in pixels at 100% scaling, from 1 to 64
+  - topEdgeDragCursor: false
+    $name: Show the move cursor in the drag strip
   $name: Title bar
 - border:
   - active: ""
@@ -429,6 +445,7 @@ constexpr int kDefaultDragOpacity = 85;
 constexpr int kDefaultDragFadeIn = 120;
 constexpr int kDefaultDragFadeOut = 60;
 constexpr int kDefaultWheelStep = 10;  // percent per notch
+constexpr int kDefaultTopEdgeDragHeight = 8;  // pixels at 96 DPI
 
 // How long the border color takes to cross from one setting to the other when
 // focus moves.
@@ -466,6 +483,9 @@ struct Settings {
     // The other one of Win and Alt held as well: the left button resizes.
     std::atomic<bool> leftResize{false};
     std::atomic<bool> topEdgeResize{false};
+    std::atomic<bool> topEdgeDrag{false};
+    std::atomic<int> topEdgeDragHeight{kDefaultTopEdgeDragHeight};
+    std::atomic<bool> topEdgeDragCursor{false};
     std::atomic<WindowAction> doubleClickAction{WindowAction::ToggleMaximize};
     std::atomic<int> doubleClickTime{0};  // 0: the Windows double-click speed
     std::atomic<DragTranslucency> dragTranslucency{DragTranslucency::Both};
@@ -527,6 +547,7 @@ bool HasFrameStyles(LONG_PTR style);
 bool IsFrameWindow(HWND hwnd);
 bool IsAutoHideCandidate(HWND hwnd);
 UINT WindowDpi(HWND hwnd);
+int ResizeHandleHeightForDpi(UINT dpi);
 int ResizeHandleHeight(HWND hwnd);
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -534,7 +555,7 @@ int ResizeHandleHeight(HWND hwnd);
 
 int MaximizedTopInset(HWND hwnd, const RECT& proposed);
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam);
-LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam);
+LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu);
 
 ////////////////////////////////////////////////////////////////////////////////
 // DWM decorations
@@ -1155,6 +1176,12 @@ void LoadSettings() {
     g_settings.leftResize = Wh_GetIntSetting(L"drag.leftResize") != 0;
 
     g_settings.topEdgeResize = Wh_GetIntSetting(L"titleBar.topEdgeResize") != 0;
+    g_settings.topEdgeDrag = Wh_GetIntSetting(L"titleBar.topEdgeDrag") != 0;
+    g_settings.topEdgeDragHeight =
+        ClampedSetting(Wh_GetIntSetting(L"titleBar.topEdgeDragHeight"),
+                       kDefaultTopEdgeDragHeight, 1, 64);
+    g_settings.topEdgeDragCursor =
+        Wh_GetIntSetting(L"titleBar.topEdgeDragCursor") != 0;
 
     WindhawkUtils::StringSetting doubleClick(
         Wh_GetStringSetting(L"gestures.doubleClickAction"));
@@ -1316,10 +1343,13 @@ UINT WindowDpi(HWND hwnd) {
 }
 
 // Thickness of the (invisible) resize frame around a window.
-int ResizeHandleHeight(HWND hwnd) {
-    UINT dpi = WindowDpi(hwnd);
+int ResizeHandleHeightForDpi(UINT dpi) {
     return GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) +
            GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+}
+
+int ResizeHandleHeight(HWND hwnd) {
+    return ResizeHandleHeightForDpi(WindowDpi(hwnd));
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1363,38 +1393,69 @@ LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
     return result;
 }
 
-// With the caption gone, DefWindowProc reports HTCLIENT for the top edge.
-// Optionally turn the topmost few pixels back into a resize handle.
-LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam) {
-    if (!g_settings.topEdgeResize) {
+// Keep the native side edges and use the remaining width for the caption.
+// If both options are on, the caption starts just below the resized strip.
+LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu) {
+    const bool drag = g_settings.topEdgeDrag;
+    const bool resize = g_settings.topEdgeResize;
+    if (!drag && (!resize || keepMenu)) {
         return hit;
     }
-    if (hit != HTCLIENT && hit != HTLEFT && hit != HTRIGHT) {
-        return hit;
-    }
-
-    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-    if (!(style & WS_THICKFRAME) || (style & WS_MAXIMIZE)) {
-        return hit;
-    }
-
-    POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-    RECT rc;
-    if (!GetWindowRect(hwnd, &rc)) {
+    const bool nativeTop =
+        hit == HTTOP || hit == HTTOPLEFT || hit == HTTOPRIGHT;
+    if (hit != HTCLIENT && hit != HTLEFT && hit != HTRIGHT &&
+        !(drag && (nativeTop || hit == HTBORDER))) {
         return hit;
     }
 
-    int handle = ResizeHandleHeight(hwnd);
-    if (pt.y < rc.top || pt.y >= rc.top + handle) {
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const bool maximized = (style & WS_MAXIMIZE) != 0;
+    const bool canResize = !maximized && (style & WS_THICKFRAME);
+    if (!drag && !canResize) {
         return hit;
     }
-    if (hit == HTLEFT || pt.x < rc.left + 2 * handle) {
-        return HTTOPLEFT;
+
+    const POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    RECT rc{};
+    if (!GetWindowRect(hwnd, &rc) || !PtInRect(&rc, pt)) {
+        return hit;
     }
-    if (hit == HTRIGHT || pt.x >= rc.right - 2 * handle) {
-        return HTTOPRIGHT;
+
+    const int offset = pt.y - rc.top - (maximized ? MaximizedTopInset(hwnd, rc) : 0);
+    if (offset < 0) {
+        return hit;
     }
-    return HTTOP;
+
+    const int handle = ResizeHandleHeight(hwnd);
+    const int resizeHeight = resize && canResize ? (drag ? (handle + 1) / 2 : handle) : 0;
+    if (offset < resizeHeight) {
+        if (hit == HTLEFT || hit == HTTOPLEFT || pt.x < rc.left + 2 * handle) {
+            return HTTOPLEFT;
+        }
+        if (hit == HTRIGHT || hit == HTTOPRIGHT || pt.x >= rc.right - 2 * handle) {
+            return HTTOPRIGHT;
+        }
+        return HTTOP;
+    }
+    if (!drag || hit == HTLEFT || hit == HTRIGHT) {
+        return hit;
+    }
+
+    const int baseHandle = ResizeHandleHeightForDpi(USER_DEFAULT_SCREEN_DPI);
+    const int dragHeight = std::max(
+        1, MulDiv(g_settings.topEdgeDragHeight, handle, baseHandle));
+    if (canResize && nativeTop) {
+        if (pt.x < rc.left + handle) {
+            return HTLEFT;
+        }
+        if (pt.x >= rc.right - handle) {
+            return HTRIGHT;
+        }
+        if (offset >= resizeHeight + dragHeight) {
+            return HTBORDER;
+        }
+    }
+    return offset < resizeHeight + dragHeight ? HTCAPTION : hit;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1999,7 +2060,45 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_NCHITTEST: {
             LRESULT hit = DefSubclassProc(hwnd, uMsg, wParam, lParam);
-            return keepMenu ? hit : AdjustHitTest(hwnd, hit, lParam);
+            LRESULT adjusted = AdjustHitTest(hwnd, hit, lParam, keepMenu);
+            if (adjusted == HTCAPTION && adjusted != hit &&
+                !keepMenu && GetMenu(hwnd) && IsMenuBarShown(hwnd)) {
+                RECT bar{};
+                POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                if (MenuBarRect(hwnd, &bar, false) && PtInRect(&bar, pt)) {
+                    return hit;
+                }
+            }
+            return adjusted;
+        }
+
+        case WM_NCRBUTTONDOWN:
+        case WM_NCRBUTTONUP:
+            if (wParam == HTCAPTION && g_settings.topEdgeDrag &&
+                (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_SYSMENU) &&
+                AdjustHitTest(hwnd, HTCLIENT, lParam, keepMenu) == HTCAPTION) {
+                // DefWindowProc checks the original caption bounds for the
+                // mouse menu, so ask for the native system menu explicitly.
+                if (uMsg == WM_NCRBUTTONUP) {
+                    SendMessageW(hwnd, WM_SYSCOMMAND, SC_KEYMENU, L' ');
+                }
+                return 0;
+            }
+            break;
+
+        case WM_SETCURSOR: {
+            if (g_settings.topEdgeDrag && g_settings.topEdgeDragCursor &&
+                reinterpret_cast<HWND>(wParam) == hwnd &&
+                LOWORD(lParam) == HTCAPTION && HIWORD(lParam) != 0) {
+                POINT pt{};
+                if (GetCursorPos(&pt) &&
+                    AdjustHitTest(hwnd, HTCLIENT, MAKELPARAM(pt.x, pt.y),
+                                  keepMenu) == HTCAPTION) {
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+                    return TRUE;
+                }
+            }
+            break;
         }
 
         case WM_NCDESTROY: {

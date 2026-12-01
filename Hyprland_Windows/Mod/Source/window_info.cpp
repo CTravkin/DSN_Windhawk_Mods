@@ -68,8 +68,11 @@ UINT WindowDpi(HWND hwnd) {
 }
 
 // Thickness of the (invisible) resize frame around a window.
-int ResizeHandleHeight(HWND hwnd) {
-    UINT dpi = WindowDpi(hwnd);
+int ResizeHandleHeightForDpi(UINT dpi) {
     return GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) +
            GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+}
+
+int ResizeHandleHeight(HWND hwnd) {
+    return ResizeHandleHeightForDpi(WindowDpi(hwnd));
 }

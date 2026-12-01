@@ -2,13 +2,15 @@
 // is covered too) with Windhawk's WH_EDITING stubs and exercises it against
 // real windows on the desktop. Run build.ps1, which bundles first.
 //
-// Usage: harness.exe [--dpi-unaware] [--no-input] [--desktops] [--new-desktop] [--gestures]
+// Usage: harness.exe [--dpi-unaware] [--no-input] [--desktops] [--new-desktop]
+//                    [--gestures] [--top-edge]
 //   --dpi-unaware   don't opt into per-monitor DPI awareness
 //   --no-input      skip the tests that inject mouse input
 //   --desktops      only the Win+Tab tests
 //   --new-desktop   with them, make a desktop and take it away again - once
 //                   followed by the shell's Task View crashing
 //   --gestures      only the window action and shortcut tests
+//   --top-edge      only the upper-edge hit tests on native windows
 static int TestGetIntSetting(PCWSTR format, ...);
 static PCWSTR TestGetStringSetting(PCWSTR format, ...);
 
@@ -514,6 +516,183 @@ static void TestParsers() {
 
 ////////////////////////////////////////////////////////////////////////////////
 // Geometry / rendering tests
+
+struct CaptionCommands {
+    bool move = false;
+    bool menu = false;
+};
+
+static LRESULT CALLBACK ObserveCaptionCommands(HWND hwnd, UINT message,
+                                               WPARAM wp, LPARAM lp,
+                                               UINT_PTR, DWORD_PTR data) {
+    auto& commands = *reinterpret_cast<CaptionCommands*>(data);
+    if (message == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_MOVE) {
+        commands.move = true;
+        return 0;
+    }
+    if (message == WM_INITMENUPOPUP && HIWORD(lp)) {
+        commands.menu = true;
+    }
+    if (message == WM_ENTERMENULOOP) {
+        PostMessageW(hwnd, WM_CANCELMODE, 0, 0);
+    }
+    return DefSubclassProc(hwnd, message, wp, lp);
+}
+
+static void TestTopEdgeDrag() {
+    printf("\n== top-edge dragging ==\n");
+    auto hit = [](HWND hwnd, LONG x, LONG y) {
+        return SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(x, y));
+    };
+    auto settings = [](int resize, int drag, int height) {
+        g_testIntSettings[L"titleBar.topEdgeResize"] = resize;
+        g_testIntSettings[L"titleBar.topEdgeDrag"] = drag;
+        g_testIntSettings[L"titleBar.topEdgeDragHeight"] = height;
+        LoadSettings();
+    };
+    auto restoreSettings = [] {
+        g_testIntSettings.erase(L"titleBar.topEdgeResize");
+        g_testIntSettings.erase(L"titleBar.topEdgeDrag");
+        g_testIntSettings.erase(L"titleBar.topEdgeDragHeight");
+        LoadSettings();
+    };
+
+    HWND hwnd = CreateTestWindow(L"Hypr top-edge test", false, 120, 120);
+    if (!hwnd) {
+        CHECK(false, "create the top-edge test window");
+        return;
+    }
+    RequestFrameless(hwnd, kActionHide);
+    Pump(200);
+    CHECK(IsFrameless(hwnd), "title bar is hidden");
+    RECT rect{};
+    GetWindowRect(hwnd, &rect);
+    LONG middle = (rect.left + rect.right) / 2;
+    int handle = ResizeHandleHeight(hwnd);
+    const int baseHandle = GetSystemMetricsForDpi(SM_CYSIZEFRAME, 96) +
+                           GetSystemMetricsForDpi(SM_CXPADDEDBORDER, 96);
+    const int dragHeight = MulDiv(8, handle, baseHandle);
+    const int split = (handle + 1) / 2;
+    printf("  dpi=%u resize handle=%d drag height=%d\n",
+           WindowDpi(hwnd), handle, dragHeight);
+
+    settings(0, 0, 0);
+    CHECK(hit(hwnd, middle, rect.top) == HTCLIENT, "both off leaves the top edge clickable");
+    settings(1, 0, 0);
+    CHECK(hit(hwnd, middle, rect.top + handle - 1) == HTTOP &&
+          hit(hwnd, middle, rect.top + handle) == HTCLIENT,
+          "resize only keeps the full system resize strip");
+    settings(0, 1, 0);
+    CHECK(hit(hwnd, middle, rect.top) == HTCAPTION &&
+          hit(hwnd, middle, rect.top + dragHeight - 1) == HTCAPTION &&
+          hit(hwnd, middle, rect.top + dragHeight) == HTCLIENT,
+          "drag only uses the default 8 pixels scaled with the system resize strip");
+    settings(1, 1, 8);
+    CHECK(hit(hwnd, middle, rect.top + split - 1) == HTTOP &&
+          hit(hwnd, middle, rect.top + split) == HTCAPTION &&
+          hit(hwnd, middle, rect.top + split + dragHeight - 1) == HTCAPTION &&
+          hit(hwnd, middle, rect.top + split + dragHeight) == HTCLIENT,
+          "combined mode halves the resize strip and adds the full drag strip");
+    CHECK(hit(hwnd, rect.left + 1, rect.top + split - 1) == HTTOPLEFT &&
+          hit(hwnd, rect.right - 1, rect.top + split - 1) == HTTOPRIGHT,
+          "combined mode keeps both resize corners");
+    CHECK(hit(hwnd, rect.left + 1, rect.top + split) == HTLEFT &&
+          hit(hwnd, rect.right - 1, rect.top + split) == HTRIGHT,
+          "the drag strip leaves both side edges available");
+
+    settings(0, 1, 12);
+    const int customHeight = MulDiv(12, handle, baseHandle);
+    CHECK(hit(hwnd, middle, rect.top + customHeight - 1) == HTCAPTION &&
+          hit(hwnd, middle, rect.top + customHeight) == HTCLIENT,
+          "the configured drag height sets the boundary");
+
+    settings(1, 1, 8);
+    auto caption = hit(hwnd, middle, rect.top + split);
+    if (caption == HTCAPTION) {
+        const LPARAM point = MAKELPARAM(middle, rect.top + split);
+        CaptionCommands commands;
+        if (SetWindowSubclass(hwnd, ObserveCaptionCommands, 1,
+                              reinterpret_cast<DWORD_PTR>(&commands))) {
+            SendMessageW(hwnd, WM_NCLBUTTONDOWN, caption, point);
+            CHECK(commands.move, "a native caption press starts the system move command");
+            SendMessageW(hwnd, WM_NCRBUTTONDOWN, caption, point);
+            SendMessageW(hwnd, WM_NCRBUTTONUP, caption, point);
+            CHECK(commands.menu, "right-clicking the drag strip opens the system menu");
+            RemoveWindowSubclass(hwnd, ObserveCaptionCommands, 1);
+        } else {
+            CHECK(false, "observe the caption move and menu commands");
+        }
+        SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, caption,
+                     point);
+        CHECK(IsZoomed(hwnd), "a native caption double-click maximizes the window");
+        RECT client = ClientRectOnScreen(hwnd);
+        middle = (client.left + client.right) / 2;
+        caption = hit(hwnd, middle, client.top);
+        CHECK(caption == HTCAPTION, "maximized windows can be dragged from the visible top");
+        if (caption == HTCAPTION) {
+            SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, caption,
+                         MAKELPARAM(middle, client.top));
+            CHECK(!IsZoomed(hwnd), "a native caption double-click restores the window");
+        }
+        ShowWindow(hwnd, SW_RESTORE);
+    }
+
+    POINT pointer{};
+    if (GetCursorPos(&pointer)) {
+        // Put the hidden fixture under the current pointer without moving it.
+        ShowWindow(hwnd, SW_HIDE);
+        SetWindowPos(hwnd, nullptr, pointer.x - 200, pointer.y - split,
+                     0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+        HCURSOR arrow = LoadCursorW(nullptr, IDC_ARROW);
+        HCURSOR move = LoadCursorW(nullptr, IDC_SIZEALL);
+        HCURSOR previousCursor = SetCursor(arrow);
+        const LPARAM cursorMessage = MAKELPARAM(HTCAPTION, WM_NCMOUSEMOVE);
+        SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd),
+                     cursorMessage);
+        CHECK(GetCursor() == arrow, "the move cursor is off by default");
+        g_testIntSettings[L"titleBar.topEdgeDragCursor"] = 1;
+        LoadSettings();
+        SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd),
+                     cursorMessage);
+        CHECK(GetCursor() == move, "the drag strip uses the system move cursor when enabled");
+        SetCursor(previousCursor);
+        g_testIntSettings.erase(L"titleBar.topEdgeDragCursor");
+        LoadSettings();
+        SetWindowPos(hwnd, nullptr, 120, 120, 0, 0,
+                     SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    } else {
+        CHECK(false, "read the pointer position for the cursor test");
+    }
+
+    SetWindowLongPtrW(hwnd, GWL_STYLE,
+                      GetWindowLongPtrW(hwnd, GWL_STYLE) & ~WS_THICKFRAME);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                     SWP_FRAMECHANGED);
+    RECT client = ClientRectOnScreen(hwnd);
+    middle = (client.left + client.right) / 2;
+    CHECK(hit(hwnd, middle, client.top) == HTCAPTION,
+          "an unresizable window uses the drag strip from the top");
+    DestroyWindow(hwnd);
+
+    settings(1, 1, 64);
+    g_settings.menuBarMode = MenuBarMode::KeepMenu;
+    HWND menu = CreateTestWindow(L"Hypr top-edge menu test", true, 120, 120);
+    if (menu) {
+        RequestFrameless(menu, kActionHide);
+        Pump(200);
+        MENUBARINFO info{sizeof(info)};
+        CHECK(GetMenuBarInfo(menu, OBJID_MENU, 1, &info) &&
+              hit(menu, (info.rcBar.left + info.rcBar.right) / 2,
+                  (info.rcBar.top + info.rcBar.bottom) / 2) == HTMENU,
+              "the classic menu wins even when it intersects the drag strip");
+        DestroyWindow(menu);
+    } else {
+        CHECK(false, "create the classic-menu test window");
+    }
+    restoreSettings();
+}
 
 static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
     const char* modeName = mode == MenuBarMode::KeepMenu ? "keepMenu" : "hide";
@@ -3831,12 +4010,13 @@ int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("harness start\n");
     bool dpiUnaware = false, noInput = false, onlyDesktops = false;
-    bool onlyGestures = false;
+    bool onlyGestures = false, onlyTopEdge = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dpi-unaware")) dpiUnaware = true;
         if (!strcmp(argv[i], "--no-input")) noInput = true;
         if (!strcmp(argv[i], "--desktops")) onlyDesktops = true;
         if (!strcmp(argv[i], "--gestures")) onlyGestures = true;
+        if (!strcmp(argv[i], "--top-edge")) onlyTopEdge = true;
         if (!strcmp(argv[i], "--new-desktop")) g_makeDesktop = true;
     }
     if (!dpiUnaware) {
@@ -3860,10 +4040,12 @@ int main(int argc, char** argv) {
     // is on this desktop would otherwise have a say in it.
     g_settings.snap = SnapMode::Off;
 
-    if (onlyDesktops || onlyGestures) {
-        if (onlyGestures) {
+    if (onlyDesktops || onlyGestures || onlyTopEdge) {
+        if (onlyTopEdge) {
+            TestTopEdgeDrag();
+        } else if (onlyGestures) {
             TestGestures();
-            TestShortcutConfiguration(true);
+            TestShortcutConfiguration(!noInput);
         } else {
             TestDesktops(false);
         }
@@ -3874,6 +4056,9 @@ int main(int argc, char** argv) {
     TestFramelessGeometry(false, MenuBarMode::Hide);
     TestFramelessGeometry(true, MenuBarMode::Hide);
     TestFramelessGeometry(true, MenuBarMode::KeepMenu);
+    TestTopEdgeDrag();
+    g_settings.topEdgeResize = true;
+    g_settings.snap = SnapMode::Off;
     TestHiddenMenuBar();
     TestMessageHook();
     TestReusedThreadId();

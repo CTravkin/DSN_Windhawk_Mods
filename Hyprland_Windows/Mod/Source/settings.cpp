@@ -349,6 +349,12 @@ void LoadSettings() {
     g_settings.leftResize = Wh_GetIntSetting(L"drag.leftResize") != 0;
 
     g_settings.topEdgeResize = Wh_GetIntSetting(L"titleBar.topEdgeResize") != 0;
+    g_settings.topEdgeDrag = Wh_GetIntSetting(L"titleBar.topEdgeDrag") != 0;
+    g_settings.topEdgeDragHeight =
+        ClampedSetting(Wh_GetIntSetting(L"titleBar.topEdgeDragHeight"),
+                       kDefaultTopEdgeDragHeight, 1, 64);
+    g_settings.topEdgeDragCursor =
+        Wh_GetIntSetting(L"titleBar.topEdgeDragCursor") != 0;
 
     WindhawkUtils::StringSetting doubleClick(
         Wh_GetStringSetting(L"gestures.doubleClickAction"));

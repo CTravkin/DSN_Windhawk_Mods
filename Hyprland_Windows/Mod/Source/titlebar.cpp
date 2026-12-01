@@ -225,7 +225,45 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_NCHITTEST: {
             LRESULT hit = DefSubclassProc(hwnd, uMsg, wParam, lParam);
-            return keepMenu ? hit : AdjustHitTest(hwnd, hit, lParam);
+            LRESULT adjusted = AdjustHitTest(hwnd, hit, lParam, keepMenu);
+            if (adjusted == HTCAPTION && adjusted != hit &&
+                !keepMenu && GetMenu(hwnd) && IsMenuBarShown(hwnd)) {
+                RECT bar{};
+                POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                if (MenuBarRect(hwnd, &bar, false) && PtInRect(&bar, pt)) {
+                    return hit;
+                }
+            }
+            return adjusted;
+        }
+
+        case WM_NCRBUTTONDOWN:
+        case WM_NCRBUTTONUP:
+            if (wParam == HTCAPTION && g_settings.topEdgeDrag &&
+                (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_SYSMENU) &&
+                AdjustHitTest(hwnd, HTCLIENT, lParam, keepMenu) == HTCAPTION) {
+                // DefWindowProc checks the original caption bounds for the
+                // mouse menu, so ask for the native system menu explicitly.
+                if (uMsg == WM_NCRBUTTONUP) {
+                    SendMessageW(hwnd, WM_SYSCOMMAND, SC_KEYMENU, L' ');
+                }
+                return 0;
+            }
+            break;
+
+        case WM_SETCURSOR: {
+            if (g_settings.topEdgeDrag && g_settings.topEdgeDragCursor &&
+                reinterpret_cast<HWND>(wParam) == hwnd &&
+                LOWORD(lParam) == HTCAPTION && HIWORD(lParam) != 0) {
+                POINT pt{};
+                if (GetCursorPos(&pt) &&
+                    AdjustHitTest(hwnd, HTCLIENT, MAKELPARAM(pt.x, pt.y),
+                                  keepMenu) == HTCAPTION) {
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+                    return TRUE;
+                }
+            }
+            break;
         }
 
         case WM_NCDESTROY: {

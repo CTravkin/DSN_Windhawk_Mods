@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.3.2
+// @version         1.4.0
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 116
+// Build: 117
 
 // ==WindhawkModReadme==
 /*
@@ -53,6 +53,11 @@ keep the window's proportions.
 Title bars can also go away on their own: with hiding by default turned on,
 every new window opens without one, except the programs on a list of
 exceptions (Paint and the Snipping Tool to begin with).
+
+Enable **Drag from the top edge** to move a window with a hidden title bar
+without a modifier. With both top-edge options on, the window resizes from
+the upper half of the system resize strip and moves from the adjustable
+strip below it. Windows still handles double-clicks and the system menu.
 
 Give windows a border color - your own, or `accent` to follow the Windows
 accent color - and it fades from one color to the other as focus moves, the
@@ -283,6 +288,17 @@ feedback is welcome.
     $description: >-
       Use the top few pixels as a resize handle when the title bar is hidden,
       taking precedence over app controls in that strip
+  - topEdgeDrag: false
+    $name: Drag from the top edge
+    $description: >-
+      Move windows with a hidden title bar by their top edge, with the resize
+      strip reduced by half when top-edge resizing is also enabled
+  - topEdgeDragHeight: 8
+    $name: Top-edge drag height
+    $description: >-
+      Height of the drag strip in pixels at 100% scaling, from 1 to 64
+  - topEdgeDragCursor: false
+    $name: Show the move cursor in the drag strip
   $name: Title bar
 - border:
   - active: ""

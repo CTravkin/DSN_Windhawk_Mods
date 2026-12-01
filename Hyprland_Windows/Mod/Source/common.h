@@ -106,6 +106,7 @@ constexpr int kDefaultDragOpacity = 85;
 constexpr int kDefaultDragFadeIn = 120;
 constexpr int kDefaultDragFadeOut = 60;
 constexpr int kDefaultWheelStep = 10;  // percent per notch
+constexpr int kDefaultTopEdgeDragHeight = 8;  // pixels at 96 DPI
 
 // How long the border color takes to cross from one setting to the other when
 // focus moves.
@@ -143,6 +144,9 @@ struct Settings {
     // The other one of Win and Alt held as well: the left button resizes.
     std::atomic<bool> leftResize{false};
     std::atomic<bool> topEdgeResize{false};
+    std::atomic<bool> topEdgeDrag{false};
+    std::atomic<int> topEdgeDragHeight{kDefaultTopEdgeDragHeight};
+    std::atomic<bool> topEdgeDragCursor{false};
     std::atomic<WindowAction> doubleClickAction{WindowAction::ToggleMaximize};
     std::atomic<int> doubleClickTime{0};  // 0: the Windows double-click speed
     std::atomic<DragTranslucency> dragTranslucency{DragTranslucency::Both};
@@ -204,6 +208,7 @@ bool HasFrameStyles(LONG_PTR style);
 bool IsFrameWindow(HWND hwnd);
 bool IsAutoHideCandidate(HWND hwnd);
 UINT WindowDpi(HWND hwnd);
+int ResizeHandleHeightForDpi(UINT dpi);
 int ResizeHandleHeight(HWND hwnd);
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -211,7 +216,7 @@ int ResizeHandleHeight(HWND hwnd);
 
 int MaximizedTopInset(HWND hwnd, const RECT& proposed);
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam);
-LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam);
+LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu);
 
 ////////////////////////////////////////////////////////////////////////////////
 // DWM decorations

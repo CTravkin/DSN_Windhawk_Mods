@@ -37,36 +37,67 @@ LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
     return result;
 }
 
-// With the caption gone, DefWindowProc reports HTCLIENT for the top edge.
-// Optionally turn the topmost few pixels back into a resize handle.
-LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam) {
-    if (!g_settings.topEdgeResize) {
+// Keep the native side edges and use the remaining width for the caption.
+// If both options are on, the caption starts just below the resized strip.
+LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu) {
+    const bool drag = g_settings.topEdgeDrag;
+    const bool resize = g_settings.topEdgeResize;
+    if (!drag && (!resize || keepMenu)) {
         return hit;
     }
-    if (hit != HTCLIENT && hit != HTLEFT && hit != HTRIGHT) {
-        return hit;
-    }
-
-    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-    if (!(style & WS_THICKFRAME) || (style & WS_MAXIMIZE)) {
-        return hit;
-    }
-
-    POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-    RECT rc;
-    if (!GetWindowRect(hwnd, &rc)) {
+    const bool nativeTop =
+        hit == HTTOP || hit == HTTOPLEFT || hit == HTTOPRIGHT;
+    if (hit != HTCLIENT && hit != HTLEFT && hit != HTRIGHT &&
+        !(drag && (nativeTop || hit == HTBORDER))) {
         return hit;
     }
 
-    int handle = ResizeHandleHeight(hwnd);
-    if (pt.y < rc.top || pt.y >= rc.top + handle) {
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const bool maximized = (style & WS_MAXIMIZE) != 0;
+    const bool canResize = !maximized && (style & WS_THICKFRAME);
+    if (!drag && !canResize) {
         return hit;
     }
-    if (hit == HTLEFT || pt.x < rc.left + 2 * handle) {
-        return HTTOPLEFT;
+
+    const POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    RECT rc{};
+    if (!GetWindowRect(hwnd, &rc) || !PtInRect(&rc, pt)) {
+        return hit;
     }
-    if (hit == HTRIGHT || pt.x >= rc.right - 2 * handle) {
-        return HTTOPRIGHT;
+
+    const int offset = pt.y - rc.top - (maximized ? MaximizedTopInset(hwnd, rc) : 0);
+    if (offset < 0) {
+        return hit;
     }
-    return HTTOP;
+
+    const int handle = ResizeHandleHeight(hwnd);
+    const int resizeHeight = resize && canResize ? (drag ? (handle + 1) / 2 : handle) : 0;
+    if (offset < resizeHeight) {
+        if (hit == HTLEFT || hit == HTTOPLEFT || pt.x < rc.left + 2 * handle) {
+            return HTTOPLEFT;
+        }
+        if (hit == HTRIGHT || hit == HTTOPRIGHT || pt.x >= rc.right - 2 * handle) {
+            return HTTOPRIGHT;
+        }
+        return HTTOP;
+    }
+    if (!drag || hit == HTLEFT || hit == HTRIGHT) {
+        return hit;
+    }
+
+    const int baseHandle = ResizeHandleHeightForDpi(USER_DEFAULT_SCREEN_DPI);
+    const int dragHeight = std::max(
+        1, MulDiv(g_settings.topEdgeDragHeight, handle, baseHandle));
+    if (canResize && nativeTop) {
+        if (pt.x < rc.left + handle) {
+            return HTLEFT;
+        }
+        if (pt.x >= rc.right - handle) {
+            return HTRIGHT;
+        }
+        if (offset >= resizeHeight + dragHeight) {
+            return HTBORDER;
+        }
+    }
+    return offset < resizeHeight + dragHeight ? HTCAPTION : hit;
 }
