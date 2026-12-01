@@ -11,8 +11,23 @@
 // message is handed over, so nothing of ours stays on the stack.
 #include "common.h"
 
-// The caption press is queued, while Windows sends the ensuing move messages.
-static thread_local HWND g_titleBarPress;
+static thread_local HWND g_titleBarMove;
+
+static void TrackTitleBarMove(HWND hwnd, WPARAM command) {
+    const WPARAM kind = command & 0xFFF0;
+    if (kind != SC_MOVE && kind != SC_SIZE) {
+        return;
+    }
+
+    // Native captions and apps with custom chrome both use this mouse
+    // variant of SC_MOVE. It can be sent directly or passed through the queue.
+    g_titleBarMove = nullptr;
+    if (g_settings.fadeTitleBar && command == (SC_MOVE | HTCAPTION) &&
+        hwnd && GetAncestor(hwnd, GA_ROOT) == hwnd && IsWindowVisible(hwnd) &&
+        !IsExcludedClass(hwnd) && !IsFrameless(hwnd)) {
+        g_titleBarMove = hwnd;
+    }
+}
 
 // Called for every message an application removes from its queue. Returns
 // with the message replaced by WM_NULL if it was consumed by the mod.
@@ -40,6 +55,10 @@ void ProcessRetrievedMessage(MSG* msg) {
             consumed = HandleDesktopHotkey(msg);
             break;
 
+        case WM_SYSCOMMAND:
+            TrackTitleBarMove(msg->hwnd, msg->wParam);
+            break;
+
         case WM_TIMER:
             consumed = HandleScaleTimer(msg);
             break;
@@ -53,13 +72,6 @@ void ProcessRetrievedMessage(MSG* msg) {
         case WM_NCLBUTTONDBLCLK:
             consumed =
                 HandleShortcutButton(msg) || HandleModifierButtonDown(msg, false);
-            g_titleBarPress = nullptr;
-            if (!consumed && g_settings.fadeTitleBar &&
-                msg->message == WM_NCLBUTTONDOWN && msg->wParam == HTCAPTION &&
-                (GetWindowLongPtrW(msg->hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION &&
-                IsFrameWindow(msg->hwnd) && !IsFrameless(msg->hwnd)) {
-                g_titleBarPress = msg->hwnd;
-            }
             break;
 
         case WM_RBUTTONDOWN:
@@ -83,7 +95,7 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_LBUTTONUP:
         case WM_NCLBUTTONUP:
-            g_titleBarPress = nullptr;
+            g_titleBarMove = nullptr;
             if (ReplayHeldPress(msg, false)) {
                 break;
             }
@@ -179,9 +191,12 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION && lParam && !g_uninitializing) {
         auto* sent = reinterpret_cast<CWPSTRUCT*>(lParam);
         switch (sent->message) {
+            case WM_SYSCOMMAND:
+                TrackTitleBarMove(sent->hwnd, sent->wParam);
+                break;
             case WM_MOVING:
-                if (sent->hwnd == g_titleBarPress) {
-                    g_titleBarPress = nullptr;
+                if (g_titleBarMove && sent->hwnd == g_titleBarMove) {
+                    g_titleBarMove = nullptr;
                     if (g_settings.fadeTitleBar && !IsFrameless(sent->hwnd)) {
                         BeginDragFade(sent->hwnd, kDragMove);
                     }
@@ -201,9 +216,11 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
             case WM_NCDESTROY:
                 ForgetBorderColor(sent->hwnd);
                 [[fallthrough]];
+            case WM_LBUTTONUP:
+            case WM_NCLBUTTONUP:
             case WM_EXITSIZEMOVE:
-                if (sent->hwnd == g_titleBarPress) {
-                    g_titleBarPress = nullptr;
+                if (sent->hwnd == g_titleBarMove) {
+                    g_titleBarMove = nullptr;
                 }
                 break;
             case DM_POINTERHITTEST:

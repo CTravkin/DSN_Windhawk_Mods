@@ -518,6 +518,16 @@ static void TestParsers() {
 ////////////////////////////////////////////////////////////////////////////////
 // Geometry / rendering tests
 
+static LRESULT CALLBACK ObserveTitleBarMove(HWND hwnd, UINT message, WPARAM wp,
+                                           LPARAM lp, UINT_PTR, DWORD_PTR data) {
+    if (message == WM_SYSCOMMAND &&
+        ((wp & 0xFFF0) == SC_MOVE || (wp & 0xFFF0) == SC_SIZE)) {
+        *reinterpret_cast<WPARAM*>(data) = wp;
+        return 0;
+    }
+    return DefSubclassProc(hwnd, message, wp, lp);
+}
+
 static void TestTitleBarDragFade() {
     printf("\n== native title bar translucency ==\n");
     HWND hwnd = CreateTestWindow(L"Hypr title bar fade test", false, 120, 120);
@@ -544,44 +554,78 @@ static void TestTitleBarDragFade() {
         GetWindowRect(hwnd, &bounds);
         SendMessageW(hwnd, WM_MOVING, 0, reinterpret_cast<LPARAM>(&bounds));
     };
+    WPARAM lastSystemCommand = 0;
+    if (!SetWindowSubclass(hwnd, ObserveTitleBarMove, 1,
+                           reinterpret_cast<DWORD_PTR>(&lastSystemCommand))) {
+        CHECK(false, "observe move commands in the test window");
+        DestroyWindow(hwnd);
+        return;
+    }
+    const WPARAM mouseMove = SC_MOVE | HTCAPTION;
+    auto command = [hwnd](WPARAM kind) {
+        SendMessageW(hwnd, WM_SYSCOMMAND, kind, 0);
+    };
+    auto finish = [hwnd] {
+        SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+        Pump(150);
+    };
 
     configure(false, L"move");
-    button(WM_NCLBUTTONDOWN, HTCAPTION);
+    command(mouseMove);
     move();
     CHECK(!IsDragFading(hwnd), "title bar translucency is off by default");
 
     configure(true, L"move");
     CHECK(CallWndProcHookWanted(), "title bar translucency installs the hook on its own");
     move();
-    CHECK(!IsDragFading(hwnd), "a move without a title bar press does not fade");
-    button(WM_NCLBUTTONDOWN, HTTOP);
+    CHECK(!IsDragFading(hwnd), "a move without a mouse move command does not fade");
+    command(SC_SIZE);
     move();
     CHECK(!IsDragFading(hwnd), "a resize edge does not activate title bar translucency");
-    button(WM_NCLBUTTONDOWN, HTCAPTION);
-    CHECK(!IsDragFading(hwnd), "a title bar click alone does not fade");
+    RECT client = ClientRectOnScreen(hwnd);
+    LPARAM captionPoint = MAKELPARAM((client.left + client.right) / 2, client.top - 4);
+    SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, captionPoint);
+    CHECK(lastSystemCommand == mouseMove, "the native caption generates a mouse move command");
+    CHECK(!IsDragFading(hwnd), "the move command by itself does not fade");
     move();
     CHECK(IsDragFading(hwnd), "moving by the title bar starts the shared drag fade");
-    button(WM_NCLBUTTONUP, HTCAPTION);
-    Pump(150);
+    finish();
     CHECK(!IsDragFading(hwnd) &&
               !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED),
           "the original opacity is restored after title bar movement");
 
-    button(WM_NCLBUTTONDOWN, HTCAPTION);
+    command(mouseMove);
     button(WM_NCLBUTTONUP, HTCAPTION);
     move();
     CHECK(!IsDragFading(hwnd), "a released title bar click does not arm another move");
 
     configure(true, L"opaque");
-    button(WM_NCLBUTTONDOWN, HTCAPTION);
+    command(mouseMove);
     move();
     CHECK(!IsDragFading(hwnd), "title bar movement honors the global translucency mode");
 
     configure(true, L"move");
+    command(SC_MOVE);
+    move();
+    CHECK(!IsDragFading(hwnd), "the system menu or keyboard move command does not fade");
+
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, style & ~WS_CAPTION);
+    command(mouseMove);
+    move();
+    CHECK(IsDragFading(hwnd), "custom chrome can send the mouse move command directly");
+    finish();
+    PostMessageW(hwnd, WM_SYSCOMMAND, mouseMove, 0);
+    Pump(0);
+    move();
+    CHECK(IsDragFading(hwnd), "custom chrome can also post the mouse move command");
+    finish();
+    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+
     RequestFrameless(hwnd, kActionHide);
     Pump(100);
     CHECK(IsFrameless(hwnd), "the title bar test window can be made frameless");
-    button(WM_NCLBUTTONDOWN, HTCAPTION);
+    command(mouseMove);
     move();
     CHECK(!IsDragFading(hwnd), "title bar translucency requires a visible title bar");
     DestroyWindow(hwnd);
