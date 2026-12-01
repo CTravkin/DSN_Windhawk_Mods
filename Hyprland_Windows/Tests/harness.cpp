@@ -624,10 +624,15 @@ static LRESULT CALLBACK UseNativeCaptionForTest(HWND hwnd, UINT msg, WPARAM wp,
 }
 
 static LRESULT CALLBACK AppCaptionButtonsForTest(HWND hwnd, UINT msg, WPARAM wp,
-                                                LPARAM lp, UINT_PTR, DWORD_PTR) {
+                                                LPARAM lp, UINT_PTR, DWORD_PTR frame) {
     if (msg == WM_NCHITTEST) {
         const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-        const int button = CaptionPanelButtonAt(GetCaptionPanelLayout(hwnd), point);
+        const auto layout = GetCaptionPanelLayout(frame ? reinterpret_cast<HWND>(frame) : hwnd);
+        if (frame && point.y < layout.bounds.top +
+                (layout.bounds.bottom - layout.bounds.top) * 2 / 3) {
+            return HTTRANSPARENT;
+        }
+        const int button = CaptionPanelButtonAt(layout, point);
         if (button >= 0) {
             static constexpr LRESULT hits[] = {HTMINBUTTON, HTMAXBUTTON, HTCLOSE};
             return hits[button];
@@ -939,6 +944,29 @@ static void TestCaptionPanel() {
         RemoveWindowSubclass(owner, AppCaptionButtonsForTest, 10);
     } else {
         CHECK(false, "switch the app to its own title-bar controls while the panel is visible");
+    }
+    const auto childLayout = GetCaptionPanelLayout(owner);
+    const auto clientBounds = ClientRectOnScreen(owner);
+    HWND captionChild = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE,
+        childLayout.bounds.left - clientBounds.left, childLayout.bounds.top - clientBounds.top,
+        childLayout.bounds.right - childLayout.bounds.left,
+        childLayout.bounds.bottom - childLayout.bounds.top, owner, nullptr,
+        GetModuleHandleW(nullptr), nullptr);
+    if (captionChild && SetWindowSubclass(captionChild, AppCaptionButtonsForTest, 10,
+                                          reinterpret_cast<DWORD_PTR>(owner))) {
+        const POINT at = pointer(2, true);
+        const LPARAM point = MAKELPARAM(at.x, at.y);
+        CHECK(SendMessageW(owner, WM_NCHITTEST, 0, point) != HTCLOSE &&
+                  SendMessageW(captionChild, WM_NCHITTEST, 0, point) == HTCLOSE,
+              "a child can handle caption buttons below a transparent reveal strip");
+        hover(2);
+        CHECK(!g_captionPanel, "caption buttons handled by a child also suppress the overlay");
+        DismissCaptionPanel(owner);
+    } else {
+        CHECK(false, "create a child window for the application's caption buttons");
+    }
+    if (captionChild) {
+        DestroyWindow(captionChild);
     }
     hover(2);
     if (g_captionPanel) {

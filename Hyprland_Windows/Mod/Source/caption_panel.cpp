@@ -168,6 +168,28 @@ static bool CaptionPanelEligible(HWND owner) {
            clientTop.y <= frame.top + MaximizedTopInset(owner, frame);
 }
 
+static bool IsCaptionButtonAt(HWND hwnd, POINT screen) {
+    const DWORD thread = GetCurrentThreadId();
+    const LPARAM position = MAKELPARAM(screen.x, screen.y);
+    // Child chrome can return a button hit even when the frame reports a
+    // regular caption or client area. Stay on the owner's UI thread.
+    while (hwnd && GetWindowThreadProcessId(hwnd, nullptr) == thread) {
+        const LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0, position);
+        if (hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE || hit == HTHELP) {
+            return true;
+        }
+        POINT client = screen;
+        MapWindowPoints(nullptr, hwnd, &client, 1);
+        const HWND child = ChildWindowFromPointEx(hwnd, client,
+                                                 CWP_SKIPDISABLED | CWP_SKIPINVISIBLE);
+        if (child == hwnd) {
+            break;
+        }
+        hwnd = child;
+    }
+    return false;
+}
+
 static bool HasAppCaptionButtons(HWND owner, CaptionPanelLayout layout) {
     // An app that draws its own caption can keep returning its button hits
     // after the native frame has gone. Ask it directly, even behind our popup.
@@ -175,13 +197,16 @@ static bool HasAppCaptionButtons(HWND owner, CaptionPanelLayout layout) {
     if (std::exchange(probing, true)) {
         return true;
     }
-    const LONG y = layout.bounds.top + (layout.bounds.bottom - layout.bounds.top) / 2;
+    const LONG middle = layout.bounds.top + (layout.bounds.bottom - layout.bounds.top) / 2;
+    // The reveal strip can be above the app's buttons even when their hit
+    // targets still overlap the lower part of the panel.
+    const LONG bottom = layout.bounds.bottom - 1;
     bool found = false;
     for (int i = 0; i < (int)ARRAYSIZE(kCaptionPanelActions); ++i) {
         const LONG x = layout.bounds.right - 1 - layout.buttonWidth / 2 -
                        i * layout.buttonWidth;
-        const LRESULT hit = SendMessageW(owner, WM_NCHITTEST, 0, MAKELPARAM(x, y));
-        if (hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE || hit == HTHELP) {
+        if (IsCaptionButtonAt(owner, {x, bottom}) ||
+            (middle != bottom && IsCaptionButtonAt(owner, {x, middle}))) {
             found = true;
             break;
         }
