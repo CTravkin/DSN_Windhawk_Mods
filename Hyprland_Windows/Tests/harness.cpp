@@ -708,18 +708,18 @@ static void TestCaptionPanel() {
             *g_captionPanel, kCaptionPanelDark, "caption-panel-dark-hover.bmp", 32, 2);
         const DWORD coverage = darkHover.peak >> 24;
         CHECK(coverage > 0 && darkHover.peak == coverage * 0x01010101 &&
-                  darkNormal.peak == ((coverage * 0xC5 + 127) / 255) * 0x01010101,
-              "the dark theme uses secondary white and hovers in primary white");
-        CHECK(lightNormal.peak == ((coverage * 0x9E + 127) / 255) << 24 &&
+                  darkNormal.peak == ((coverage * 0x87 + 127) / 255) * 0x01010101,
+              "the dark theme uses tertiary white and hovers in primary white");
+        CHECK(lightNormal.peak == ((coverage * 0x72 + 127) / 255) << 24 &&
                   lightHover.peak == ((coverage * 0xE4 + 127) / 255) << 24,
-              "the light theme uses secondary black and hovers in primary black");
+              "the light theme uses tertiary black and hovers in primary black");
         CHECK(coverage > 0 && lightNormal.glyphPixels == lightHover.glyphPixels &&
                   darkNormal.glyphPixels == darkHover.glyphPixels,
               "hover changes the glyph color without changing its size");
         BOOL immersive = FALSE;
         const HRESULT lightFrame = DwmSetWindowAttribute(
             owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &immersive, sizeof(immersive));
-        CHECK(SUCCEEDED(lightFrame) && GetCaptionPanelPalette(owner).normal.opacity == 0x9E,
+        CHECK(SUCCEEDED(lightFrame) && GetCaptionPanelPalette(owner).normal.opacity == 0x72,
               "a window with a light caption uses the light palette");
         immersive = TRUE;
         const HRESULT appFrame = DwmSetWindowAttribute(
@@ -730,7 +730,7 @@ static void TestCaptionPanel() {
             L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
             L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &appsUseLightTheme, &size);
         CHECK(SUCCEEDED(appFrame) && GetCaptionPanelPalette(owner).normal.opacity ==
-                  (appsUseLightTheme ? 0x9E : 0xC5),
+                  (appsUseLightTheme ? 0x72 : 0x87),
               "an immersive caption follows the Windows app theme");
         g_testHighContrast = true;
         const auto contrastPalette = GetCaptionPanelPalette(owner);

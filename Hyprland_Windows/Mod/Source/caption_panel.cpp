@@ -210,12 +210,12 @@ struct CaptionPanelPalette {
     CaptionPanelInk disabled;
 };
 
-// WinUI Common_themeresources_any.xaml: TextFillColorSecondary, Primary, Disabled.
+// WinUI Common_themeresources_any.xaml: TextFillColorTertiary, Primary, Disabled.
 static constexpr CaptionPanelPalette kCaptionPanelLight = {
-    {RGB(0, 0, 0), 0x9E}, {RGB(0, 0, 0), 0xE4}, {RGB(0, 0, 0), 0x5C},
+    {RGB(0, 0, 0), 0x72}, {RGB(0, 0, 0), 0xE4}, {RGB(0, 0, 0), 0x5C},
 };
 static constexpr CaptionPanelPalette kCaptionPanelDark = {
-    {RGB(255, 255, 255), 0xC5}, {RGB(255, 255, 255), 0xFF}, {RGB(255, 255, 255), 0x5D},
+    {RGB(255, 255, 255), 0x87}, {RGB(255, 255, 255), 0xFF}, {RGB(255, 255, 255), 0x5D},
 };
 
 static CaptionPanelPalette GetCaptionPanelPalette(HWND owner) {

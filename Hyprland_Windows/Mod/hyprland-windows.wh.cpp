@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.8.2
+// @version         1.8.3
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 126
+// Build: 127
 
 // ==WindhawkModReadme==
 /*
@@ -1761,12 +1761,12 @@ struct CaptionPanelPalette {
     CaptionPanelInk disabled;
 };
 
-// WinUI Common_themeresources_any.xaml: TextFillColorSecondary, Primary, Disabled.
+// WinUI Common_themeresources_any.xaml: TextFillColorTertiary, Primary, Disabled.
 static constexpr CaptionPanelPalette kCaptionPanelLight = {
-    {RGB(0, 0, 0), 0x9E}, {RGB(0, 0, 0), 0xE4}, {RGB(0, 0, 0), 0x5C},
+    {RGB(0, 0, 0), 0x72}, {RGB(0, 0, 0), 0xE4}, {RGB(0, 0, 0), 0x5C},
 };
 static constexpr CaptionPanelPalette kCaptionPanelDark = {
-    {RGB(255, 255, 255), 0xC5}, {RGB(255, 255, 255), 0xFF}, {RGB(255, 255, 255), 0x5D},
+    {RGB(255, 255, 255), 0x87}, {RGB(255, 255, 255), 0xFF}, {RGB(255, 255, 255), 0x5D},
 };
 
 static CaptionPanelPalette GetCaptionPanelPalette(HWND owner) {
