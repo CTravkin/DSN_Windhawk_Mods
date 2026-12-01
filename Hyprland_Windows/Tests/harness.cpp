@@ -617,6 +617,12 @@ static CaptionPanelSample RenderCaptionPanelPreview(CaptionPanel& panel,
     return sample;
 }
 
+static LRESULT CALLBACK UseNativeCaptionForTest(HWND hwnd, UINT msg, WPARAM wp,
+                                               LPARAM lp, UINT_PTR, DWORD_PTR) {
+    return msg == WM_NCCALCSIZE ? DefWindowProcW(hwnd, msg, wp, lp)
+                                : DefSubclassProc(hwnd, msg, wp, lp);
+}
+
 static void TestCaptionPanel() {
     printf("\n== caption buttons on hover ==\n");
     constexpr PCWSTR widthKey = L"titleBar.captionPanelOptions.revealWidth";
@@ -679,7 +685,6 @@ static void TestCaptionPanel() {
         return;
     }
     g_testForegroundWindow = owner;
-    MakeFrameless(owner, false);
     g_settings.captionPanelFadeIn = 0;
     g_settings.captionPanelFadeOut = 0;
     auto pointer = [owner](int button, bool belowReveal = false) {
@@ -712,6 +717,9 @@ static void TestCaptionPanel() {
     hover(2);
     CHECK(!g_captionPanel, "the panel is off by default");
     g_settings.captionPanelEnabled = true;
+    hover(2);
+    CHECK(!g_captionPanel, "an ordinary window with a visible title bar cannot open the panel");
+    MakeFrameless(owner, false);
     const POINT corner = pointer(2);
     const POINT covered = pointer(1);
     HWND obstruction = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
@@ -866,6 +874,43 @@ static void TestCaptionPanel() {
     RestoreFrame(owner);
     CHECK(!g_captionPanel, "restoring the title bar removes the panel");
     MakeFrameless(owner, false);
+    RECT ownerBounds{};
+    GetWindowRect(owner, &ownerBounds);
+    if (SetWindowSubclass(owner, UseNativeCaptionForTest, 9, 0)) {
+        RefreshFrame(owner);
+        CHECK(IsFrameless(owner) && ClientRectOnScreen(owner).top > ownerBounds.top,
+              "the fixture can expose a native title bar while the frame is still tracked");
+        hover(2);
+        CHECK(!g_captionPanel, "a tracked frame with a visible native title bar cannot open the panel");
+        DismissCaptionPanel(owner);
+        RemoveWindowSubclass(owner, UseNativeCaptionForTest, 9);
+        RefreshFrame(owner);
+    } else {
+        CHECK(false, "restore native caption geometry without changing the mod's state");
+    }
+    hover(2);
+    HWND framedCover = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+        L"HyprlandWindowsTestWnd", L"Framed cover", WS_OVERLAPPEDWINDOW,
+        ownerBounds.left, ownerBounds.top, ownerBounds.right - ownerBounds.left,
+        ownerBounds.bottom - ownerBounds.top, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (framedCover && g_captionPanel) {
+        const HWND input = g_captionPanel->window;
+        const POINT at = pointer(2, true);
+        CHECK(SetWindowPos(framedCover, input, 0, 0, 0, 0,
+                           SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) &&
+                  GetWindow(owner, GW_HWNDPREV) == framedCover &&
+                  !IsFrameless(framedCover),
+              "a titled window can enter the z-order between a frame and its open panel");
+        OnCaptionPanelMouseMove(owner, at);
+        CHECK(WindowFromPoint(at) == framedCover,
+              "an already open panel cannot overlap a window with its own title bar");
+        DismissCaptionPanel(owner);
+    } else {
+        CHECK(false, "create a titled obstruction for an already open panel");
+    }
+    if (framedCover) {
+        DestroyWindow(framedCover);
+    }
     hover(2);
     if (g_captionPanel) {
         HWND panel = g_captionPanel->window;

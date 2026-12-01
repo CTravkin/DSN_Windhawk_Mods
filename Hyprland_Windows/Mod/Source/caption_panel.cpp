@@ -1,4 +1,4 @@
-// Owned, non-activating caption buttons for the active frameless window.
+// Owned, non-activating caption buttons for a frameless window.
 #include "common.h"
 
 static constexpr WCHAR kCaptionPanelClass[] = L"HyprlandWindowsCaptionPanel_" WH_MOD_ID;
@@ -150,9 +150,20 @@ static CaptionPanelLayout GetCaptionPanelLayout(HWND owner) {
 }
 
 static bool CaptionPanelEligible(HWND owner) {
-    return !g_uninitializing && g_settings.captionPanelEnabled && owner &&
-           IsWindowVisible(owner) && IsWindowEnabled(owner) &&
-           !IsIconic(owner) && IsFrameless(owner);
+    if (g_uninitializing || !g_settings.captionPanelEnabled || !owner ||
+        !IsWindowVisible(owner) || !IsWindowEnabled(owner) ||
+        IsIconic(owner) || !IsFrameless(owner)) {
+        return false;
+    }
+    // The classic-menu mode removes WS_CAPTION. The other mode keeps the
+    // style and removes the title bar by extending the client area upwards.
+    if ((GetWindowLongPtrW(owner, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) {
+        return true;
+    }
+    RECT frame{};
+    POINT clientTop{};
+    return GetWindowRect(owner, &frame) && ClientToScreen(owner, &clientTop) &&
+           clientTop.y <= frame.top + MaximizedTopInset(owner, frame);
 }
 
 static bool CaptionPanelOwnsPoint(HWND owner, HWND panel, POINT point) {
@@ -280,10 +291,14 @@ static bool PaintCaptionPanel(CaptionPanel& panel, const CaptionPanelPalette& pa
     return true;
 }
 
-static bool ShowCaptionPanel(const CaptionPanel& panel) {
+static bool PlaceCaptionPanel(const CaptionPanel& panel) {
     // Keep the glyphs and click area beside their owner in the z-order so
     // an overlapping window also covers the corresponding part of the panel.
     HWND above = GetWindow(panel.owner, GW_HWNDPREV);
+    if (above == panel.window && GetWindow(panel.window, GW_HWNDPREV) == panel.visual &&
+        IsWindowVisible(panel.window) && IsWindowVisible(panel.visual)) {
+        return true;
+    }
     while (above == panel.window || above == panel.visual) {
         above = GetWindow(above, GW_HWNDPREV);
     }
@@ -305,6 +320,12 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     }
     const auto layout = GetCaptionPanelLayout(panel.owner);
     if (IsRectEmpty(&layout.bounds)) {
+        DestroyWindow(panel.window);
+        return;
+    }
+    // The z-order can change after the panel opens. Put it beside its owner
+    // before treating a hit on the panel as a hit on that owner.
+    if (IsWindowVisible(panel.window) && !PlaceCaptionPanel(panel)) {
         DestroyWindow(panel.window);
         return;
     }
@@ -353,7 +374,7 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     }
     panel.alpha = alpha;
     panel.dirty = false;
-    if (!IsWindowVisible(panel.window) && !ShowCaptionPanel(panel)) {
+    if (!IsWindowVisible(panel.window) && !PlaceCaptionPanel(panel)) {
         DestroyWindow(panel.window);
     }
 }
@@ -397,7 +418,9 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
             } else {
                 const int pressed = std::exchange(panel->pressed, -1);
                 if (pressed == button && CaptionPanelEligible(panel->owner) &&
-                    CaptionPanelButtonEnabled(panel->owner, button)) {
+                    CaptionPanelButtonEnabled(panel->owner, button) &&
+                    PlaceCaptionPanel(*panel) &&
+                    CaptionPanelOwnsPoint(panel->owner, window, point)) {
                     RequestWindowAction(panel->owner, kCaptionPanelActions[button]);
                 }
             }
