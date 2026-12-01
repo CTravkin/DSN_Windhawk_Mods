@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.8.3
+// @version         1.8.4
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 127
+// Build: 128
 
 // ==WindhawkModReadme==
 /*
@@ -67,7 +67,7 @@ configured below the switch.
 **Show window buttons on hover** reveals the system icons in the upper-right
 corner of the active window with a hidden title bar. The reveal area starts at
 the top and right edges and can be sized separately from the buttons. The
-icons have their own transparency and fade times.
+fade-in and fade-out times are adjustable.
 
 Give windows a border color - your own, or `accent` to follow the Windows
 accent color - and it fades from one color to the other as focus moves, the
@@ -329,12 +329,9 @@ feedback is welcome.
     - revealHeight: 8
       $name: Reveal area height
       $description: Distance from the top edge in pixels at 100% scaling, with 0 using the height of the buttons
-    - revealWidth: ""
+    - revealWidth: 0
       $name: Reveal area width
-      $description: Distance from the right edge in pixels at 100% scaling, with blank or 0 using the width of the buttons
-    - transparency: 0
-      $name: Panel transparency
-      $description: Transparency of the button icons, with 100% hiding the panel
+      $description: Distance from the right edge in pixels at 100% scaling, with 0 using the width of the buttons
     - fadeIn: 60
       $name: Fade-in time
       $description: Time to show the buttons in milliseconds, with 0 for an instant transition
@@ -535,7 +532,6 @@ struct Settings {
     std::atomic<bool> captionPanelEnabled{false};
     std::atomic<int> captionPanelRevealHeight{8};
     std::atomic<int> captionPanelRevealWidth{0};
-    std::atomic<int> captionPanelTransparency{0};
     std::atomic<int> captionPanelFadeIn{60};
     std::atomic<int> captionPanelFadeOut{120};
     std::atomic<WindowAction> doubleClickAction{WindowAction::ToggleMaximize};
@@ -1182,6 +1178,21 @@ Hotkey ParseHotkey(PCWSTR raw, PCWSTR whenEmpty) {
     return hotkey;
 }
 
+static int ReadCaptionPanelRevealWidth() {
+    constexpr PCWSTR key = L"titleBar.captionPanelOptions.revealWidth";
+    const int pixels = Wh_GetIntSetting(key);
+    if (pixels != 0) {
+        return std::max(0, pixels);
+    }
+
+    // Windhawk preserves saved setting types when updating a mod.
+    WindhawkUtils::StringSetting previous(Wh_GetStringSetting(key));
+    const auto width = NormalizeSettingString(previous);
+    wchar_t* end = nullptr;
+    const long distance = wcstol(width.c_str(), &end, 10);
+    return *end || distance < 0 ? 0 : distance;
+}
+
 void LoadSettings() {
     WindhawkUtils::StringSetting hotkey(Wh_GetStringSetting(L"titleBar.hotkey"));
     g_settings.hotkey = ParseHotkey(hotkey, kDefaultHotkey);
@@ -1255,16 +1266,9 @@ void LoadSettings() {
     g_settings.topEdgeDragTranslucency =
         hasTopEdgeOptions &&
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.translucency") != 0;
-    g_settings.captionPanelTransparency = std::clamp(
-        Wh_GetIntSetting(L"titleBar.captionPanelOptions.transparency"), 0, 100);
     g_settings.captionPanelRevealHeight = std::max(
         0, Wh_GetIntSetting(L"titleBar.captionPanelOptions.revealHeight"));
-    WindhawkUtils::StringSetting revealWidth(
-        Wh_GetStringSetting(L"titleBar.captionPanelOptions.revealWidth"));
-    const std::wstring width = NormalizeSettingString(revealWidth);
-    wchar_t* end = nullptr;
-    const long distance = wcstol(width.c_str(), &end, 10);
-    g_settings.captionPanelRevealWidth = *end || distance < 0 ? 0 : distance;
+    g_settings.captionPanelRevealWidth = ReadCaptionPanelRevealWidth();
     g_settings.captionPanelFadeIn = std::clamp(
         Wh_GetIntSetting(L"titleBar.captionPanelOptions.fadeIn"), 0, 2000);
     g_settings.captionPanelFadeOut = std::clamp(
@@ -1701,8 +1705,7 @@ static CaptionPanelLayout GetCaptionPanelLayout(HWND owner) {
 }
 
 static bool CaptionPanelEligible(HWND owner) {
-    return !g_uninitializing && g_settings.captionPanelEnabled &&
-           g_settings.captionPanelTransparency < 100 && owner &&
+    return !g_uninitializing && g_settings.captionPanelEnabled && owner &&
            GetForegroundWindow() == owner && IsWindowVisible(owner) &&
            IsWindowEnabled(owner) && !IsIconic(owner) && IsFrameless(owner);
 }
@@ -1844,9 +1847,7 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     }
     const bool over = (PtInRect(&layout.bounds, point) || PtInRect(&layout.reveal, point)) &&
                       CaptionPanelOwnsPoint(panel.owner, panel.window, point);
-    const BYTE target = over
-        ? MulDiv(255, 100 - g_settings.captionPanelTransparency, 100)
-        : 0;
+    const BYTE target = over ? 255 : 0;
     panel.fade.SetTarget(target, now, target ? g_settings.captionPanelFadeIn.load()
                                             : g_settings.captionPanelFadeOut.load());
     const BYTE alpha = panel.fade.AlphaAt(now);

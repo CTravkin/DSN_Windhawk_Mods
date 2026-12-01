@@ -297,6 +297,21 @@ Hotkey ParseHotkey(PCWSTR raw, PCWSTR whenEmpty) {
     return hotkey;
 }
 
+static int ReadCaptionPanelRevealWidth() {
+    constexpr PCWSTR key = L"titleBar.captionPanelOptions.revealWidth";
+    const int pixels = Wh_GetIntSetting(key);
+    if (pixels != 0) {
+        return std::max(0, pixels);
+    }
+
+    // Windhawk preserves saved setting types when updating a mod.
+    WindhawkUtils::StringSetting previous(Wh_GetStringSetting(key));
+    const auto width = NormalizeSettingString(previous);
+    wchar_t* end = nullptr;
+    const long distance = wcstol(width.c_str(), &end, 10);
+    return *end || distance < 0 ? 0 : distance;
+}
+
 void LoadSettings() {
     WindhawkUtils::StringSetting hotkey(Wh_GetStringSetting(L"titleBar.hotkey"));
     g_settings.hotkey = ParseHotkey(hotkey, kDefaultHotkey);
@@ -370,16 +385,9 @@ void LoadSettings() {
     g_settings.topEdgeDragTranslucency =
         hasTopEdgeOptions &&
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.translucency") != 0;
-    g_settings.captionPanelTransparency = std::clamp(
-        Wh_GetIntSetting(L"titleBar.captionPanelOptions.transparency"), 0, 100);
     g_settings.captionPanelRevealHeight = std::max(
         0, Wh_GetIntSetting(L"titleBar.captionPanelOptions.revealHeight"));
-    WindhawkUtils::StringSetting revealWidth(
-        Wh_GetStringSetting(L"titleBar.captionPanelOptions.revealWidth"));
-    const std::wstring width = NormalizeSettingString(revealWidth);
-    wchar_t* end = nullptr;
-    const long distance = wcstol(width.c_str(), &end, 10);
-    g_settings.captionPanelRevealWidth = *end || distance < 0 ? 0 : distance;
+    g_settings.captionPanelRevealWidth = ReadCaptionPanelRevealWidth();
     g_settings.captionPanelFadeIn = std::clamp(
         Wh_GetIntSetting(L"titleBar.captionPanelOptions.fadeIn"), 0, 2000);
     g_settings.captionPanelFadeOut = std::clamp(

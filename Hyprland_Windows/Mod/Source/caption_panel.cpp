@@ -150,8 +150,7 @@ static CaptionPanelLayout GetCaptionPanelLayout(HWND owner) {
 }
 
 static bool CaptionPanelEligible(HWND owner) {
-    return !g_uninitializing && g_settings.captionPanelEnabled &&
-           g_settings.captionPanelTransparency < 100 && owner &&
+    return !g_uninitializing && g_settings.captionPanelEnabled && owner &&
            GetForegroundWindow() == owner && IsWindowVisible(owner) &&
            IsWindowEnabled(owner) && !IsIconic(owner) && IsFrameless(owner);
 }
@@ -293,9 +292,7 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     }
     const bool over = (PtInRect(&layout.bounds, point) || PtInRect(&layout.reveal, point)) &&
                       CaptionPanelOwnsPoint(panel.owner, panel.window, point);
-    const BYTE target = over
-        ? MulDiv(255, 100 - g_settings.captionPanelTransparency, 100)
-        : 0;
+    const BYTE target = over ? 255 : 0;
     panel.fade.SetTarget(target, now, target ? g_settings.captionPanelFadeIn.load()
                                             : g_settings.captionPanelFadeOut.load());
     const BYTE alpha = panel.fade.AlphaAt(now);

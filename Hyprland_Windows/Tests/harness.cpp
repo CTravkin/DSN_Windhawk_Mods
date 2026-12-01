@@ -571,6 +571,21 @@ static CaptionPanelSample RenderCaptionPanelPreview(CaptionPanel& panel,
 
 static void TestCaptionPanel() {
     printf("\n== caption buttons on hover ==\n");
+    constexpr PCWSTR widthKey = L"titleBar.captionPanelOptions.revealWidth";
+    g_testIntSettings[widthKey] = 56;
+    CHECK(ReadCaptionPanelRevealWidth() == 56, "the reveal width accepts a saved number");
+    g_testIntSettings[widthKey] = 0;
+    CHECK(ReadCaptionPanelRevealWidth() == 0, "numeric zero uses the width of the buttons");
+    g_testIntSettings.erase(widthKey);
+    g_testStringSettings[widthKey] = L" 40 ";
+    CHECK(ReadCaptionPanelRevealWidth() == 40, "a previously saved text width still works");
+    g_testStringSettings[widthKey] = L"";
+    CHECK(ReadCaptionPanelRevealWidth() == 0, "a previously blank width stays automatic");
+    g_testStringSettings[widthKey] = L"-10";
+    CHECK(ReadCaptionPanelRevealWidth() == 0, "a negative legacy width stays automatic");
+    g_testStringSettings[widthKey] = L"40px";
+    CHECK(ReadCaptionPanelRevealWidth() == 0, "an invalid legacy width stays automatic");
+    g_testStringSettings.erase(widthKey);
     CaptionPanelFade fade;
     fade.SetTarget(255, 100, 60);
     CHECK(fade.AlphaAt(100) == 0 && fade.AlphaAt(130) == 128 &&
@@ -649,11 +664,6 @@ static void TestCaptionPanel() {
     hover(2);
     CHECK(!g_captionPanel, "the panel is off by default");
     g_settings.captionPanelEnabled = true;
-    g_settings.captionPanelTransparency = 100;
-    hover(2);
-    CHECK(!g_captionPanel && WindowFromPoint(pointer(2)) == owner,
-          "100 percent transparency never intercepts input");
-    g_settings.captionPanelTransparency = 40;
     g_testForegroundWindow = GetDesktopWindow();
     hover(2);
     CHECK(!g_captionPanel, "the panel does not open on an inactive window");
@@ -680,7 +690,7 @@ static void TestCaptionPanel() {
     if (g_captionPanel) {
         HWND panel = g_captionPanel->window;
         const auto& surface = g_captionPanel->surface;
-        CHECK(g_captionPanel->alpha == 153, "transparency applies to the rendered icons");
+        CHECK(g_captionPanel->alpha == 255, "the panel fades to the full palette opacity");
         CHECK(surface.pixels && surface.pixels[0] == 0 &&
                   surface.pixels[surface.size.cx - 1] == 0 &&
                   surface.pixels[surface.size.cx * (surface.size.cy - 1)] == 0,
@@ -817,7 +827,6 @@ static void TestCaptionPanel() {
     }
     g_testForegroundWindow = nullptr;
     g_settings.captionPanelEnabled = false;
-    g_settings.captionPanelTransparency = 0;
     g_settings.captionPanelFadeIn = 60;
     g_settings.captionPanelFadeOut = 120;
     UnregisterCaptionPanelClass();

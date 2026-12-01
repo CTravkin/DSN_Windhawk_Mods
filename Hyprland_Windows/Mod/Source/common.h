@@ -153,7 +153,6 @@ struct Settings {
     std::atomic<bool> captionPanelEnabled{false};
     std::atomic<int> captionPanelRevealHeight{8};
     std::atomic<int> captionPanelRevealWidth{0};
-    std::atomic<int> captionPanelTransparency{0};
     std::atomic<int> captionPanelFadeIn{60};
     std::atomic<int> captionPanelFadeOut{120};
     std::atomic<WindowAction> doubleClickAction{WindowAction::ToggleMaximize};

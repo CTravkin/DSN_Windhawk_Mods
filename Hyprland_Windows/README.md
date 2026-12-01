@@ -57,7 +57,7 @@ configured below the switch.
 **Show window buttons on hover** reveals the system icons in the upper-right
 corner of the active window with a hidden title bar. The reveal area starts at
 the top and right edges and can be sized separately from the buttons. The
-icons have their own transparency and fade times.
+fade-in and fade-out times are adjustable.
 
 Give windows a border color — your own, or `accent` to follow the Windows
 accent color — and it fades from one color to the other as focus moves, the
