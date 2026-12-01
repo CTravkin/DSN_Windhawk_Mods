@@ -30,6 +30,7 @@ void ProcessRetrievedMessage(MSG* msg) {
         case WM_KEYUP:
         case WM_SYSKEYUP:
             TrackAltInMove(msg);
+            consumed = HandleHotkey(msg);
             break;
 
         case WM_HOTKEY:

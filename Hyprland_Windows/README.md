@@ -21,9 +21,10 @@ This edition is based on [HiWord9's original mod](https://github.com/HiWord9/hyp
 * **Win + double click** — maximize a window, or restore it. The title bar is
   gone, so the double click that used to be on it now works anywhere on the
   window; the settings offer other things for it to do.
-* **Win + middle click** — close the window under the cursor. The button, the
-  modifiers and the action are all settings; it can be a key instead, such as
-  Win+Q — even one Windows already uses, like Win+W.
+* **Win + middle click** — close the window under the cursor by default. Enable
+  **Use additional shortcuts** to assign several key or mouse combinations to
+  different actions, including minimize. The first matching entry takes
+  priority. An empty list disables the window shortcuts while the list is in use.
 * **Ctrl+Alt+H** — hide the focused window's title bar; press it again to bring
   the title bar back.
 * **Win+Tab** — go to the next virtual desktop that has windows on it, at once;

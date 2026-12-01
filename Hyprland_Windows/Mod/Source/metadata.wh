@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.2.1
+// @version         1.3.1
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,6 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
+// Build: 2
 
 // ==WindhawkModReadme==
 /*
@@ -30,9 +31,10 @@ Window handling the way Hyprland does it, on Windows.
 * **Win + double click** - maximize a window, or restore it. The title bar is
   gone, so the double click that used to be on it now works anywhere on the
   window; the settings offer other things for it to do.
-* **Win + middle click** - close the window under the cursor. The button, the
-  modifiers and the action are all settings; it can be a key instead, such as
-  Win+Q - even one Windows already uses, like Win+W.
+* **Win + middle click** - close the window under the cursor by default. Enable
+  **Use additional shortcuts** to assign several key or mouse combinations to
+  different actions, including minimize. The first matching entry takes
+  priority. An empty list disables the window shortcuts while the list is in use.
 * **Ctrl+Alt+H** - hide the focused window's title bar; press it again to bring
   the title bar back.
 * **Win+Tab** - go to the next virtual desktop that has windows on it, at once;
@@ -209,6 +211,7 @@ feedback is welcome.
       the cursor - handy once there is no title bar left to double click
     $options:
     - maximize: Maximize the window, or restore it
+    - minimize: Minimize the window
     - titleBar: Hide the window's title bar, or bring it back
     - close: Close the window
     - none: Nothing
@@ -228,8 +231,28 @@ feedback is welcome.
     $options:
     - close: Close the window
     - maximize: Maximize the window, or restore it
+    - minimize: Minimize the window
     - titleBar: Hide the window's title bar, or bring it back
     - none: Nothing
+  - useShortcutList: false
+    $name: Use additional shortcuts
+    $description: >-
+      Use the list below. An empty list disables these shortcuts. Turn this
+      setting off to use the single window shortcut above.
+  - shortcuts:
+    - - shortcut: ""
+        $name: Shortcut
+        $description: A key or mouse button with optional modifiers, such as Alt+Q or Win+MButton.
+      - action: none
+        $name: Action
+        $options:
+        - close: Close the window
+        - maximize: Maximize the window, or restore it
+        - minimize: Minimize the window
+        - titleBar: Hide the window's title bar, or bring it back
+        - none: Nothing
+    $name: Additional shortcuts
+    $description: The first matching shortcut in the list takes priority.
   $name: Gestures
 - titleBar:
   - hotkey: Ctrl+Alt+H

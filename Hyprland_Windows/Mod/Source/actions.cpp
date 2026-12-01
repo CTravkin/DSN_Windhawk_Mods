@@ -23,6 +23,9 @@ WindowAction ParseWindowAction(PCWSTR raw, WindowAction whenEmpty) {
     if (s == L"CLOSE") {
         return WindowAction::Close;
     }
+    if (s == L"MINIMIZE") {
+        return WindowAction::Minimize;
+    }
     // Anything unrecognized, an empty setting included, is what this binding
     // says it does by default.
     return whenEmpty;
@@ -36,9 +39,9 @@ int DoubleClickTimeMs() {
 }
 
 // Runs on the window's own thread, in the message hook, with the request the
-// window has just retrieved. Maximize and close turn it into the system
-// command for the application's own DispatchMessage to run, the way a drag
-// does: sent from the hook, a close that asks about unsaved work would hold
+// window has just retrieved. Window actions replace it with a message
+// for the application's own DispatchMessage to run, the way a drag does.
+// Sent from the hook, a close that asks about unsaved work would hold
 // its prompt with the hook still on the stack, and the mod could not unload
 // until it was answered. Returns whether msg is now that command.
 bool TakeWindowAction(MSG* msg, WindowAction action) {
@@ -52,10 +55,14 @@ bool TakeWindowAction(MSG* msg, WindowAction action) {
             msg->lParam = 0;
             return true;
         case WindowAction::Close:
-            // SC_CLOSE, not a kill: an application with unsaved work gets to
-            // ask about it.
+            // A tray app can treat SC_CLOSE as an explicit Exit request.
+            msg->message = WM_CLOSE;
+            msg->wParam = 0;
+            msg->lParam = 0;
+            return true;
+        case WindowAction::Minimize:
             msg->message = WM_SYSCOMMAND;
-            msg->wParam = SC_CLOSE;
+            msg->wParam = SC_MINIMIZE;
             msg->lParam = 0;
             return true;
         case WindowAction::ToggleTitleBar:
@@ -67,12 +74,14 @@ bool TakeWindowAction(MSG* msg, WindowAction action) {
     return false;
 }
 
-// Closing is Alt+F4 pointed at the window under the cursor rather than at
-// the focused one. DefWindowProc answers Alt+F4 with SC_CLOSE to the top-level
-// window the focus is in unless its class says CS_NOCLOSE, whatever its
-// styles - so any window that could have the focus closes, frame or not. The
-// rest of the actions want a real frame, as a drag does.
+// Closing can target a normal top-level window without a frame, but still
+// respects the window class and the windows that cannot take focus.
+// The rest of the actions want a real frame, as a drag does.
 bool CanTakeAction(HWND root, WindowAction action) {
+    if (action == WindowAction::Minimize) {
+        return IsFrameWindow(root) && IsWindowEnabled(root) &&
+               (GetWindowLongPtrW(root, GWL_STYLE) & WS_MINIMIZEBOX);
+    }
     if (action != WindowAction::Close) {
         return IsFrameWindow(root);
     }
@@ -173,23 +182,32 @@ bool MatchesShortcut(const Hotkey& binding, UINT vk, bool now) {
            shift == binding.shift && win == binding.win;
 }
 
-// A button press we consumed, so that its release goes the same way instead
-// of reaching the application on its own.
-thread_local UINT g_swallowShortcutButton;
+WindowShortcut FindWindowShortcut(UINT vk, bool now) {
+    std::lock_guard lock(g_settings.windowShortcutsMutex);
+    for (const auto& shortcut : g_settings.windowShortcuts) {
+        if (shortcut.action != WindowAction::None &&
+            MatchesShortcut(shortcut.hotkey, vk, now)) {
+            return shortcut;
+        }
+    }
+    return {};
+}
+
+// Track each consumed press until the matching button is released.
+thread_local std::bitset<256> g_swallowedShortcutButtons;
 
 bool HandleShortcutButton(const MSG* msg) {
     UINT vk = ButtonVkForMessage(msg->message, msg->wParam);
     if (!vk) {
         return false;
     }
-    // Any fresh press means the release we were waiting to swallow is not
-    // coming any more.
-    g_swallowShortcutButton = 0;
+    g_swallowedShortcutButtons.reset(vk);
 
-    Hotkey binding = g_settings.windowShortcut;
-    WindowAction action = g_settings.windowShortcutAction;
-    if (g_uninitializing || action == WindowAction::None ||
-        !MatchesShortcut(binding, vk)) {
+    if (g_uninitializing) {
+        return false;
+    }
+    auto [binding, action] = FindWindowShortcut(vk);
+    if (action == WindowAction::None) {
         return false;
     }
 
@@ -203,17 +221,17 @@ bool HandleShortcutButton(const MSG* msg) {
 
     Wh_Log(L"Shortcut on %p", root);
     ArmWinMask(binding.win, binding.alt);
-    g_swallowShortcutButton = vk;
+    g_swallowedShortcutButtons.set(vk);
     RequestWindowAction(root, action);
     return true;
 }
 
 bool HandleShortcutButtonUp(const MSG* msg) {
     UINT vk = ButtonVkForMessage(msg->message, msg->wParam);
-    if (!vk || g_swallowShortcutButton != vk) {
+    if (!vk || !g_swallowedShortcutButtons.test(vk)) {
         return false;
     }
-    g_swallowShortcutButton = 0;
+    g_swallowedShortcutButtons.reset(vk);
     return true;
 }
 

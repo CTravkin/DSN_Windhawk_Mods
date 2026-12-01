@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.2.1
+// @version         1.3.1
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,6 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
+// Build: 2
 
 // ==WindhawkModReadme==
 /*
@@ -30,9 +31,10 @@ Window handling the way Hyprland does it, on Windows.
 * **Win + double click** - maximize a window, or restore it. The title bar is
   gone, so the double click that used to be on it now works anywhere on the
   window; the settings offer other things for it to do.
-* **Win + middle click** - close the window under the cursor. The button, the
-  modifiers and the action are all settings; it can be a key instead, such as
-  Win+Q - even one Windows already uses, like Win+W.
+* **Win + middle click** - close the window under the cursor by default. Enable
+  **Use additional shortcuts** to assign several key or mouse combinations to
+  different actions, including minimize. The first matching entry takes
+  priority. An empty list disables the window shortcuts while the list is in use.
 * **Ctrl+Alt+H** - hide the focused window's title bar; press it again to bring
   the title bar back.
 * **Win+Tab** - go to the next virtual desktop that has windows on it, at once;
@@ -209,6 +211,7 @@ feedback is welcome.
       the cursor - handy once there is no title bar left to double click
     $options:
     - maximize: Maximize the window, or restore it
+    - minimize: Minimize the window
     - titleBar: Hide the window's title bar, or bring it back
     - close: Close the window
     - none: Nothing
@@ -228,8 +231,28 @@ feedback is welcome.
     $options:
     - close: Close the window
     - maximize: Maximize the window, or restore it
+    - minimize: Minimize the window
     - titleBar: Hide the window's title bar, or bring it back
     - none: Nothing
+  - useShortcutList: false
+    $name: Use additional shortcuts
+    $description: >-
+      Use the list below. An empty list disables these shortcuts. Turn this
+      setting off to use the single window shortcut above.
+  - shortcuts:
+    - - shortcut: ""
+        $name: Shortcut
+        $description: A key or mouse button with optional modifiers, such as Alt+Q or Win+MButton.
+      - action: none
+        $name: Action
+        $options:
+        - close: Close the window
+        - maximize: Maximize the window, or restore it
+        - minimize: Minimize the window
+        - titleBar: Hide the window's title bar, or bring it back
+        - none: Nothing
+    $name: Additional shortcuts
+    $description: The first matching shortcut in the list takes priority.
   $name: Gestures
 - titleBar:
   - hotkey: Ctrl+Alt+H
@@ -333,6 +356,7 @@ feedback is welcome.
 
 #include <algorithm>
 #include <atomic>
+#include <bitset>
 #include <cmath>
 #include <cstdlib>
 #include <cwctype>
@@ -393,7 +417,7 @@ inline double AnimationProgress(int elapsedMs, int durationMs) {
 enum class DragModifier { Win, Alt };
 enum class MenuBarMode { Hide, KeepMenu, Skip };
 // What a mouse gesture with the modifier held does to a window.
-enum class WindowAction { None, ToggleMaximize, ToggleTitleBar, Close };
+enum class WindowAction { None, ToggleMaximize, ToggleTitleBar, Close, Minimize };
 // Which drags fade the window they are dragging.
 enum class DragTranslucency { Both, MoveOnly, Off };
 // What the mouse wheel grows and shrinks a window around: its center - or
@@ -439,13 +463,18 @@ struct Hotkey {
     bool win = false;
 };
 
+struct WindowShortcut {
+    Hotkey hotkey;
+    WindowAction action = WindowAction::None;
+};
+
 constexpr PCWSTR kDefaultHotkey = L"Ctrl+Alt+H";
 constexpr PCWSTR kDefaultWindowShortcut = L"Win+MButton";
 
 struct Settings {
     std::atomic<Hotkey> hotkey{};
-    std::atomic<Hotkey> windowShortcut{};
-    std::atomic<WindowAction> windowShortcutAction{WindowAction::Close};
+    std::mutex windowShortcutsMutex;
+    std::vector<WindowShortcut> windowShortcuts;
     std::atomic<DragModifier> dragModifier{DragModifier::Win};
     std::atomic<ModifierClick> modifierClick{ModifierClick::Auto};
     // The other one of Win and Alt held as well: the left button resizes.
@@ -705,6 +734,7 @@ bool HandleLeftButtonUp();
 bool IsMouseButtonVk(UINT vk);
 UINT ButtonVkForMessage(UINT message, WPARAM wParam);
 bool MatchesShortcut(const Hotkey& binding, UINT vk, bool now = false);
+WindowShortcut FindWindowShortcut(UINT vk, bool now = false);
 bool HandleShortcutButton(const MSG* msg);
 bool HandleShortcutButtonUp(const MSG* msg);
 
@@ -1091,13 +1121,44 @@ void LoadSettings() {
     WindhawkUtils::StringSetting hotkey(Wh_GetStringSetting(L"titleBar.hotkey"));
     g_settings.hotkey = ParseHotkey(hotkey, kDefaultHotkey);
 
-    WindhawkUtils::StringSetting shortcut(
-        Wh_GetStringSetting(L"gestures.shortcut"));
-    g_settings.windowShortcut = ParseHotkey(shortcut, kDefaultWindowShortcut);
-    WindhawkUtils::StringSetting shortcutAction(
-        Wh_GetStringSetting(L"gestures.shortcutAction"));
-    g_settings.windowShortcutAction =
-        ParseWindowAction(shortcutAction, WindowAction::Close);
+    bool useShortcutList = Wh_GetIntSetting(L"gestures.useShortcutList") != 0;
+    std::vector<WindowShortcut> shortcuts;
+    if (useShortcutList) {
+        for (int i = 0;; i++) {
+            WindhawkUtils::StringSetting shortcut(
+                Wh_GetStringSetting(L"gestures.shortcuts[%d].shortcut", i));
+            WindhawkUtils::StringSetting action(
+                Wh_GetStringSetting(L"gestures.shortcuts[%d].action", i));
+            // Even a blank row has an action value from the dropdown.
+            if (!*shortcut.get() && !*action.get()) {
+                break;
+            }
+            WindowShortcut entry{
+                ParseHotkey(shortcut, L""),
+                ParseWindowAction(action, WindowAction::None),
+            };
+            if (entry.hotkey.vk && entry.action != WindowAction::None) {
+                shortcuts.push_back(entry);
+            }
+        }
+    } else {
+        WindhawkUtils::StringSetting shortcut(
+            Wh_GetStringSetting(L"gestures.shortcut"));
+        WindhawkUtils::StringSetting action(
+            Wh_GetStringSetting(L"gestures.shortcutAction"));
+        WindowShortcut entry{
+            ParseHotkey(shortcut, kDefaultWindowShortcut),
+            ParseWindowAction(action, WindowAction::Close),
+        };
+        if (entry.hotkey.vk && entry.action != WindowAction::None) {
+            shortcuts.push_back(entry);
+        }
+    }
+    size_t shortcutCount = shortcuts.size();
+    {
+        std::lock_guard lock(g_settings.windowShortcutsMutex);
+        g_settings.windowShortcuts = std::move(shortcuts);
+    }
 
     WindhawkUtils::StringSetting modifier(Wh_GetStringSetting(L"drag.modifier"));
     g_settings.dragModifier = NormalizeSettingString(modifier) == L"ALT"
@@ -1180,7 +1241,6 @@ void LoadSettings() {
     g_settings.snapModifierHold = ParseSnapModifierHold(snapModifierWhen);
 
     Hotkey key = g_settings.hotkey;
-    Hotkey shortcutKey = g_settings.windowShortcut;
     Wh_Log(L"Settings: hotkey vk=0x%02X ctrl=%d alt=%d shift=%d win=%d, "
            L"dragModifier=%s, modifierClick=%d, topEdgeResize=%d, menuBar=%d, hideByDefault=%d, "
            L"dragTranslucency=%d, dragOpacity=%d",
@@ -1192,12 +1252,10 @@ void LoadSettings() {
            (int)g_settings.dragTranslucency.load(),
            g_settings.dragOpacity.load());
     Wh_Log(L"Settings: doubleClickAction=%d, doubleClickTime=%d (%d ms), "
-           L"windowShortcut vk=0x%02X ctrl=%d alt=%d shift=%d win=%d -> %d",
+           L"useShortcutList=%d, windowShortcuts=%zu",
            (int)g_settings.doubleClickAction.load(),
            g_settings.doubleClickTime.load(), DoubleClickTimeMs(),
-           shortcutKey.vk, (int)shortcutKey.ctrl, (int)shortcutKey.alt,
-           (int)shortcutKey.shift, (int)shortcutKey.win,
-           (int)g_settings.windowShortcutAction.load());
+           (int)useShortcutList, shortcutCount);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2121,16 +2179,25 @@ void RestoreAutoHiddenWindows() {
 ////////////////////////////////////////////////////////////////////////////////
 // src/hotkey.cpp
 ////////////////////////////////////////////////////////////////////////////////
-// The key bindings: the one that toggles the title bar of the focused window,
-// and the window shortcut when it has been bound to a key rather than to a
-// mouse button.
+// The keyboard bindings act on the focused window.
+
+thread_local std::bitset<256> g_takenWindowKeys;
 
 bool HandleHotkey(const MSG* msg) {
-    if (msg->lParam & (1 << 30)) {
-        return false;  // auto-repeat
-    }
-
     UINT vk = (UINT)msg->wParam;
+    if (vk >= g_takenWindowKeys.size()) {
+        return false;
+    }
+    if (msg->message == WM_KEYUP || msg->message == WM_SYSKEYUP) {
+        bool taken = g_takenWindowKeys.test(vk);
+        g_takenWindowKeys.reset(vk);
+        return taken;
+    }
+    if (msg->lParam & (1 << 30)) {
+        return g_takenWindowKeys.test(vk);  // auto-repeat
+    }
+    g_takenWindowKeys.reset(vk);
+
     HWND target =
         msg->hwnd ? GetAncestor(msg->hwnd, GA_ROOT) : GetForegroundWindow();
 
@@ -2141,15 +2208,14 @@ bool HandleHotkey(const MSG* msg) {
         return true;
     }
 
-    // A shortcut bound to a key acts on the focused window - there is no
-    // cursor in the gesture to point at anything else.
-    Hotkey shortcut = g_settings.windowShortcut;
-    WindowAction action = g_settings.windowShortcutAction;
-    if (!g_uninitializing && action != WindowAction::None &&
-        !IsMouseButtonVk(shortcut.vk) && MatchesShortcut(shortcut, vk) &&
-        CanTakeAction(target, action)) {
+    if (g_uninitializing || IsMouseButtonVk(vk)) {
+        return false;
+    }
+    WindowAction action = FindWindowShortcut(vk).action;
+    if (action != WindowAction::None && CanTakeAction(target, action)) {
         Wh_Log(L"Shortcut key on %p", target);
         RequestWindowAction(target, action);
+        g_takenWindowKeys.set(vk);
         return true;
     }
     return false;
@@ -2164,51 +2230,50 @@ bool HandleHotkey(const MSG* msg) {
 // it here. A key it takes never reaches a window, so nothing is done
 // twice, and HandleHotkey keeps working where there is no such hook.
 
-// The key whose press was taken, so that its repeats and its release are
-// taken too. Only touched on the server thread.
-UINT g_takenKey;
+// Tracks repeats and releases of consumed presses on the server thread.
+std::bitset<256> g_takenKeys;
 
 // Returns true if the key is to be swallowed.
 bool HandleBindingKey(UINT vk, bool down) {
-    if (!down) {
-        if (vk != g_takenKey) {
-            return false;
-        }
-        g_takenKey = 0;
-        return true;
+    if (vk >= g_takenKeys.size()) {
+        return false;
     }
-    if (vk == g_takenKey) {
+    if (!down) {
+        bool taken = g_takenKeys.test(vk);
+        g_takenKeys.reset(vk);
+        return taken;
+    }
+    if (g_takenKeys.test(vk)) {
         return true;  // auto-repeat of a key that was taken
     }
 
     Hotkey titleBar = g_settings.hotkey;
-    Hotkey shortcut = g_settings.windowShortcut;
-    WindowAction action = g_settings.windowShortcutAction;
     bool toggle = MatchesShortcut(titleBar, vk, true);
-    bool act = !toggle && action != WindowAction::None &&
-               !IsMouseButtonVk(shortcut.vk) &&
-               MatchesShortcut(shortcut, vk, true);
-    if (!toggle && !act) {
+    WindowShortcut shortcut;
+    if (!toggle && !IsMouseButtonVk(vk)) {
+        shortcut = FindWindowShortcut(vk, true);
+    }
+    if (!toggle && shortcut.action == WindowAction::None) {
         return false;
     }
     // Taken even with nothing to act on - the desktop, the taskbar: a binding
     // is the user's, and Windows' own shortcut on the same keys doesn't come
     // back just because no window is in front.
     HWND target = GetAncestor(GetForegroundWindow(), GA_ROOT);
-    g_takenKey = vk;
+    g_takenKeys.set(vk);
     // Win or Alt would otherwise count as tapped on their own when they come
     // up, the key between them having been taken: Start would open, or the
     // window's menu.
-    Hotkey used = toggle ? titleBar : shortcut;
+    Hotkey used = toggle ? titleBar : shortcut.hotkey;
     if (used.win || used.alt) {
         MaskModifierTap();
     }
     if (toggle) {
         Wh_Log(L"Hotkey: toggling %p (keyboard hook)", target);
         RequestFrameless(target, kActionToggle);
-    } else if (CanTakeAction(target, action)) {
+    } else if (CanTakeAction(target, shortcut.action)) {
         Wh_Log(L"Shortcut key on %p (keyboard hook)", target);
-        RequestWindowAction(target, action);
+        RequestWindowAction(target, shortcut.action);
     }
     return true;
 }
@@ -4464,6 +4529,9 @@ WindowAction ParseWindowAction(PCWSTR raw, WindowAction whenEmpty) {
     if (s == L"CLOSE") {
         return WindowAction::Close;
     }
+    if (s == L"MINIMIZE") {
+        return WindowAction::Minimize;
+    }
     // Anything unrecognized, an empty setting included, is what this binding
     // says it does by default.
     return whenEmpty;
@@ -4477,9 +4545,9 @@ int DoubleClickTimeMs() {
 }
 
 // Runs on the window's own thread, in the message hook, with the request the
-// window has just retrieved. Maximize and close turn it into the system
-// command for the application's own DispatchMessage to run, the way a drag
-// does: sent from the hook, a close that asks about unsaved work would hold
+// window has just retrieved. Window actions replace it with a message
+// for the application's own DispatchMessage to run, the way a drag does.
+// Sent from the hook, a close that asks about unsaved work would hold
 // its prompt with the hook still on the stack, and the mod could not unload
 // until it was answered. Returns whether msg is now that command.
 bool TakeWindowAction(MSG* msg, WindowAction action) {
@@ -4493,10 +4561,14 @@ bool TakeWindowAction(MSG* msg, WindowAction action) {
             msg->lParam = 0;
             return true;
         case WindowAction::Close:
-            // SC_CLOSE, not a kill: an application with unsaved work gets to
-            // ask about it.
+            // A tray app can treat SC_CLOSE as an explicit Exit request.
+            msg->message = WM_CLOSE;
+            msg->wParam = 0;
+            msg->lParam = 0;
+            return true;
+        case WindowAction::Minimize:
             msg->message = WM_SYSCOMMAND;
-            msg->wParam = SC_CLOSE;
+            msg->wParam = SC_MINIMIZE;
             msg->lParam = 0;
             return true;
         case WindowAction::ToggleTitleBar:
@@ -4508,12 +4580,14 @@ bool TakeWindowAction(MSG* msg, WindowAction action) {
     return false;
 }
 
-// Closing is Alt+F4 pointed at the window under the cursor rather than at
-// the focused one. DefWindowProc answers Alt+F4 with SC_CLOSE to the top-level
-// window the focus is in unless its class says CS_NOCLOSE, whatever its
-// styles - so any window that could have the focus closes, frame or not. The
-// rest of the actions want a real frame, as a drag does.
+// Closing can target a normal top-level window without a frame, but still
+// respects the window class and the windows that cannot take focus.
+// The rest of the actions want a real frame, as a drag does.
 bool CanTakeAction(HWND root, WindowAction action) {
+    if (action == WindowAction::Minimize) {
+        return IsFrameWindow(root) && IsWindowEnabled(root) &&
+               (GetWindowLongPtrW(root, GWL_STYLE) & WS_MINIMIZEBOX);
+    }
     if (action != WindowAction::Close) {
         return IsFrameWindow(root);
     }
@@ -4614,23 +4688,32 @@ bool MatchesShortcut(const Hotkey& binding, UINT vk, bool now) {
            shift == binding.shift && win == binding.win;
 }
 
-// A button press we consumed, so that its release goes the same way instead
-// of reaching the application on its own.
-thread_local UINT g_swallowShortcutButton;
+WindowShortcut FindWindowShortcut(UINT vk, bool now) {
+    std::lock_guard lock(g_settings.windowShortcutsMutex);
+    for (const auto& shortcut : g_settings.windowShortcuts) {
+        if (shortcut.action != WindowAction::None &&
+            MatchesShortcut(shortcut.hotkey, vk, now)) {
+            return shortcut;
+        }
+    }
+    return {};
+}
+
+// Track each consumed press until the matching button is released.
+thread_local std::bitset<256> g_swallowedShortcutButtons;
 
 bool HandleShortcutButton(const MSG* msg) {
     UINT vk = ButtonVkForMessage(msg->message, msg->wParam);
     if (!vk) {
         return false;
     }
-    // Any fresh press means the release we were waiting to swallow is not
-    // coming any more.
-    g_swallowShortcutButton = 0;
+    g_swallowedShortcutButtons.reset(vk);
 
-    Hotkey binding = g_settings.windowShortcut;
-    WindowAction action = g_settings.windowShortcutAction;
-    if (g_uninitializing || action == WindowAction::None ||
-        !MatchesShortcut(binding, vk)) {
+    if (g_uninitializing) {
+        return false;
+    }
+    auto [binding, action] = FindWindowShortcut(vk);
+    if (action == WindowAction::None) {
         return false;
     }
 
@@ -4644,17 +4727,17 @@ bool HandleShortcutButton(const MSG* msg) {
 
     Wh_Log(L"Shortcut on %p", root);
     ArmWinMask(binding.win, binding.alt);
-    g_swallowShortcutButton = vk;
+    g_swallowedShortcutButtons.set(vk);
     RequestWindowAction(root, action);
     return true;
 }
 
 bool HandleShortcutButtonUp(const MSG* msg) {
     UINT vk = ButtonVkForMessage(msg->message, msg->wParam);
-    if (!vk || g_swallowShortcutButton != vk) {
+    if (!vk || !g_swallowedShortcutButtons.test(vk)) {
         return false;
     }
-    g_swallowShortcutButton = 0;
+    g_swallowedShortcutButtons.reset(vk);
     return true;
 }
 
@@ -5198,9 +5281,8 @@ bool WantsButton(int button) {
     return button < 2 && IsDragModifierDown();
 }
 
-// Only ever touched on the server thread: the button of a shortcut press
-// taken here, whose release goes with it; -1 for none.
-int g_shortcutButton = -1;
+// The shortcut presses taken by the server thread, one per button.
+bool g_takenShortcutButtons[ARRAYSIZE(kButtonVk)];
 
 // The window shortcut needs nothing of the press but where it was, so it is
 // asked of the window under the cursor right from here, for whatever window
@@ -5209,10 +5291,8 @@ int g_shortcutButton = -1;
 // presses past every queue, and a window busy enough to open a hole late
 // loses them to the Start menu, the Win key let go of by then.
 bool TakeShortcutPress(int button, POINT pt) {
-    Hotkey shortcut = g_settings.windowShortcut;
-    WindowAction action = g_settings.windowShortcutAction;
-    if (action == WindowAction::None ||
-        !MatchesShortcut(shortcut, kButtonVk[button], true)) {
+    auto [shortcut, action] = FindWindowShortcut(kButtonVk[button], true);
+    if (action == WindowAction::None) {
         return false;
     }
     HWND root = GetAncestor(WindowFromPoint(pt), GA_ROOT);
@@ -5221,7 +5301,6 @@ bool TakeShortcutPress(int button, POINT pt) {
     }
     ArmWinMask(shortcut.win, shortcut.alt);
     RequestWindowAction(root, action);
-    g_shortcutButton = button;
     return true;
 }
 
@@ -5437,11 +5516,12 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam) {
             }
         }
     } else if (info->dwExtraInfo != kInjectedMarker) {
-        if (down && TakeShortcutPress(button, info->pt)) {
-            return 1;
-        }
-        if (!down && button == g_shortcutButton) {
-            g_shortcutButton = -1;
+        if (down) {
+            g_takenShortcutButtons[button] = TakeShortcutPress(button, info->pt);
+            if (g_takenShortcutButtons[button]) {
+                return 1;
+            }
+        } else if (std::exchange(g_takenShortcutButtons[button], false)) {
             return 1;
         }
         if (down && WantsButton(button)) {
@@ -6153,6 +6233,7 @@ void ProcessRetrievedMessage(MSG* msg) {
         case WM_KEYUP:
         case WM_SYSKEYUP:
             TrackAltInMove(msg);
+            consumed = HandleHotkey(msg);
             break;
 
         case WM_HOTKEY:

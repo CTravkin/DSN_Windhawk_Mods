@@ -2,13 +2,21 @@
 // is covered too) with Windhawk's WH_EDITING stubs and exercises it against
 // real windows on the desktop. Run build.ps1, which bundles first.
 //
-// Usage: harness.exe [--dpi-unaware] [--no-input] [--desktops] [--new-desktop]
+// Usage: harness.exe [--dpi-unaware] [--no-input] [--desktops] [--new-desktop] [--gestures]
 //   --dpi-unaware   don't opt into per-monitor DPI awareness
 //   --no-input      skip the tests that inject mouse input
 //   --desktops      only the Win+Tab tests
 //   --new-desktop   with them, make a desktop and take it away again - once
 //                   followed by the shell's Task View crashing
+//   --gestures      only the window action and shortcut tests
+static int TestGetIntSetting(PCWSTR format, ...);
+static PCWSTR TestGetStringSetting(PCWSTR format, ...);
+
+#define Wh_GetIntSetting TestGetIntSetting
+#define Wh_GetStringSetting TestGetStringSetting
 #include "../build/hyprland-windows.wh.cpp"
+#undef Wh_GetIntSetting
+#undef Wh_GetStringSetting
 
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -43,6 +51,35 @@ static void ForgetLastPress() {
 
 static int g_failures = 0;
 static int g_passes = 0;
+
+static std::unordered_map<std::wstring, int> g_testIntSettings;
+static std::unordered_map<std::wstring, std::wstring> g_testStringSettings;
+
+static int TestGetIntSetting(PCWSTR format, ...) {
+    wchar_t name[256];
+    va_list args;
+    va_start(args, format);
+    _vsnwprintf_s(name, ARRAYSIZE(name), _TRUNCATE, format, args);
+    va_end(args);
+    auto it = g_testIntSettings.find(name);
+    return it == g_testIntSettings.end() ? 0 : it->second;
+}
+
+static PCWSTR TestGetStringSetting(PCWSTR format, ...) {
+    wchar_t name[256];
+    va_list args;
+    va_start(args, format);
+    _vsnwprintf_s(name, ARRAYSIZE(name), _TRUNCATE, format, args);
+    va_end(args);
+    auto it = g_testStringSettings.find(name);
+    return it == g_testStringSettings.end() ? L"" : it->second.c_str();
+}
+
+static std::vector<WindowShortcut> SetTestWindowShortcuts(
+    std::vector<WindowShortcut> shortcuts) {
+    std::lock_guard lock(g_settings.windowShortcutsMutex);
+    return std::exchange(g_settings.windowShortcuts, std::move(shortcuts));
+}
 
 #define CHECK(cond, ...)                          \
     do {                                          \
@@ -2165,10 +2202,9 @@ static void SendMarkedKey(WORD vk, bool up) {
 static void TestKeyBindings(bool noInput) {
     printf("\n== key bindings through the keyboard hook ==\n");
 
-    Hotkey savedShortcut = g_settings.windowShortcut;
-    WindowAction savedAction = g_settings.windowShortcutAction;
-    g_settings.windowShortcut = Hotkey{'W', false, false, false, true};
-    g_settings.windowShortcutAction = WindowAction::ToggleMaximize;
+    auto savedShortcuts = SetTestWindowShortcuts({
+        {Hotkey{'W', false, false, false, true}, WindowAction::ToggleMaximize},
+    });
 
     HWND hwnd = CreateTestWindow(L"Hypr key binding test", false, 280, 220);
     SetForegroundWindow(hwnd);
@@ -2230,8 +2266,7 @@ static void TestKeyBindings(bool noInput) {
     CHECK(!g_keepKeyboardHook && g_keyboardHook == nullptr,
           "someone else's window in front: it is gone again");
 
-    g_settings.windowShortcut = savedShortcut;
-    g_settings.windowShortcutAction = savedAction;
+    SetTestWindowShortcuts(std::move(savedShortcuts));
     DestroyWindow(hwnd);
     Pump(100);
 }
@@ -3220,6 +3255,14 @@ static void TestWheelScale() {
     g_settings.wheelStep = savedStep;
 }
 
+static LRESULT CALLBACK IgnoreSystemClose(HWND hwnd, UINT message, WPARAM wParam,
+                                          LPARAM lParam, UINT_PTR, DWORD_PTR) {
+    if (message == WM_SYSCOMMAND && (wParam & 0xFFF0) == SC_CLOSE) {
+        return 0;
+    }
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
+
 static void TestGestures() {
     printf("\n== gestures ==\n");
 
@@ -3270,10 +3313,9 @@ static void TestGestures() {
     // The whole button path, as an application's message pump sees it. No
     // modifier is held here, so a bare middle click is left alone.
     HWND target = CreateTestWindow(L"Hypr shortcut test", false, 300, 240);
-    Hotkey savedShortcut = g_settings.windowShortcut;
-    WindowAction savedAction = g_settings.windowShortcutAction;
-    g_settings.windowShortcut = Hotkey{VK_MBUTTON, false, false, false, false};
-    g_settings.windowShortcutAction = WindowAction::ToggleMaximize;
+    auto savedShortcuts = SetTestWindowShortcuts({
+        {Hotkey{VK_MBUTTON}, WindowAction::ToggleMaximize},
+    });
 
     MSG mdown{target, WM_MBUTTONDOWN, 0, 0, 0, {}};
     ProcessRetrievedMessage(&mdown);
@@ -3309,19 +3351,19 @@ static void TestGestures() {
     ShowWindow(target, SW_RESTORE);
     Pump(300);
 
-    g_settings.windowShortcut = Hotkey{VK_MBUTTON, true, false, false, false};
+    SetTestWindowShortcuts({
+        {Hotkey{VK_MBUTTON, true}, WindowAction::ToggleMaximize},
+    });
     MSG bare{target, WM_MBUTTONDOWN, 0, 0, 0, {}};
     ProcessRetrievedMessage(&bare);
     CHECK(bare.message == WM_MBUTTONDOWN,
           "a press without the modifiers passes through");
-    g_settings.windowShortcutAction = WindowAction::None;
-    g_settings.windowShortcut = Hotkey{VK_MBUTTON, false, false, false, false};
+    SetTestWindowShortcuts({});
     MSG off{target, WM_MBUTTONDOWN, 0, 0, 0, {}};
     ProcessRetrievedMessage(&off);
     CHECK(off.message == WM_MBUTTONDOWN, "so does one with no action bound");
 
-    g_settings.windowShortcut = savedShortcut;
-    g_settings.windowShortcutAction = savedAction;
+    SetTestWindowShortcuts(std::move(savedShortcuts));
     DestroyWindow(target);
     Pump(100);
 
@@ -3375,6 +3417,12 @@ static void TestGestures() {
     Pump(400);
     CHECK(!IsZoomed(hwnd), "and the same action restores it again");
 
+    RequestWindowAction(hwnd, ParseWindowAction(L"minimize", WindowAction::None));
+    Pump(300);
+    CHECK(IsIconic(hwnd), "the minimize action minimizes the window");
+    ShowWindow(hwnd, SW_RESTORE);
+    Pump(100);
+
     RequestWindowAction(hwnd, WindowAction::ToggleTitleBar);
     Pump(400);
     CHECK(IsFrameless(hwnd), "the title bar action hides the title bar");
@@ -3382,9 +3430,16 @@ static void TestGestures() {
     Pump(400);
     CHECK(!IsFrameless(hwnd), "and brings it back");
 
+    CHECK(SetWindowSubclass(hwnd, IgnoreSystemClose, 1, 0),
+          "the test window handles the system close command differently");
+    SendMessageW(hwnd, WM_SYSCOMMAND, SC_CLOSE, 0);
+    CHECK(IsWindow(hwnd), "the system close command leaves the test window open");
     RequestWindowAction(hwnd, WindowAction::Close);
     Pump(400);
-    CHECK(!IsWindow(hwnd), "the close action closes the window");
+    CHECK(!IsWindow(hwnd), "the close action still reaches the window as WM_CLOSE");
+    if (IsWindow(hwnd)) {
+        DestroyWindow(hwnd);
+    }
     Pump(100);
 
     // Any window Alt+F4 could close closes, frame or not; the rest of the
@@ -3428,6 +3483,110 @@ static void TestGestures() {
     CHECK(!CanTakeAction(kept, WindowAction::Close),
           "nor one whose class says CS_NOCLOSE, as Alt+F4 has it");
     DestroyWindow(kept);
+    Pump(100);
+}
+
+static void TestShortcutConfiguration(bool testFocusedKeyboardHook) {
+    printf("\n== shortcut configuration ==\n");
+    HWND hwnd = CreateTestWindow(L"Hypr shortcut list test", false, 300, 240);
+    auto taken = [hwnd](UINT message, WPARAM wParam = 0, LPARAM lParam = 0) {
+        MSG msg{hwnd, message, wParam, lParam, 0, {}};
+        ProcessRetrievedMessage(&msg);
+        return msg.message == WM_NULL;
+    };
+
+    g_testStringSettings = {
+        {L"gestures.shortcut", L"MButton"},
+        {L"gestures.shortcutAction", L"maximize"},
+        {L"gestures.shortcuts[0].shortcut", L"XButton1"},
+        {L"gestures.shortcuts[0].action", L"maximize"},
+        {L"gestures.shortcuts[1].shortcut", L"XButton1"},
+        {L"gestures.shortcuts[1].action", L"titleBar"},
+        {L"gestures.shortcuts[2].shortcut", L""},
+        {L"gestures.shortcuts[2].action", L"none"},
+        {L"gestures.shortcuts[3].shortcut", L"XButton2"},
+        {L"gestures.shortcuts[3].action", L"maximize"},
+        {L"gestures.shortcuts[4].shortcut", L"F7"},
+        {L"gestures.shortcuts[4].action", L"maximize"},
+        {L"gestures.shortcuts[5].shortcut", L"F8"},
+        {L"gestures.shortcuts[5].action", L"maximize"},
+    };
+    const WPARAM firstButton = MAKEWPARAM(0, XBUTTON1);
+    const WPARAM secondButton = MAKEWPARAM(0, XBUTTON2);
+    LoadSettings();
+    CHECK(taken(WM_MBUTTONDOWN), "the saved shortcut works before enabling the list");
+    CHECK(taken(WM_MBUTTONUP), "the saved mouse shortcut takes its release");
+    CHECK(!taken(WM_XBUTTONDOWN, firstButton), "an inactive list does not take input");
+    Pump(300);
+    CHECK(IsZoomed(hwnd), "the saved assignment ran on the test window");
+    ShowWindow(hwnd, SW_RESTORE);
+    Pump(200);
+
+    g_testIntSettings[L"gestures.useShortcutList"] = 1;
+    LoadSettings();
+    CHECK(!taken(WM_MBUTTONDOWN), "enabling the list turns off the previous assignment");
+    CHECK(taken(WM_XBUTTONDOWN, firstButton), "the first listed button is active");
+    Pump(300);
+    CHECK(IsZoomed(hwnd) && !IsFrameless(hwnd), "the first duplicate wins");
+    CHECK(taken(WM_XBUTTONDOWN, secondButton), "another button can invoke the same action");
+    CHECK(taken(WM_XBUTTONUP, firstButton), "the first button retains its release");
+    CHECK(taken(WM_XBUTTONUP, secondButton), "the second button retains its release");
+    Pump(300);
+    CHECK(!IsZoomed(hwnd), "the other binding runs even after a blank list row");
+
+    CHECK(taken(WM_KEYDOWN, VK_F7), "the same list supplies keyboard bindings");
+    CHECK(taken(WM_KEYDOWN, VK_F8), "another shortcut key can be pressed concurrently");
+    CHECK(taken(WM_KEYDOWN, VK_F7, 1L << 30), "a taken keyboard repeat stays consumed");
+    CHECK(taken(WM_KEYUP, VK_F7), "the first keyboard release is consumed");
+    CHECK(taken(WM_KEYUP, VK_F8), "the second keyboard release is consumed");
+    Pump(300);
+    CHECK(!IsZoomed(hwnd), "only the initial presses perform their actions");
+
+    RECT rect{};
+    GetWindowRect(hwnd, &rect);
+    MSLLHOOKSTRUCT mouse{};
+    mouse.pt = {(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2};
+    if (GetAncestor(WindowFromPoint(mouse.pt), GA_ROOT) == hwnd) {
+        auto mouseHook = [&mouse](UINT message, WPARAM button) {
+            mouse.mouseData = MAKELONG(0, button);
+            return LowLevelMouseProc(HC_ACTION, message, (LPARAM)&mouse) == 1;
+        };
+        CHECK(mouseHook(WM_XBUTTONDOWN, XBUTTON1), "the mouse hook takes the first listed button");
+        CHECK(mouseHook(WM_XBUTTONDOWN, XBUTTON2), "the mouse hook takes the other listed button");
+        CHECK(mouseHook(WM_XBUTTONUP, XBUTTON1), "the mouse hook takes the first release");
+        CHECK(mouseHook(WM_XBUTTONUP, XBUTTON2), "the mouse hook takes the second release");
+    } else {
+        CHECK(false, "the mouse hook test window is at the test point");
+    }
+    Pump(300);
+
+    if (testFocusedKeyboardHook) {
+        SetForegroundWindow(hwnd);
+        if (GetForegroundWindow() == hwnd) {
+            CHECK(HandleBindingKey(VK_F7, true), "the keyboard hook takes the first listed key");
+            CHECK(HandleBindingKey(VK_F8, true), "the keyboard hook takes the other listed key");
+            CHECK(HandleBindingKey(VK_F7, true), "the keyboard hook takes a repeat of the first key");
+            CHECK(HandleBindingKey(VK_F8, false), "the keyboard hook takes the second key release");
+            CHECK(HandleBindingKey(VK_F7, false), "the keyboard hook takes the first key release");
+        } else {
+            CHECK(false, "the keyboard hook test window is focused");
+        }
+    }
+    Pump(300);
+    CHECK(!IsZoomed(hwnd), "the low-level hook repeats leave the result of the first presses intact");
+
+    g_testStringSettings = {
+        {L"gestures.shortcut", L"MButton"},
+        {L"gestures.shortcutAction", L"maximize"},
+    };
+    LoadSettings();
+    CHECK(!taken(WM_MBUTTONDOWN), "an empty active list keeps the old shortcut off");
+    CHECK(!taken(WM_XBUTTONDOWN, firstButton), "removed list entries stop taking input");
+
+    g_testIntSettings.clear();
+    g_testStringSettings.clear();
+    LoadSettings();
+    DestroyWindow(hwnd);
     Pump(100);
 }
 
@@ -3672,10 +3831,12 @@ int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("harness start\n");
     bool dpiUnaware = false, noInput = false, onlyDesktops = false;
+    bool onlyGestures = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dpi-unaware")) dpiUnaware = true;
         if (!strcmp(argv[i], "--no-input")) noInput = true;
         if (!strcmp(argv[i], "--desktops")) onlyDesktops = true;
+        if (!strcmp(argv[i], "--gestures")) onlyGestures = true;
         if (!strcmp(argv[i], "--new-desktop")) g_makeDesktop = true;
     }
     if (!dpiUnaware) {
@@ -3699,8 +3860,13 @@ int main(int argc, char** argv) {
     // is on this desktop would otherwise have a say in it.
     g_settings.snap = SnapMode::Off;
 
-    if (onlyDesktops) {
-        TestDesktops(false);
+    if (onlyDesktops || onlyGestures) {
+        if (onlyGestures) {
+            TestGestures();
+            TestShortcutConfiguration(true);
+        } else {
+            TestDesktops(false);
+        }
         printf("\n%d passed, %d failed\n", g_passes, g_failures);
         return g_failures ? 1 : 0;
     }
@@ -3726,6 +3892,7 @@ int main(int argc, char** argv) {
         TestMoveResize();
         TestDragFadeAtUnload();
     }
+    TestShortcutConfiguration(!noInput);
 
     printf("\n%d passed, %d failed\n", g_passes, g_failures);
     return g_failures ? 1 : 0;

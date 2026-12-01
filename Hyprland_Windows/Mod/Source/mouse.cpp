@@ -396,9 +396,8 @@ bool WantsButton(int button) {
     return button < 2 && IsDragModifierDown();
 }
 
-// Only ever touched on the server thread: the button of a shortcut press
-// taken here, whose release goes with it; -1 for none.
-int g_shortcutButton = -1;
+// The shortcut presses taken by the server thread, one per button.
+bool g_takenShortcutButtons[ARRAYSIZE(kButtonVk)];
 
 // The window shortcut needs nothing of the press but where it was, so it is
 // asked of the window under the cursor right from here, for whatever window
@@ -407,10 +406,8 @@ int g_shortcutButton = -1;
 // presses past every queue, and a window busy enough to open a hole late
 // loses them to the Start menu, the Win key let go of by then.
 bool TakeShortcutPress(int button, POINT pt) {
-    Hotkey shortcut = g_settings.windowShortcut;
-    WindowAction action = g_settings.windowShortcutAction;
-    if (action == WindowAction::None ||
-        !MatchesShortcut(shortcut, kButtonVk[button], true)) {
+    auto [shortcut, action] = FindWindowShortcut(kButtonVk[button], true);
+    if (action == WindowAction::None) {
         return false;
     }
     HWND root = GetAncestor(WindowFromPoint(pt), GA_ROOT);
@@ -419,7 +416,6 @@ bool TakeShortcutPress(int button, POINT pt) {
     }
     ArmWinMask(shortcut.win, shortcut.alt);
     RequestWindowAction(root, action);
-    g_shortcutButton = button;
     return true;
 }
 
@@ -635,11 +631,12 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam) {
             }
         }
     } else if (info->dwExtraInfo != kInjectedMarker) {
-        if (down && TakeShortcutPress(button, info->pt)) {
-            return 1;
-        }
-        if (!down && button == g_shortcutButton) {
-            g_shortcutButton = -1;
+        if (down) {
+            g_takenShortcutButtons[button] = TakeShortcutPress(button, info->pt);
+            if (g_takenShortcutButtons[button]) {
+                return 1;
+            }
+        } else if (std::exchange(g_takenShortcutButtons[button], false)) {
             return 1;
         }
         if (down && WantsButton(button)) {

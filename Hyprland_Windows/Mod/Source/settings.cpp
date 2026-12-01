@@ -301,13 +301,44 @@ void LoadSettings() {
     WindhawkUtils::StringSetting hotkey(Wh_GetStringSetting(L"titleBar.hotkey"));
     g_settings.hotkey = ParseHotkey(hotkey, kDefaultHotkey);
 
-    WindhawkUtils::StringSetting shortcut(
-        Wh_GetStringSetting(L"gestures.shortcut"));
-    g_settings.windowShortcut = ParseHotkey(shortcut, kDefaultWindowShortcut);
-    WindhawkUtils::StringSetting shortcutAction(
-        Wh_GetStringSetting(L"gestures.shortcutAction"));
-    g_settings.windowShortcutAction =
-        ParseWindowAction(shortcutAction, WindowAction::Close);
+    bool useShortcutList = Wh_GetIntSetting(L"gestures.useShortcutList") != 0;
+    std::vector<WindowShortcut> shortcuts;
+    if (useShortcutList) {
+        for (int i = 0;; i++) {
+            WindhawkUtils::StringSetting shortcut(
+                Wh_GetStringSetting(L"gestures.shortcuts[%d].shortcut", i));
+            WindhawkUtils::StringSetting action(
+                Wh_GetStringSetting(L"gestures.shortcuts[%d].action", i));
+            // Even a blank row has an action value from the dropdown.
+            if (!*shortcut.get() && !*action.get()) {
+                break;
+            }
+            WindowShortcut entry{
+                ParseHotkey(shortcut, L""),
+                ParseWindowAction(action, WindowAction::None),
+            };
+            if (entry.hotkey.vk && entry.action != WindowAction::None) {
+                shortcuts.push_back(entry);
+            }
+        }
+    } else {
+        WindhawkUtils::StringSetting shortcut(
+            Wh_GetStringSetting(L"gestures.shortcut"));
+        WindhawkUtils::StringSetting action(
+            Wh_GetStringSetting(L"gestures.shortcutAction"));
+        WindowShortcut entry{
+            ParseHotkey(shortcut, kDefaultWindowShortcut),
+            ParseWindowAction(action, WindowAction::Close),
+        };
+        if (entry.hotkey.vk && entry.action != WindowAction::None) {
+            shortcuts.push_back(entry);
+        }
+    }
+    size_t shortcutCount = shortcuts.size();
+    {
+        std::lock_guard lock(g_settings.windowShortcutsMutex);
+        g_settings.windowShortcuts = std::move(shortcuts);
+    }
 
     WindhawkUtils::StringSetting modifier(Wh_GetStringSetting(L"drag.modifier"));
     g_settings.dragModifier = NormalizeSettingString(modifier) == L"ALT"
@@ -390,7 +421,6 @@ void LoadSettings() {
     g_settings.snapModifierHold = ParseSnapModifierHold(snapModifierWhen);
 
     Hotkey key = g_settings.hotkey;
-    Hotkey shortcutKey = g_settings.windowShortcut;
     Wh_Log(L"Settings: hotkey vk=0x%02X ctrl=%d alt=%d shift=%d win=%d, "
            L"dragModifier=%s, modifierClick=%d, topEdgeResize=%d, menuBar=%d, hideByDefault=%d, "
            L"dragTranslucency=%d, dragOpacity=%d",
@@ -402,10 +432,8 @@ void LoadSettings() {
            (int)g_settings.dragTranslucency.load(),
            g_settings.dragOpacity.load());
     Wh_Log(L"Settings: doubleClickAction=%d, doubleClickTime=%d (%d ms), "
-           L"windowShortcut vk=0x%02X ctrl=%d alt=%d shift=%d win=%d -> %d",
+           L"useShortcutList=%d, windowShortcuts=%zu",
            (int)g_settings.doubleClickAction.load(),
            g_settings.doubleClickTime.load(), DoubleClickTimeMs(),
-           shortcutKey.vk, (int)shortcutKey.ctrl, (int)shortcutKey.alt,
-           (int)shortcutKey.shift, (int)shortcutKey.win,
-           (int)g_settings.windowShortcutAction.load());
+           (int)useShortcutList, shortcutCount);
 }

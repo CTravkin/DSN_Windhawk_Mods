@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bitset>
 #include <cmath>
 #include <cstdlib>
 #include <cwctype>
@@ -79,7 +80,7 @@ inline double AnimationProgress(int elapsedMs, int durationMs) {
 enum class DragModifier { Win, Alt };
 enum class MenuBarMode { Hide, KeepMenu, Skip };
 // What a mouse gesture with the modifier held does to a window.
-enum class WindowAction { None, ToggleMaximize, ToggleTitleBar, Close };
+enum class WindowAction { None, ToggleMaximize, ToggleTitleBar, Close, Minimize };
 // Which drags fade the window they are dragging.
 enum class DragTranslucency { Both, MoveOnly, Off };
 // What the mouse wheel grows and shrinks a window around: its center - or
@@ -125,13 +126,18 @@ struct Hotkey {
     bool win = false;
 };
 
+struct WindowShortcut {
+    Hotkey hotkey;
+    WindowAction action = WindowAction::None;
+};
+
 constexpr PCWSTR kDefaultHotkey = L"Ctrl+Alt+H";
 constexpr PCWSTR kDefaultWindowShortcut = L"Win+MButton";
 
 struct Settings {
     std::atomic<Hotkey> hotkey{};
-    std::atomic<Hotkey> windowShortcut{};
-    std::atomic<WindowAction> windowShortcutAction{WindowAction::Close};
+    std::mutex windowShortcutsMutex;
+    std::vector<WindowShortcut> windowShortcuts;
     std::atomic<DragModifier> dragModifier{DragModifier::Win};
     std::atomic<ModifierClick> modifierClick{ModifierClick::Auto};
     // The other one of Win and Alt held as well: the left button resizes.
@@ -391,6 +397,7 @@ bool HandleLeftButtonUp();
 bool IsMouseButtonVk(UINT vk);
 UINT ButtonVkForMessage(UINT message, WPARAM wParam);
 bool MatchesShortcut(const Hotkey& binding, UINT vk, bool now = false);
+WindowShortcut FindWindowShortcut(UINT vk, bool now = false);
 bool HandleShortcutButton(const MSG* msg);
 bool HandleShortcutButtonUp(const MSG* msg);
 
