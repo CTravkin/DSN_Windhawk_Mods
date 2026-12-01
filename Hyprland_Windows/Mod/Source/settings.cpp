@@ -370,6 +370,13 @@ void LoadSettings() {
     g_settings.topEdgeDragTranslucency =
         hasTopEdgeOptions &&
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.translucency") != 0;
+    g_settings.captionPanelTransparency = std::clamp(
+        Wh_GetIntSetting(L"titleBar.captionPanelOptions.transparency"), 0, 100);
+    g_settings.captionPanelFadeIn = std::clamp(
+        Wh_GetIntSetting(L"titleBar.captionPanelOptions.fadeIn"), 0, 2000);
+    g_settings.captionPanelFadeOut = std::clamp(
+        Wh_GetIntSetting(L"titleBar.captionPanelOptions.fadeOut"), 0, 2000);
+    g_settings.captionPanelEnabled = Wh_GetIntSetting(L"titleBar.captionPanel") != 0;
 
     WindhawkUtils::StringSetting doubleClick(
         Wh_GetStringSetting(L"gestures.doubleClickAction"));

@@ -214,12 +214,21 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_NCPAINT:
         case WM_NCACTIVATE:
+            if (uMsg == WM_NCACTIVATE && !wParam) {
+                DismissCaptionPanel(hwnd);
+            }
             // Past the app: what an app paints of its frame itself is what it
             // adds to its bar (a dark one's edges, for one), and nothing else
             // of the frame is left to paint. DefWindowProc still has to: DWM
             // only draws the frame of a window it sees painted the usual way.
             if (!keepMenu && GetMenu(hwnd) && !IsMenuBarShown(hwnd)) {
                 return DefWindowProcW(hwnd, uMsg, wParam, lParam);
+            }
+            break;
+
+        case WM_SIZE:
+            if (wParam == SIZE_MINIMIZED) {
+                DismissCaptionPanel(hwnd);
             }
             break;
 
@@ -326,6 +335,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
         }
 
         case WM_NCDESTROY: {
+            DismissCaptionPanel(hwnd);
             RemoveWindowSubclass(hwnd, FramelessSubclassProc, uIdSubclass);
             std::lock_guard<std::mutex> lock(g_windowsMutex);
             g_windows.erase(hwnd);
@@ -398,6 +408,7 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
 }
 
 void RestoreFrame(HWND hwnd) {
+    DismissCaptionPanel(hwnd);
     // Before the bookkeeping goes away: a fade still running would write a
     // color over the default this is about to put back.
     CancelBorderFade(hwnd);

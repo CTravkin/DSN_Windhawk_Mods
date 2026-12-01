@@ -146,6 +146,7 @@ void Wh_ModBeforeUninit() {
     for (HWND hwnd : SnapshotFramelessWindows()) {
         SendTeardown(hwnd, g_msgFrameless, kActionShow);
     }
+    UnregisterCaptionPanelClass();
 }
 
 void Wh_ModUninit() {

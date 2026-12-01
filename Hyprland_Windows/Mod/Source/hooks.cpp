@@ -32,6 +32,9 @@ static void TrackTitleBarMove(HWND hwnd, WPARAM command) {
 // Called for every message an application removes from its queue. Returns
 // with the message replaced by WM_NULL if it was consumed by the mod.
 void ProcessRetrievedMessage(MSG* msg) {
+    if (IsCaptionPanelWindow(msg->hwnd)) {
+        return;
+    }
     ReleaseForcedLeftButton();
     RestoreHiddenAlt();
     RestoreUncoveredAfterReplay();
@@ -61,6 +64,13 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_TIMER:
             consumed = HandleScaleTimer(msg);
+            break;
+
+        case WM_MOUSEMOVE:
+        case WM_NCMOUSEMOVE:
+            if (g_settings.captionPanelEnabled && msg->hwnd) {
+                OnCaptionPanelMouseMove(msg->hwnd, msg->pt);
+            }
             break;
 
         // The shortcut gets first refusal on every button: it can be bound
@@ -124,7 +134,14 @@ void ProcessRetrievedMessage(MSG* msg) {
             if (msg->message == g_msgDrag) {
                 consumed = !HandleDragRequest(msg);
             } else if (msg->message == g_msgFrameless) {
-                HandleFramelessRequest(msg->hwnd, msg->wParam);
+                if (msg->wParam == kActionCaptionHover) {
+                    POINT point{};
+                    if (g_settings.captionPanelEnabled && GetCursorPos(&point)) {
+                        OnCaptionPanelMouseMove(msg->hwnd, point);
+                    }
+                } else {
+                    HandleFramelessRequest(msg->hwnd, msg->wParam);
+                }
                 consumed = true;
             }
             break;

@@ -56,7 +56,7 @@ try {
         Write-Host "=== harness ==="
         & $clang @common '-O1' '-g' '-Wno-unused-function' '-include' 'windhawk_api.h' `
             '-target' 'x86_64-w64-mingw32' '-static' '-x' 'c++' "$testSourceDir\harness.cpp" `
-            '-o' "$testOutputDir\harness.exe" '-lcomctl32' '-ldwmapi' '-lgdi32' '-luser32' '-lole32' '-luuid'
+            '-o' "$testOutputDir\harness.exe" '-lcomctl32' '-ldwmapi' '-lgdi32' '-luser32' '-lole32' '-luuid' '-luxtheme'
         if ($LASTEXITCODE -ne 0) { $failed = $true }
         Write-Host "exit: $LASTEXITCODE"
     }
@@ -65,7 +65,7 @@ try {
         $source = "$testSourceDir\desktops_in_shell.cpp"
         & $clang @common '-O1' '-Wno-unused-function' '-include' 'windhawk_api.h' `
             '-target' 'x86_64-w64-mingw32' '-static' '-shared' '-DSHELL_DLL' '-x' 'c++' $source `
-            '-o' "$testOutputDir\desktops_in_shell.dll" '-lcomctl32' '-ldwmapi' '-lgdi32' '-luser32' '-lole32' '-luuid'
+            '-o' "$testOutputDir\desktops_in_shell.dll" '-lcomctl32' '-ldwmapi' '-lgdi32' '-luser32' '-lole32' '-luuid' '-luxtheme'
         if ($LASTEXITCODE -ne 0) { $failed = $true }
         & $clang '-O1' '-Wall' '-target' 'x86_64-w64-mingw32' '-static' '-x' 'c++' $source `
             '-o' "$testOutputDir\desktops_in_shell.exe" '-luser32' '-ladvapi32' '-ldwmapi' '-lwinmm'

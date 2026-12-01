@@ -54,6 +54,10 @@ strip below it. Right-click opens the system menu and double-click maximizes
 or restores the window by default. Both actions and drag translucency can be
 configured below the switch.
 
+**Show window buttons on hover** brings up minimize, maximize or restore, and
+close when the pointer enters the upper-right corner of the active window
+with a hidden title bar. The panel has its own transparency and fade times.
+
 Give windows a border color — your own, or `accent` to follow the Windows
 accent color — and it fades from one color to the other as focus moves, the
 way a Hyprland border does. That goes for every window with a frame, or only

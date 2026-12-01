@@ -3,7 +3,7 @@
 // real windows on the desktop. Run build.ps1, which bundles first.
 //
 // Usage: harness.exe [--dpi-unaware] [--no-input] [--desktops] [--new-desktop]
-//                    [--gestures] [--top-edge] [--title-bar-fade]
+//                    [--gestures] [--top-edge] [--title-bar-fade] [--caption-panel]
 //   --dpi-unaware   don't opt into per-monitor DPI awareness
 //   --no-input      skip the tests that inject mouse input
 //   --desktops      only the Win+Tab tests
@@ -12,14 +12,21 @@
 //   --gestures      only the window action and shortcut tests
 //   --top-edge      only the upper-edge hit tests on native windows
 //   --title-bar-fade  only native title bar translucency
+//   --caption-panel  only the hover panel for caption buttons
 static int TestGetIntSetting(PCWSTR format, ...);
 static PCWSTR TestGetStringSetting(PCWSTR format, ...);
+static HWND TestGetForegroundWindow();
+static BOOL TestSystemParametersInfoW(UINT action, UINT param, PVOID data, UINT flags);
 
 #define Wh_GetIntSetting TestGetIntSetting
 #define Wh_GetStringSetting TestGetStringSetting
+#define GetForegroundWindow TestGetForegroundWindow
+#define SystemParametersInfoW TestSystemParametersInfoW
 #include "../build/hyprland-windows.wh.cpp"
 #undef Wh_GetIntSetting
 #undef Wh_GetStringSetting
+#undef GetForegroundWindow
+#undef SystemParametersInfoW
 
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -57,6 +64,20 @@ static int g_passes = 0;
 
 static std::unordered_map<std::wstring, int> g_testIntSettings;
 static std::unordered_map<std::wstring, std::wstring> g_testStringSettings;
+static thread_local HWND g_testForegroundWindow;
+static thread_local bool g_testHighContrast;
+
+static HWND TestGetForegroundWindow() {
+    return g_testForegroundWindow ? g_testForegroundWindow : GetForegroundWindow();
+}
+
+static BOOL TestSystemParametersInfoW(UINT action, UINT param, PVOID data, UINT flags) {
+    if (g_testHighContrast && action == SPI_GETHIGHCONTRAST) {
+        static_cast<HIGHCONTRASTW*>(data)->dwFlags = HCF_HIGHCONTRASTON;
+        return TRUE;
+    }
+    return SystemParametersInfoW(action, param, data, flags);
+}
 
 static int TestGetIntSetting(PCWSTR format, ...) {
     wchar_t name[256];
@@ -518,6 +539,230 @@ static void TestParsers() {
 ////////////////////////////////////////////////////////////////////////////////
 // Geometry / rendering tests
 
+static COLORREF RenderCaptionPanelPreview(CaptionPanel& panel, const char* name) {
+    RECT bounds{};
+    GetClientRect(panel.window, &bounds);
+    BITMAPINFO image{};
+    image.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    image.bmiHeader.biWidth = bounds.right;
+    image.bmiHeader.biHeight = -bounds.bottom;
+    image.bmiHeader.biPlanes = 1;
+    image.bmiHeader.biBitCount = 32;
+    HDC dc = CreateCompatibleDC(nullptr);
+    void* pixels = nullptr;
+    HBITMAP bitmap = dc ? CreateDIBSection(
+        dc, &image, DIB_RGB_COLORS, &pixels, nullptr, 0) : nullptr;
+    COLORREF background = CLR_INVALID;
+    if (bitmap) {
+        HGDIOBJ previous = SelectObject(dc, bitmap);
+        PaintCaptionPanel(panel, dc);
+        GdiFlush();
+        background = GetPixel(dc, 2, 2);
+        SaveBmp((g_outDir + name).c_str(), bounds.right, bounds.bottom, pixels);
+        SelectObject(dc, previous);
+        DeleteObject(bitmap);
+    }
+    if (dc) {
+        DeleteDC(dc);
+    }
+    return background;
+}
+
+static void TestCaptionPanel() {
+    printf("\n== caption buttons on hover ==\n");
+    CaptionPanelFade fade;
+    fade.SetTarget(255, 100, 60);
+    CHECK(fade.AlphaAt(100) == 0 && fade.AlphaAt(130) == 128 &&
+              fade.AlphaAt(160) == 255, "fade-in reaches the target in 60 ms");
+    fade.SetTarget(0, 130, 120);
+    const BYTE fadingOut = fade.AlphaAt(190);
+    fade.SetTarget(255, 190, 60);
+    CHECK(fadingOut == 64 && fade.AlphaAt(190) == fadingOut &&
+              fade.AlphaAt(250) == 255, "re-entering during fade-out continues smoothly");
+    fade.SetTarget(0, 250, 0);
+    CHECK(fade.AlphaAt(250) == 0, "zero duration changes opacity immediately");
+    const RECT frame{-600, -320, 0, 240};
+    const auto layout96 = MakeCaptionPanelLayout(frame, 96);
+    const auto layout144 = MakeCaptionPanelLayout(frame, 144);
+    CHECK(layout96.buttonWidth == 46 && layout144.buttonWidth == 69 &&
+              layout144.bounds.right == frame.right &&
+              layout144.bounds.top == frame.top &&
+              layout144.bounds.bottom > layout96.bounds.bottom,
+          "DPI changes button size and keeps the panel anchored on a negative-coordinate monitor");
+
+    HWND owner = CreateTestWindow(L"Hypr caption buttons", false, 120, 120);
+    if (!owner) {
+        CHECK(false, "create a native window for the hover panel");
+        return;
+    }
+    g_testForegroundWindow = owner;
+    MakeFrameless(owner, false);
+    g_settings.captionPanelFadeIn = 0;
+    g_settings.captionPanelFadeOut = 0;
+    auto pointer = [owner](int button) {
+        const auto layout = GetCaptionPanelLayout(owner);
+        return POINT{layout.bounds.left + button * layout.buttonWidth + layout.buttonWidth / 2,
+                     (layout.bounds.top + layout.bounds.bottom) / 2};
+    };
+    auto hover = [&](int button) {
+        MSG mouse{};
+        mouse.hwnd = owner;
+        mouse.message = WM_NCMOUSEMOVE;
+        mouse.pt = pointer(button);
+        ProcessRetrievedMessage(&mouse);
+    };
+    auto click = [](int button) {
+        HWND panel = g_captionPanel->window;
+        LPARAM point = MAKELPARAM(button * g_captionPanel->layout.buttonWidth +
+                                       g_captionPanel->layout.buttonWidth / 2, 5);
+        SendMessageW(panel, WM_LBUTTONDOWN, MK_LBUTTON, point);
+        SendMessageW(panel, WM_LBUTTONUP, 0, point);
+        Pump(80);
+    };
+
+    g_settings.captionPanelEnabled = false;
+    hover(2);
+    CHECK(!g_captionPanel, "the panel is off by default");
+    g_settings.captionPanelEnabled = true;
+    g_settings.captionPanelTransparency = 100;
+    hover(2);
+    CHECK(!g_captionPanel && WindowFromPoint(pointer(2)) == owner,
+          "100 percent transparency never intercepts input");
+    g_settings.captionPanelTransparency = 40;
+    g_testForegroundWindow = GetDesktopWindow();
+    hover(2);
+    CHECK(!g_captionPanel, "the panel does not open on an inactive window");
+    g_testForegroundWindow = owner;
+    const POINT corner = pointer(2);
+    HWND obstruction = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+        L"HyprlandWindowsTestWnd", L"", WS_POPUP, corner.x - 8, corner.y - 8, 16, 16,
+        nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (obstruction) {
+        ShowWindow(obstruction, SW_SHOWNOACTIVATE);
+        hover(2);
+        CHECK(WindowFromPoint(corner) == obstruction && !g_captionPanel,
+              "overlapping windows block the hover panel");
+        DestroyWindow(obstruction);
+    } else {
+        CHECK(false, "create an overlapping test window");
+    }
+    hover(0);
+    CHECK(!g_captionPanel, "hovering outside the upper-right corner does not activate the panel");
+    hover(2);
+    CHECK(g_captionPanel && IsWindowVisible(g_captionPanel->window),
+          "hovering over the upper-right corner opens the panel");
+    if (g_captionPanel) {
+        HWND panel = g_captionPanel->window;
+        BYTE alpha = 0;
+        DWORD flags = 0;
+        CHECK(GetLayeredWindowAttributes(panel, nullptr, &alpha, &flags) &&
+                  alpha == 153 && (flags & LWA_ALPHA),
+              "transparency applies to the entire panel");
+        CHECK(GetWindow(panel, GW_OWNER) == owner &&
+                  (GetWindowLongPtrW(panel, GWL_EXSTYLE) &
+                   (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)) ==
+                      (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW),
+              "owned panel stays out of Alt+Tab and the taskbar");
+        CHECK(SendMessageW(panel, WM_MOUSEACTIVATE, (WPARAM)owner, 0) == MA_NOACTIVATE &&
+                  WindowFromPoint(pointer(2)) == panel,
+              "hover panel accepts input while its owner keeps focus");
+        BOOL dark = FALSE;
+        DwmSetWindowAttribute(owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+        const auto lightBackground = RenderCaptionPanelPreview(*g_captionPanel, "caption-panel-light.bmp");
+        dark = TRUE;
+        const HRESULT darkResult = DwmSetWindowAttribute(
+            owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+        const auto darkBackground = RenderCaptionPanelPreview(*g_captionPanel, "caption-panel-dark.bmp");
+        CHECK(SUCCEEDED(darkResult) && lightBackground != CLR_INVALID &&
+                  darkBackground != CLR_INVALID && lightBackground != darkBackground,
+              "the panel paints distinct light and dark captions");
+        g_testHighContrast = true;
+        const auto contrastBackground =
+            RenderCaptionPanelPreview(*g_captionPanel, "caption-panel-contrast.bmp");
+        g_testHighContrast = false;
+        CHECK(contrastBackground == GetSysColor(COLOR_WINDOW),
+              "high contrast uses system colors ahead of the per-window dark theme");
+        hover(0);
+        CHECK(IsWindow(panel) && g_captionPanel->hot == 0,
+              "moving from the corner across the buttons keeps the panel open");
+        click(1);
+        CHECK(IsZoomed(owner), "middle button maximizes the owner");
+        hover(2);
+        if (g_captionPanel) {
+            const auto layout = g_captionPanel->layout;
+            MONITORINFO monitor{sizeof(monitor)};
+            CHECK(GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST),
+                                 &monitor) &&
+                      layout.bounds.right == monitor.rcWork.right &&
+                      layout.bounds.top == monitor.rcWork.top,
+                  "maximized panel aligns with the visible work area");
+            click(1);
+            CHECK(!IsZoomed(owner), "middle button restores the owner");
+        } else {
+            CHECK(false, "open the panel while the owner is maximized");
+        }
+    }
+
+    hover(2);
+    if (g_captionPanel) {
+        HWND panel = g_captionPanel->window;
+        click(0);
+        CHECK(IsIconic(owner) && !IsWindow(panel), "minimize hides the panel");
+    } else {
+        CHECK(false, "open the panel to test minimize");
+    }
+    ShowWindow(owner, SW_RESTORE);
+    hover(2);
+    if (g_captionPanel) {
+        HWND panel = g_captionPanel->window;
+        const auto rect = g_captionPanel->layout.bounds;
+        OnCaptionPanelMouseMove(owner, {rect.left - 1, rect.bottom + 1});
+        CHECK(!IsWindow(panel), "an instant fade-out removes the panel from hit testing");
+    }
+    hover(2);
+    SendMessageW(owner, WM_NCACTIVATE, FALSE, 0);
+    CHECK(!g_captionPanel, "the panel disappears when the owner loses activation");
+    hover(2);
+    RestoreFrame(owner);
+    CHECK(!g_captionPanel, "restoring the title bar removes the panel");
+    MakeFrameless(owner, false);
+    hover(2);
+    if (g_captionPanel) {
+        HWND panel = g_captionPanel->window;
+        click(2);
+        CHECK(!IsWindow(owner) && !IsWindow(panel), "close dismisses the owner and its panel");
+    } else {
+        CHECK(false, "open the panel to test close");
+    }
+    if (IsWindow(owner)) {
+        DestroyWindow(owner);
+    }
+    HWND unloadOwner = CreateTestWindow(L"Hypr caption unload", false, 120, 120);
+    if (unloadOwner) {
+        g_testForegroundWindow = unloadOwner;
+        MakeFrameless(unloadOwner, false);
+        const auto layout = GetCaptionPanelLayout(unloadOwner);
+        const POINT at{layout.bounds.right - layout.buttonWidth / 2,
+                       (layout.bounds.top + layout.bounds.bottom) / 2};
+        OnCaptionPanelMouseMove(unloadOwner, at);
+        if (g_captionPanel) {
+            HWND panel = g_captionPanel->window;
+            Wh_ModBeforeUninit();
+            CHECK(!IsWindow(panel) && !IsFrameless(unloadOwner),
+                  "unloading removes the live panel and restores the title bar");
+        } else {
+            CHECK(false, "open the panel to test unloading");
+        }
+        DestroyWindow(unloadOwner);
+    }
+    g_testForegroundWindow = nullptr;
+    g_settings.captionPanelEnabled = false;
+    g_settings.captionPanelTransparency = 0;
+    g_settings.captionPanelFadeIn = 60;
+    g_settings.captionPanelFadeOut = 120;
+    UnregisterCaptionPanelClass();
+}
+
 static LRESULT CALLBACK ObserveTitleBarMove(HWND hwnd, UINT message, WPARAM wp,
                                            LPARAM lp, UINT_PTR, DWORD_PTR data) {
     if (message == WM_SYSCOMMAND &&
@@ -567,7 +812,14 @@ static void TestTitleBarDragFade() {
     };
     auto finish = [hwnd] {
         SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
-        Pump(150);
+        // The installed mod can also see these native messages and use the
+        // configured fade-out time instead of the harness's 1 ms setting.
+        const DWORD start = GetTickCount();
+        do {
+            Pump(20);
+        } while ((IsDragFading(hwnd) ||
+                  (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED)) &&
+                 GetTickCount() - start < 2200);
     };
 
     configure(false, L"move");
@@ -4219,6 +4471,7 @@ int main(int argc, char** argv) {
     printf("harness start\n");
     bool dpiUnaware = false, noInput = false, onlyDesktops = false;
     bool onlyGestures = false, onlyTopEdge = false, onlyTitleBarFade = false;
+    bool onlyCaptionPanel = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dpi-unaware")) dpiUnaware = true;
         if (!strcmp(argv[i], "--no-input")) noInput = true;
@@ -4226,6 +4479,7 @@ int main(int argc, char** argv) {
         if (!strcmp(argv[i], "--gestures")) onlyGestures = true;
         if (!strcmp(argv[i], "--top-edge")) onlyTopEdge = true;
         if (!strcmp(argv[i], "--title-bar-fade")) onlyTitleBarFade = true;
+        if (!strcmp(argv[i], "--caption-panel")) onlyCaptionPanel = true;
         if (!strcmp(argv[i], "--new-desktop")) g_makeDesktop = true;
     }
     if (!dpiUnaware) {
@@ -4249,8 +4503,11 @@ int main(int argc, char** argv) {
     // is on this desktop would otherwise have a say in it.
     g_settings.snap = SnapMode::Off;
 
-    if (onlyDesktops || onlyGestures || onlyTopEdge || onlyTitleBarFade) {
-        if (onlyTitleBarFade) {
+    if (onlyDesktops || onlyGestures || onlyTopEdge || onlyTitleBarFade ||
+        onlyCaptionPanel) {
+        if (onlyCaptionPanel) {
+            TestCaptionPanel();
+        } else if (onlyTitleBarFade) {
             TestTitleBarDragFade();
         } else if (onlyTopEdge) {
             TestTopEdgeDrag();
@@ -4290,6 +4547,7 @@ int main(int argc, char** argv) {
     }
     TestShortcutConfiguration(!noInput);
     TestTitleBarDragFade();
+    TestCaptionPanel();
 
     printf("\n%d passed, %d failed\n", g_passes, g_failures);
     return g_failures ? 1 : 0;

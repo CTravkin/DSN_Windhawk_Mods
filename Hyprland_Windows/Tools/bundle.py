@@ -34,6 +34,7 @@ MODULES = [
     "settings.cpp",
     "window_info.cpp",
     "frame_geometry.cpp",
+    "caption_panel.cpp",
     "decorations.cpp",
     "titlebar.cpp",
     "hotkey.cpp",

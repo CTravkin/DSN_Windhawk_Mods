@@ -150,6 +150,10 @@ struct Settings {
     std::atomic<bool> topEdgeDragSystemMenu{true};
     std::atomic<bool> topEdgeDragDoubleClick{true};
     std::atomic<bool> topEdgeDragTranslucency{false};
+    std::atomic<bool> captionPanelEnabled{false};
+    std::atomic<int> captionPanelTransparency{0};
+    std::atomic<int> captionPanelFadeIn{60};
+    std::atomic<int> captionPanelFadeOut{120};
     std::atomic<WindowAction> doubleClickAction{WindowAction::ToggleMaximize};
     std::atomic<int> doubleClickTime{0};  // 0: the Windows double-click speed
     std::atomic<DragTranslucency> dragTranslucency{DragTranslucency::Both};
@@ -265,6 +269,7 @@ enum FramelessAction : WPARAM {
     kActionHide = 1,
     kActionShow = 2,
     kActionAutoHide = 3,
+    kActionCaptionHover = 4,
 };
 
 extern UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
@@ -282,6 +287,10 @@ std::vector<HWND> SnapshotAutoHiddenWindows();
 void RefreshFrame(HWND hwnd);
 bool MakeFrameless(HWND hwnd, bool autoHidden);
 void RestoreFrame(HWND hwnd);
+bool IsCaptionPanelWindow(HWND hwnd);
+void OnCaptionPanelMouseMove(HWND hwnd, POINT point);
+void DismissCaptionPanel(HWND owner);
+void UnregisterCaptionPanelClass();
 void HandleFramelessRequest(HWND hwnd, WPARAM action);
 void RequestFrameless(HWND hwnd, WPARAM action);
 void AutoHideExistingWindows();
