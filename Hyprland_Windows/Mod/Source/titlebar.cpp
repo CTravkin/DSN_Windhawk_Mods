@@ -6,8 +6,7 @@ UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
 
 struct FramelessState {
     bool dwmTouched = false;
-    // The title bar was hidden by "hide by default", not by the hotkey, so
-    // turning that setting off brings it back.
+    // The current automatic policy can restore this window if it stops matching.
     bool autoHidden = false;
     // Style bits removed from the window (KeepMenu mode), restored later.
     DWORD removedStyle = 0;
@@ -17,10 +16,29 @@ struct FramelessState {
 std::mutex g_windowsMutex;
 std::unordered_map<HWND, FramelessState> g_windows;
 static std::unordered_map<HWND, HWND> g_edgeChildren;
+static std::unordered_set<HWND> g_manuallyShownWindows;
 
 bool IsFrameless(HWND hwnd) {
     std::lock_guard<std::mutex> lock(g_windowsMutex);
     return g_windows.count(hwnd) != 0;
+}
+
+bool CanAutomaticallyHide(HWND hwnd) {
+    if (!g_settings.hideByDefault || !IsAutoHideCandidate(hwnd)) {
+        return false;
+    }
+    std::lock_guard lock(g_windowsMutex);
+    return !g_manuallyShownWindows.contains(hwnd) && !g_windows.contains(hwnd);
+}
+
+bool HasManuallyShownWindows() {
+    std::lock_guard lock(g_windowsMutex);
+    return !g_manuallyShownWindows.empty();
+}
+
+void ForgetManuallyShownWindow(HWND hwnd) {
+    std::lock_guard lock(g_windowsMutex);
+    g_manuallyShownWindows.erase(hwnd);
 }
 
 static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
@@ -514,13 +532,26 @@ void RestoreFrame(HWND hwnd) {
 }
 
 void HandleFramelessRequest(HWND hwnd, WPARAM action) {
+    if (action == kActionRestoreAutoHidden) {
+        bool autoHidden;
+        {
+            std::lock_guard lock(g_windowsMutex);
+            const auto it = g_windows.find(hwnd);
+            autoHidden = it != g_windows.end() && it->second.autoHidden;
+        }
+        if (autoHidden && !g_settings.hideByDefault && !g_uninitializing) {
+            RestoreFrame(hwnd);
+        }
+        return;
+    }
+
     bool autoHide = action == kActionAutoHide;
     if (autoHide) {
         // Re-check now that the window is done being created. A window that
         // never becomes visible is left alone: toolkits create throwaway
         // top-level windows during start-up (to probe for a pixel format, for
         // instance) and touching those can break the app's initialization.
-        if (!IsWindowVisible(hwnd) || !IsAutoHideCandidate(hwnd)) {
+        if (!IsWindowVisible(hwnd) || !CanAutomaticallyHide(hwnd)) {
             return;
         }
         action = kActionHide;
@@ -536,6 +567,10 @@ void HandleFramelessRequest(HWND hwnd, WPARAM action) {
         }
         MakeFrameless(hwnd, autoHide);
     } else if (action == kActionShow && frameless) {
+        if (g_settings.hideByDefault && !g_uninitializing) {
+            std::lock_guard lock(g_windowsMutex);
+            g_manuallyShownWindows.insert(hwnd);
+        }
         RestoreFrame(hwnd);
     }
 }
@@ -554,7 +589,7 @@ void RequestFrameless(HWND hwnd, WPARAM action) {
 BOOL CALLBACK AutoHideEnumProc(HWND hwnd, LPARAM lParam) {
     DWORD pid = 0;
     GetWindowThreadProcessId(hwnd, &pid);
-    if (pid == (DWORD)lParam && IsAutoHideCandidate(hwnd)) {
+    if (pid == (DWORD)lParam && IsWindowVisible(hwnd) && CanAutomaticallyHide(hwnd)) {
         RequestFrameless(hwnd, kActionAutoHide);
     }
     return TRUE;
@@ -564,10 +599,9 @@ void AutoHideExistingWindows() {
     EnumWindows(AutoHideEnumProc, (LPARAM)GetCurrentProcessId());
 }
 
-// "Hide by default" was turned off: the windows it took are handed back. Ones
-// hidden with the hotkey stay as they are.
+// Reconcile windows that may have stopped matching the automatic policy.
 void RestoreAutoHiddenWindows() {
     for (HWND hwnd : SnapshotAutoHiddenWindows()) {
-        RequestFrameless(hwnd, kActionShow);
+        RequestFrameless(hwnd, kActionRestoreAutoHidden);
     }
 }

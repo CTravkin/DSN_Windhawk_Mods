@@ -219,7 +219,8 @@ LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
 
 bool CallWndProcHookWanted() {
     return BorderColorsWanted() || g_settings.wheelScale || g_settings.titleBarDragEffects ||
-           (g_settings.topEdgeDrag && g_settings.topEdgeDragEffects);
+           (g_settings.topEdgeDrag && g_settings.topEdgeDragEffects) ||
+           g_settings.hideByDefault || HasManuallyShownWindows();
 }
 
 LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
@@ -228,6 +229,13 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION && lParam && !g_uninitializing) {
         auto* sent = reinterpret_cast<CWPSTRUCT*>(lParam);
         switch (sent->message) {
+            case WM_WINDOWPOSCHANGED:
+                if (sent->lParam &&
+                    (reinterpret_cast<const WINDOWPOS*>(sent->lParam)->flags & SWP_SHOWWINDOW) &&
+                    CanAutomaticallyHide(sent->hwnd)) {
+                    RequestFrameless(sent->hwnd, kActionAutoHide);
+                }
+                break;
             case WM_SYSCOMMAND:
                 TrackCaptionMove(sent->hwnd, sent->wParam, sent->lParam);
                 break;
@@ -254,6 +262,7 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
                 }
                 break;
             case WM_NCDESTROY:
+                ForgetManuallyShownWindow(sent->hwnd);
                 ForgetBorderColor(sent->hwnd);
                 [[fallthrough]];
             case WM_LBUTTONUP:
@@ -388,10 +397,7 @@ void OnWindowCreated(HWND hwnd, DWORD dwStyle) {
     }
     StartKeyboardServerForWindow();
 
-    if (!g_settings.hideByDefault) {
-        return;
-    }
-    if (IsAutoHideCandidate(hwnd)) {
+    if (CanAutomaticallyHide(hwnd) && IsWindowVisible(hwnd)) {
         // Post instead of hiding right here. We are still inside the app's
         // CreateWindowEx call: the window exists but the code that owns it has
         // not run yet, and changing the frame at that point delivers a resize
@@ -399,7 +405,8 @@ void OnWindowCreated(HWND hwnd, DWORD dwStyle) {
         // fail to start at all. Posting means the work happens once the window
         // is pumping messages, which is exactly when the hotkey path (which
         // has always worked) does it. The cost is that the title bar can be
-        // visible for a frame or two first.
+        // visible for a frame or two first. Initially hidden windows are
+        // handled when they are shown.
         RequestFrameless(hwnd, kActionAutoHide);
     }
 }

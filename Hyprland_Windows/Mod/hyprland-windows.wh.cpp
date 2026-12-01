@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.9.2
+// @version         1.10.0
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 132
+// Build: 134
 
 // ==WindhawkModReadme==
 /*
@@ -53,9 +53,10 @@ keep the window's proportions.
 Enable **Use translucency and magnetic edges on the title bar** to apply the
 same settings when moving a window by its title bar.
 
-Title bars can also go away on their own: with hiding by default turned on,
-every new window opens without one, except the programs on a list of
-exceptions (Paint and the Snipping Tool to begin with).
+Hide title bars automatically for all eligible windows or for selected apps.
+Both app lists accept executable names and full paths, with exclusions taking
+priority. Paint and the Snipping Tool are excluded by default. Restoring a
+title bar with a shortcut keeps it visible for that window.
 
 Turn on **Drag from the top edge** to move a window with a hidden title bar
 without a modifier. With both top-edge options on, the window resizes from
@@ -278,8 +279,14 @@ feedback is welcome.
     - SnippingTool.exe
     $name: Apps excluded from automatic hiding
     $description: >-
-      Enter the executable names of apps that should keep their title bars
-      when automatic hiding is enabled
+      Enter executable names or full paths for apps that should keep their
+      title bars during automatic hiding
+  - include:
+    - ""
+    $name: Apps with automatic title bar hiding
+    $description: >-
+      Enter executable names or full paths for apps that should hide their title
+      bars even when the global switch is off, with exclusions taking priority
   - menuBar: hide
     $name: Windows with a classic menu bar
     $description: Choose which bars stay visible in windows with menus like File and Edit
@@ -405,6 +412,7 @@ feedback is welcome.
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -567,7 +575,6 @@ extern Settings g_settings;
 
 std::wstring NormalizeSettingString(PCWSTR raw);
 std::wstring ThisProgramName();
-bool ProgramEntryMatches(PCWSTR entry, const std::wstring& program);
 UINT ParseKeyName(PCWSTR raw);
 // An empty setting means the documented default, which is not the same one
 // for every binding - Windhawk hands out an empty string for a setting it has
@@ -649,6 +656,7 @@ enum FramelessAction : WPARAM {
     kActionShow = 2,
     kActionAutoHide = 3,
     kActionCaptionHover = 4,
+    kActionRestoreAutoHidden = 5,
 };
 
 extern UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
@@ -659,6 +667,9 @@ constexpr UINT_PTR kSubclassId = 0x48597072;  // 'Hypr'
 constexpr DWORD_PTR kRefKeepMenu = 1;
 
 bool IsFrameless(HWND hwnd);
+bool CanAutomaticallyHide(HWND hwnd);
+bool HasManuallyShownWindows();
+void ForgetManuallyShownWindow(HWND hwnd);
 void TrackFramelessEdgeChild(HWND child);
 void MarkDwmTouched(HWND hwnd);
 bool IsDwmTouched(HWND hwnd);
@@ -885,41 +896,85 @@ HWND WINAPI CreateWindowExA_Hook(DWORD dwExStyle,
 
 Settings g_settings;
 
-std::wstring NormalizeSettingString(PCWSTR raw) {
+static std::wstring TrimSettingString(PCWSTR raw) {
     std::wstring s = raw ? raw : L"";
     auto notSpace = [](wchar_t c) { return !std::iswspace(c); };
     s.erase(s.begin(), std::find_if(s.begin(), s.end(), notSpace));
     s.erase(std::find_if(s.rbegin(), s.rend(), notSpace).base(), s.end());
+    return s;
+}
+
+std::wstring NormalizeSettingString(PCWSTR raw) {
+    std::wstring s = TrimSettingString(raw);
     for (auto& c : s) {
         c = (wchar_t)std::towupper(c);
     }
     return s;
 }
 
-// The file name of this process's executable, e.g. "explorer.exe".
+static void NormalizeProgramPath(std::wstring& path) {
+    std::replace(path.begin(), path.end(), L'/', L'\\');
+    if (path.starts_with(L"\\\\?\\")) {
+        if (path.size() >= 8 &&
+            CompareStringOrdinal(path.c_str() + 4, 4, L"UNC\\", 4, TRUE) == CSTR_EQUAL) {
+            path.replace(0, 8, L"\\\\");
+        } else if (path.size() >= 7 && path[5] == L':' && path[6] == L'\\') {
+            path.erase(0, 4);
+        }
+    }
+}
+
+static const std::wstring& ThisProgramPath() {
+    static const std::wstring path = [] {
+        constexpr size_t maxLength = 32768;
+        std::wstring buffer(MAX_PATH, L'\0');
+        for (;;) {
+            const auto length = GetModuleFileNameW(nullptr, buffer.data(),
+                                                   static_cast<DWORD>(buffer.size()));
+            if (!length) {
+                return std::wstring{};
+            }
+            if (length < buffer.size()) {
+                buffer.resize(length);
+                NormalizeProgramPath(buffer);
+                return buffer;
+            }
+            if (buffer.size() == maxLength) {
+                return std::wstring{};
+            }
+            buffer.resize(std::min(buffer.size() * 2, maxLength));
+        }
+    }();
+    return path;
+}
+
+static PCWSTR ProgramFileName(const std::wstring& path) {
+    const auto slash = path.find_last_of(L"\\/");
+    return path.c_str() + (slash == std::wstring::npos ? 0 : slash + 1);
+}
+
 std::wstring ThisProgramName() {
-    WCHAR path[MAX_PATH];
-    DWORD len = GetModuleFileNameW(nullptr, path, MAX_PATH);
-    if (!len || len >= MAX_PATH) {
-        return L"";
-    }
-    PCWSTR slash = wcsrchr(path, L'\\');
-    return slash ? slash + 1 : path;
+    return ProgramFileName(ThisProgramPath());
 }
 
-// Whether a program list entry names this program. Compared by file name and
-// case-insensitively, so a full path pasted into the setting works as well.
-bool ProgramEntryMatches(PCWSTR entry, const std::wstring& program) {
-    std::wstring name = NormalizeSettingString(entry);
-    size_t slash = name.find_last_of(L"\\/");
-    if (slash != std::wstring::npos) {
-        name = name.substr(slash + 1);
+static bool ProgramEntryMatches(PCWSTR entry, const std::wstring& programPath) {
+    std::wstring pattern = TrimSettingString(entry);
+    if (pattern.size() >= 2 && pattern.front() == L'"' && pattern.back() == L'"') {
+        pattern = pattern.substr(1, pattern.size() - 2);
     }
-    return !name.empty() && name == NormalizeSettingString(program.c_str());
+    if (pattern.empty() || programPath.empty()) {
+        return false;
+    }
+    const bool isPath = pattern.find_first_of(L"\\/:") != std::wstring::npos;
+    if (isPath) {
+        NormalizeProgramPath(pattern);
+    }
+    PCWSTR target = isPath ? programPath.c_str() : ProgramFileName(programPath);
+    return CompareStringOrdinal(pattern.c_str(), -1, target, -1, TRUE) == CSTR_EQUAL;
 }
 
-bool ProgramInListSetting(PCWSTR name) {
-    std::wstring program = ThisProgramName();
+static bool ProgramInListSetting(PCWSTR name) {
+    const auto& program = ThisProgramPath();
     for (int i = 0; i < 256; i++) {
         WindhawkUtils::StringSetting entry(
             Wh_GetStringSetting(L"%s[%d]", name, i));
@@ -1304,10 +1359,10 @@ void LoadSettings() {
 
     WindhawkUtils::StringSetting menuBar(Wh_GetStringSetting(L"titleBar.menuBar"));
     g_settings.menuBarMode = ParseMenuBarMode(menuBar);
-    // Decided once for the whole process: the mod runs inside the program,
-    // so a program on the list simply never hides anything by default.
-    g_settings.hideByDefault = Wh_GetIntSetting(L"titleBar.hideByDefault") != 0 &&
-                               !ProgramInListSetting(L"titleBar.exclude");
+    // Both lists describe the current process; exclusions always win.
+    g_settings.hideByDefault = !ProgramInListSetting(L"titleBar.exclude") &&
+        (Wh_GetIntSetting(L"titleBar.hideByDefault") != 0 ||
+         ProgramInListSetting(L"titleBar.include"));
 
     WindhawkUtils::StringSetting active(Wh_GetStringSetting(L"border.active"));
     WindhawkUtils::StringSetting inactive(
@@ -2454,8 +2509,7 @@ UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
 
 struct FramelessState {
     bool dwmTouched = false;
-    // The title bar was hidden by "hide by default", not by the hotkey, so
-    // turning that setting off brings it back.
+    // The current automatic policy can restore this window if it stops matching.
     bool autoHidden = false;
     // Style bits removed from the window (KeepMenu mode), restored later.
     DWORD removedStyle = 0;
@@ -2465,10 +2519,29 @@ struct FramelessState {
 std::mutex g_windowsMutex;
 std::unordered_map<HWND, FramelessState> g_windows;
 static std::unordered_map<HWND, HWND> g_edgeChildren;
+static std::unordered_set<HWND> g_manuallyShownWindows;
 
 bool IsFrameless(HWND hwnd) {
     std::lock_guard<std::mutex> lock(g_windowsMutex);
     return g_windows.count(hwnd) != 0;
+}
+
+bool CanAutomaticallyHide(HWND hwnd) {
+    if (!g_settings.hideByDefault || !IsAutoHideCandidate(hwnd)) {
+        return false;
+    }
+    std::lock_guard lock(g_windowsMutex);
+    return !g_manuallyShownWindows.contains(hwnd) && !g_windows.contains(hwnd);
+}
+
+bool HasManuallyShownWindows() {
+    std::lock_guard lock(g_windowsMutex);
+    return !g_manuallyShownWindows.empty();
+}
+
+void ForgetManuallyShownWindow(HWND hwnd) {
+    std::lock_guard lock(g_windowsMutex);
+    g_manuallyShownWindows.erase(hwnd);
 }
 
 static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
@@ -2962,13 +3035,26 @@ void RestoreFrame(HWND hwnd) {
 }
 
 void HandleFramelessRequest(HWND hwnd, WPARAM action) {
+    if (action == kActionRestoreAutoHidden) {
+        bool autoHidden;
+        {
+            std::lock_guard lock(g_windowsMutex);
+            const auto it = g_windows.find(hwnd);
+            autoHidden = it != g_windows.end() && it->second.autoHidden;
+        }
+        if (autoHidden && !g_settings.hideByDefault && !g_uninitializing) {
+            RestoreFrame(hwnd);
+        }
+        return;
+    }
+
     bool autoHide = action == kActionAutoHide;
     if (autoHide) {
         // Re-check now that the window is done being created. A window that
         // never becomes visible is left alone: toolkits create throwaway
         // top-level windows during start-up (to probe for a pixel format, for
         // instance) and touching those can break the app's initialization.
-        if (!IsWindowVisible(hwnd) || !IsAutoHideCandidate(hwnd)) {
+        if (!IsWindowVisible(hwnd) || !CanAutomaticallyHide(hwnd)) {
             return;
         }
         action = kActionHide;
@@ -2984,6 +3070,10 @@ void HandleFramelessRequest(HWND hwnd, WPARAM action) {
         }
         MakeFrameless(hwnd, autoHide);
     } else if (action == kActionShow && frameless) {
+        if (g_settings.hideByDefault && !g_uninitializing) {
+            std::lock_guard lock(g_windowsMutex);
+            g_manuallyShownWindows.insert(hwnd);
+        }
         RestoreFrame(hwnd);
     }
 }
@@ -3002,7 +3092,7 @@ void RequestFrameless(HWND hwnd, WPARAM action) {
 BOOL CALLBACK AutoHideEnumProc(HWND hwnd, LPARAM lParam) {
     DWORD pid = 0;
     GetWindowThreadProcessId(hwnd, &pid);
-    if (pid == (DWORD)lParam && IsAutoHideCandidate(hwnd)) {
+    if (pid == (DWORD)lParam && IsWindowVisible(hwnd) && CanAutomaticallyHide(hwnd)) {
         RequestFrameless(hwnd, kActionAutoHide);
     }
     return TRUE;
@@ -3012,11 +3102,10 @@ void AutoHideExistingWindows() {
     EnumWindows(AutoHideEnumProc, (LPARAM)GetCurrentProcessId());
 }
 
-// "Hide by default" was turned off: the windows it took are handed back. Ones
-// hidden with the hotkey stay as they are.
+// Reconcile windows that may have stopped matching the automatic policy.
 void RestoreAutoHiddenWindows() {
     for (HWND hwnd : SnapshotAutoHiddenWindows()) {
-        RequestFrameless(hwnd, kActionShow);
+        RequestFrameless(hwnd, kActionRestoreAutoHidden);
     }
 }
 
@@ -7266,7 +7355,8 @@ LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
 
 bool CallWndProcHookWanted() {
     return BorderColorsWanted() || g_settings.wheelScale || g_settings.titleBarDragEffects ||
-           (g_settings.topEdgeDrag && g_settings.topEdgeDragEffects);
+           (g_settings.topEdgeDrag && g_settings.topEdgeDragEffects) ||
+           g_settings.hideByDefault || HasManuallyShownWindows();
 }
 
 LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
@@ -7275,6 +7365,13 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION && lParam && !g_uninitializing) {
         auto* sent = reinterpret_cast<CWPSTRUCT*>(lParam);
         switch (sent->message) {
+            case WM_WINDOWPOSCHANGED:
+                if (sent->lParam &&
+                    (reinterpret_cast<const WINDOWPOS*>(sent->lParam)->flags & SWP_SHOWWINDOW) &&
+                    CanAutomaticallyHide(sent->hwnd)) {
+                    RequestFrameless(sent->hwnd, kActionAutoHide);
+                }
+                break;
             case WM_SYSCOMMAND:
                 TrackCaptionMove(sent->hwnd, sent->wParam, sent->lParam);
                 break;
@@ -7301,6 +7398,7 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
                 }
                 break;
             case WM_NCDESTROY:
+                ForgetManuallyShownWindow(sent->hwnd);
                 ForgetBorderColor(sent->hwnd);
                 [[fallthrough]];
             case WM_LBUTTONUP:
@@ -7435,10 +7533,7 @@ void OnWindowCreated(HWND hwnd, DWORD dwStyle) {
     }
     StartKeyboardServerForWindow();
 
-    if (!g_settings.hideByDefault) {
-        return;
-    }
-    if (IsAutoHideCandidate(hwnd)) {
+    if (CanAutomaticallyHide(hwnd) && IsWindowVisible(hwnd)) {
         // Post instead of hiding right here. We are still inside the app's
         // CreateWindowEx call: the window exists but the code that owns it has
         // not run yet, and changing the frame at that point delivers a resize
@@ -7446,7 +7541,8 @@ void OnWindowCreated(HWND hwnd, DWORD dwStyle) {
         // fail to start at all. Posting means the work happens once the window
         // is pumping messages, which is exactly when the hotkey path (which
         // has always worked) does it. The cost is that the title bar can be
-        // visible for a frame or two first.
+        // visible for a frame or two first. Initially hidden windows are
+        // handled when they are shown.
         RequestFrameless(hwnd, kActionAutoHide);
     }
 }

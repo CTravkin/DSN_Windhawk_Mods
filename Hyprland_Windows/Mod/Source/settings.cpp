@@ -3,41 +3,85 @@
 
 Settings g_settings;
 
-std::wstring NormalizeSettingString(PCWSTR raw) {
+static std::wstring TrimSettingString(PCWSTR raw) {
     std::wstring s = raw ? raw : L"";
     auto notSpace = [](wchar_t c) { return !std::iswspace(c); };
     s.erase(s.begin(), std::find_if(s.begin(), s.end(), notSpace));
     s.erase(std::find_if(s.rbegin(), s.rend(), notSpace).base(), s.end());
+    return s;
+}
+
+std::wstring NormalizeSettingString(PCWSTR raw) {
+    std::wstring s = TrimSettingString(raw);
     for (auto& c : s) {
         c = (wchar_t)std::towupper(c);
     }
     return s;
 }
 
-// The file name of this process's executable, e.g. "explorer.exe".
+static void NormalizeProgramPath(std::wstring& path) {
+    std::replace(path.begin(), path.end(), L'/', L'\\');
+    if (path.starts_with(L"\\\\?\\")) {
+        if (path.size() >= 8 &&
+            CompareStringOrdinal(path.c_str() + 4, 4, L"UNC\\", 4, TRUE) == CSTR_EQUAL) {
+            path.replace(0, 8, L"\\\\");
+        } else if (path.size() >= 7 && path[5] == L':' && path[6] == L'\\') {
+            path.erase(0, 4);
+        }
+    }
+}
+
+static const std::wstring& ThisProgramPath() {
+    static const std::wstring path = [] {
+        constexpr size_t maxLength = 32768;
+        std::wstring buffer(MAX_PATH, L'\0');
+        for (;;) {
+            const auto length = GetModuleFileNameW(nullptr, buffer.data(),
+                                                   static_cast<DWORD>(buffer.size()));
+            if (!length) {
+                return std::wstring{};
+            }
+            if (length < buffer.size()) {
+                buffer.resize(length);
+                NormalizeProgramPath(buffer);
+                return buffer;
+            }
+            if (buffer.size() == maxLength) {
+                return std::wstring{};
+            }
+            buffer.resize(std::min(buffer.size() * 2, maxLength));
+        }
+    }();
+    return path;
+}
+
+static PCWSTR ProgramFileName(const std::wstring& path) {
+    const auto slash = path.find_last_of(L"\\/");
+    return path.c_str() + (slash == std::wstring::npos ? 0 : slash + 1);
+}
+
 std::wstring ThisProgramName() {
-    WCHAR path[MAX_PATH];
-    DWORD len = GetModuleFileNameW(nullptr, path, MAX_PATH);
-    if (!len || len >= MAX_PATH) {
-        return L"";
-    }
-    PCWSTR slash = wcsrchr(path, L'\\');
-    return slash ? slash + 1 : path;
+    return ProgramFileName(ThisProgramPath());
 }
 
-// Whether a program list entry names this program. Compared by file name and
-// case-insensitively, so a full path pasted into the setting works as well.
-bool ProgramEntryMatches(PCWSTR entry, const std::wstring& program) {
-    std::wstring name = NormalizeSettingString(entry);
-    size_t slash = name.find_last_of(L"\\/");
-    if (slash != std::wstring::npos) {
-        name = name.substr(slash + 1);
+static bool ProgramEntryMatches(PCWSTR entry, const std::wstring& programPath) {
+    std::wstring pattern = TrimSettingString(entry);
+    if (pattern.size() >= 2 && pattern.front() == L'"' && pattern.back() == L'"') {
+        pattern = pattern.substr(1, pattern.size() - 2);
     }
-    return !name.empty() && name == NormalizeSettingString(program.c_str());
+    if (pattern.empty() || programPath.empty()) {
+        return false;
+    }
+    const bool isPath = pattern.find_first_of(L"\\/:") != std::wstring::npos;
+    if (isPath) {
+        NormalizeProgramPath(pattern);
+    }
+    PCWSTR target = isPath ? programPath.c_str() : ProgramFileName(programPath);
+    return CompareStringOrdinal(pattern.c_str(), -1, target, -1, TRUE) == CSTR_EQUAL;
 }
 
-bool ProgramInListSetting(PCWSTR name) {
-    std::wstring program = ThisProgramName();
+static bool ProgramInListSetting(PCWSTR name) {
+    const auto& program = ThisProgramPath();
     for (int i = 0; i < 256; i++) {
         WindhawkUtils::StringSetting entry(
             Wh_GetStringSetting(L"%s[%d]", name, i));
@@ -422,10 +466,10 @@ void LoadSettings() {
 
     WindhawkUtils::StringSetting menuBar(Wh_GetStringSetting(L"titleBar.menuBar"));
     g_settings.menuBarMode = ParseMenuBarMode(menuBar);
-    // Decided once for the whole process: the mod runs inside the program,
-    // so a program on the list simply never hides anything by default.
-    g_settings.hideByDefault = Wh_GetIntSetting(L"titleBar.hideByDefault") != 0 &&
-                               !ProgramInListSetting(L"titleBar.exclude");
+    // Both lists describe the current process; exclusions always win.
+    g_settings.hideByDefault = !ProgramInListSetting(L"titleBar.exclude") &&
+        (Wh_GetIntSetting(L"titleBar.hideByDefault") != 0 ||
+         ProgramInListSetting(L"titleBar.include"));
 
     WindhawkUtils::StringSetting active(Wh_GetStringSetting(L"border.active"));
     WindhawkUtils::StringSetting inactive(

@@ -43,9 +43,10 @@ keep the window's proportions.
 Enable **Use translucency and magnetic edges on the title bar** to apply the
 same settings when moving a window by its title bar.
 
-Title bars can also go away on their own: with hiding by default turned on,
-every new window opens without one, except the programs on a list of
-exceptions (Paint and the Snipping Tool to begin with).
+Hide title bars automatically for all eligible windows or for selected apps.
+Both app lists accept executable names and full paths, with exclusions taking
+priority. Paint and the Snipping Tool are excluded by default. Restoring a
+title bar with a shortcut keeps it visible for that window.
 
 Turn on **Drag from the top edge** to move a window with a hidden title bar
 without a modifier. With both top-edge options on, the window resizes from

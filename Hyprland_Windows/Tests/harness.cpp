@@ -410,19 +410,31 @@ static bool RealModLoaded() {
 ////////////////////////////////////////////////////////////////////////////////
 // Unit tests for the pure helpers
 
+static void TestProgramListMatching() {
+    const std::wstring paint = L"C:\\Program Files\\Paint\\mspaint.exe";
+    const std::wstring anotherPaint = L"D:\\Tools\\Paint\\mspaint.exe";
+    CHECK(ProgramEntryMatches(L" MSPaint.EXE ", paint) &&
+              ProgramEntryMatches(L"mspaint.exe", anotherPaint),
+          "a process name matches both installed copies");
+    CHECK(ProgramEntryMatches(L" \"c:/program files/paint/MSPaint.exe\" ", paint),
+          "a full path accepts case, slashes and copy-as-path quotes");
+    CHECK(ProgramEntryMatches(L"C:\\Program Files\\Paint\\mspaint.exe", paint) &&
+              !ProgramEntryMatches(L"C:\\Program Files\\Paint\\mspaint.exe", anotherPaint),
+          "a full path selects only the named copy");
+    CHECK(ProgramEntryMatches(L"\\\\?\\C:\\Program Files\\Paint\\mspaint.exe", paint) &&
+              ProgramEntryMatches(L"//?/UNC/server/share/tool.exe", L"\\\\server\\share\\tool.exe"),
+          "extended-length drive and UNC prefixes match their ordinary paths");
+    const std::wstring longPath = L"C:\\" + std::wstring(270, L'a') + L"\\tool.exe";
+    CHECK(ProgramEntryMatches(longPath.c_str(), longPath), "paths longer than MAX_PATH match");
+    CHECK(!ProgramEntryMatches(L"Paint\\mspaint.exe", paint) &&
+              !ProgramEntryMatches(L"", paint) && !ProgramEntryMatches(L"paint.exe", paint),
+          "relative paths and empty or different names do not match");
+    CHECK(!ThisProgramName().empty(), "the running executable still has a process name");
+}
+
 static void TestParsers() {
     printf("\n== parsers ==\n");
-    std::wstring paint = L"mspaint.exe";
-    CHECK(ProgramEntryMatches(L"mspaint.exe", paint), "program list: a name");
-    CHECK(ProgramEntryMatches(L" MSPaint.EXE ", paint),
-          "program list: case and spaces don't matter");
-    CHECK(ProgramEntryMatches(L"C:\\Program Files\\Paint\\mspaint.exe", paint),
-          "program list: a full path is taken by its file name");
-    CHECK(!ProgramEntryMatches(L"paint.exe", paint) &&
-              !ProgramEntryMatches(L"", paint),
-          "program list: a different or empty name is no match");
-    CHECK(!ThisProgramName().empty(), "this program has a name (%ls)",
-          ThisProgramName().c_str());
+    TestProgramListMatching();
     CHECK(ParseKeyName(L"H") == 'H', "key 'H'");
     CHECK(ParseKeyName(L" h ") == 'H', "key ' h ' (trim + upper)");
     CHECK(ParseKeyName(L"7") == '7', "key '7'");
@@ -1820,46 +1832,96 @@ static void TestMessageHook() {
 // "Hide by default"
 
 static void TestAutoHide() {
-    printf("\n== auto-hide (hide by default) ==\n");
+    printf("\n== automatic title bar hiding ==\n");
+    g_settings.topEdgeResize = false;
+    const std::wstring program = ThisProgramName();
+    WCHAR imagePath[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, imagePath, ARRAYSIZE(imagePath));
+    auto setPolicy = [](bool all, PCWSTR include, PCWSTR exclude) {
+        g_testIntSettings[L"titleBar.hideByDefault"] = all;
+        g_testStringSettings[L"titleBar.include[0]"] = include;
+        g_testStringSettings[L"titleBar.exclude[0]"] = exclude;
+    };
+    for (bool all : {false, true}) {
+        for (bool include : {false, true}) {
+            for (bool exclude : {false, true}) {
+                setPolicy(all, include ? imagePath : L"", exclude ? program.c_str() : L"");
+                LoadSettings();
+                CHECK(g_settings.hideByDefault == (!exclude && (all || include)),
+                      "auto-hide policy with global=%d include path=%d exclude name=%d",
+                      all, include, exclude);
+            }
+        }
+    }
+    setPolicy(true, program.c_str(), imagePath);
+    LoadSettings();
+    CHECK(!g_settings.hideByDefault, "a blacklisted path also wins over a whitelisted name");
+    const std::wstring otherCopy = L"Z:\\Another copy\\" + program;
+    setPolicy(false, otherCopy.c_str(), L"");
+    LoadSettings();
+    CHECK(!g_settings.hideByDefault, "a path to another copy does not whitelist the process");
+    setPolicy(true, L"", otherCopy.c_str());
+    LoadSettings();
+    CHECK(g_settings.hideByDefault, "a path to another copy does not blacklist the process");
 
-    // Auto-hide is deferred until the window pumps messages and re-checked
-    // when it runs, so a window that never becomes visible - like the
-    // throwaway top-level windows toolkits create while starting up - is left
-    // alone. Hiding those mid-creation stops some apps from starting.
-    HWND hwnd = CreateWindowExW(WS_EX_TOPMOST, L"HyprlandWindowsTestWnd",
-                                L"Hypr auto-hide test", WS_OVERLAPPEDWINDOW,
-                                240, 240, 420, 280, nullptr, nullptr,
-                                GetModuleHandleW(nullptr), nullptr);
-    CHECK(hwnd && !IsWindowVisible(hwnd), "created an invisible window");
-    CHECK(IsAutoHideCandidate(hwnd), "it otherwise qualifies for auto-hide");
-
+    setPolicy(false, imagePath, L"");
+    Wh_ModSettingsChanged();
+    HWND hwnd = CreateWindowExW(0, L"STATIC", L"Hypr delayed auto-hide",
+                                WS_OVERLAPPEDWINDOW, 240, 240, 420, 280,
+                                nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!hwnd) {
+        CHECK(false, "create an invisible fixture with a native title bar");
+        return;
+    }
+    OnWindowCreated(hwnd, WS_OVERLAPPEDWINDOW);
     RequestFrameless(hwnd, kActionAutoHide);
-    Pump(300);
-    CHECK(!IsFrameless(hwnd), "auto-hide leaves an invisible window alone");
+    Pump(120);
+    CHECK(!IsWindowVisible(hwnd) && !IsFrameless(hwnd),
+          "auto-hide leaves an invisible startup window alone");
 
-    ShowWindow(hwnd, SW_SHOW);
-    Pump(200);
-    RequestFrameless(hwnd, kActionAutoHide);
-    Pump(300);
-    CHECK(IsFrameless(hwnd), "auto-hide takes the window once it is shown");
-    RECT win, cli = ClientRectOnScreen(hwnd);
-    GetWindowRect(hwnd, &win);
-    CHECK(cli.top == win.top, "and removes the whole title bar");
-
-    // An explicit request - what the hotkey sends - is not filtered that way.
+    ShowWindow(hwnd, SW_SHOWNORMAL);
+    Pump(180);
+    CHECK(IsFrameless(hwnd), "whitelisting hides the title bar on the first SW_SHOWNORMAL");
     RequestFrameless(hwnd, kActionShow);
-    Pump(300);
-    CHECK(!IsFrameless(hwnd), "explicit show restores it");
+    Pump(120);
+    CHECK(!IsFrameless(hwnd), "an explicit command restores the title bar");
     ShowWindow(hwnd, SW_HIDE);
-    Pump(100);
-    RequestFrameless(hwnd, kActionHide);
-    Pump(300);
-    CHECK(IsFrameless(hwnd), "an explicit hide still works while hidden");
+    ShowWindow(hwnd, SW_SHOWNORMAL);
+    Wh_ModSettingsChanged();
+    Pump(180);
+    CHECK(!IsFrameless(hwnd), "reshowing a window or reloading settings keeps its manual override");
 
-    RequestFrameless(hwnd, kActionShow);
-    Pump(200);
+    HWND next = CreateWindowExW(0, L"STATIC", L"Hypr next auto-hide",
+                                WS_OVERLAPPEDWINDOW | WS_VISIBLE, 280, 280, 420, 280,
+                                nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (next) {
+        OnWindowCreated(next, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        Pump(180);
+        CHECK(IsFrameless(next), "a different window of the same process still auto-hides");
+
+        setPolicy(false, imagePath, program.c_str());
+        Wh_ModSettingsChanged();
+        Pump(150);
+        CHECK(!IsFrameless(next), "adding the process to the blacklist restores auto-hidden windows");
+        RequestFrameless(next, kActionHide);
+        Pump(120);
+        CHECK(IsFrameless(next), "a blacklist entry still permits manual hiding");
+        Wh_ModSettingsChanged();
+        Pump(120);
+        CHECK(IsFrameless(next), "reloading a blacklist leaves manually hidden windows alone");
+        DestroyWindow(next);
+    } else {
+        CHECK(false, "create a second fixture for the same process");
+    }
+
+    RequestFrameless(hwnd, kActionAutoHide);
+    Pump(120);
+    CHECK(!IsFrameless(hwnd), "an old automatic request checks the live blacklist");
     DestroyWindow(hwnd);
-    Pump(100);
+    g_testIntSettings.erase(L"titleBar.hideByDefault");
+    g_testStringSettings.erase(L"titleBar.include[0]");
+    g_testStringSettings.erase(L"titleBar.exclude[0]");
+    Wh_ModSettingsChanged();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -4751,7 +4813,7 @@ int main(int argc, char** argv) {
     printf("harness start\n");
     bool dpiUnaware = false, noInput = false, onlyDesktops = false;
     bool onlyGestures = false, onlyTopEdge = false, onlyTitleBarFade = false;
-    bool onlyCaptionPanel = false;
+    bool onlyCaptionPanel = false, onlyAutoHide = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dpi-unaware")) dpiUnaware = true;
         if (!strcmp(argv[i], "--no-input")) noInput = true;
@@ -4760,6 +4822,7 @@ int main(int argc, char** argv) {
         if (!strcmp(argv[i], "--top-edge")) onlyTopEdge = true;
         if (!strcmp(argv[i], "--title-bar-fade")) onlyTitleBarFade = true;
         if (!strcmp(argv[i], "--caption-panel")) onlyCaptionPanel = true;
+        if (!strcmp(argv[i], "--auto-hide")) onlyAutoHide = true;
         if (!strcmp(argv[i], "--new-desktop")) g_makeDesktop = true;
     }
     if (!dpiUnaware) {
@@ -4784,8 +4847,11 @@ int main(int argc, char** argv) {
     g_settings.snap = SnapMode::Off;
 
     if (onlyDesktops || onlyGestures || onlyTopEdge || onlyTitleBarFade ||
-        onlyCaptionPanel) {
-        if (onlyCaptionPanel) {
+        onlyCaptionPanel || onlyAutoHide) {
+        if (onlyAutoHide) {
+            TestProgramListMatching();
+            TestAutoHide();
+        } else if (onlyCaptionPanel) {
             TestCaptionPanel();
         } else if (onlyTitleBarFade) {
             TestTitleBarDragFade();

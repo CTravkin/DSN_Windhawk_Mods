@@ -27,6 +27,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -189,7 +190,6 @@ extern Settings g_settings;
 
 std::wstring NormalizeSettingString(PCWSTR raw);
 std::wstring ThisProgramName();
-bool ProgramEntryMatches(PCWSTR entry, const std::wstring& program);
 UINT ParseKeyName(PCWSTR raw);
 // An empty setting means the documented default, which is not the same one
 // for every binding - Windhawk hands out an empty string for a setting it has
@@ -271,6 +271,7 @@ enum FramelessAction : WPARAM {
     kActionShow = 2,
     kActionAutoHide = 3,
     kActionCaptionHover = 4,
+    kActionRestoreAutoHidden = 5,
 };
 
 extern UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
@@ -281,6 +282,9 @@ constexpr UINT_PTR kSubclassId = 0x48597072;  // 'Hypr'
 constexpr DWORD_PTR kRefKeepMenu = 1;
 
 bool IsFrameless(HWND hwnd);
+bool CanAutomaticallyHide(HWND hwnd);
+bool HasManuallyShownWindows();
+void ForgetManuallyShownWindow(HWND hwnd);
 void TrackFramelessEdgeChild(HWND child);
 void MarkDwmTouched(HWND hwnd);
 bool IsDwmTouched(HWND hwnd);
