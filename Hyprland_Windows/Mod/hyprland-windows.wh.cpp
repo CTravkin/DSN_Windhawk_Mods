@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.8.4
+// @version         1.8.5
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 128
+// Build: 129
 
 // ==WindhawkModReadme==
 /*
@@ -65,9 +65,9 @@ or restores the window by default. Both actions and drag translucency can be
 configured below the switch.
 
 **Show window buttons on hover** reveals the system icons in the upper-right
-corner of the active window with a hidden title bar. The reveal area starts at
-the top and right edges and can be sized separately from the buttons. The
-fade-in and fade-out times are adjustable.
+corner of a window with a hidden title bar, including inactive windows. The
+reveal area starts at the top and right edges and can be sized separately
+from the buttons. The fade-in and fade-out times are adjustable.
 
 Give windows a border color - your own, or `accent` to follow the Windows
 accent color - and it fades from one color to the other as focus moves, the
@@ -324,7 +324,7 @@ feedback is welcome.
     $name: " "
   - captionPanel: false
     $name: Show window buttons on hover
-    $description: Show minimize, maximize or restore, and close in the upper-right corner of the active window with a hidden title bar
+    $description: Show minimize, maximize or restore, and close in the upper-right corner of windows with a hidden title bar
   - captionPanelOptions:
     - revealHeight: 8
       $name: Reveal area height
@@ -1706,8 +1706,8 @@ static CaptionPanelLayout GetCaptionPanelLayout(HWND owner) {
 
 static bool CaptionPanelEligible(HWND owner) {
     return !g_uninitializing && g_settings.captionPanelEnabled && owner &&
-           GetForegroundWindow() == owner && IsWindowVisible(owner) &&
-           IsWindowEnabled(owner) && !IsIconic(owner) && IsFrameless(owner);
+           IsWindowVisible(owner) && IsWindowEnabled(owner) &&
+           !IsIconic(owner) && IsFrameless(owner);
 }
 
 static bool CaptionPanelOwnsPoint(HWND owner, HWND panel, POINT point) {
@@ -1835,6 +1835,24 @@ static bool PaintCaptionPanel(CaptionPanel& panel, const CaptionPanelPalette& pa
     return true;
 }
 
+static bool ShowCaptionPanel(const CaptionPanel& panel) {
+    // Keep the glyphs and click area beside their owner in the z-order so
+    // an overlapping window also covers the corresponding part of the panel.
+    HWND above = GetWindow(panel.owner, GW_HWNDPREV);
+    while (above == panel.window || above == panel.visual) {
+        above = GetWindow(above, GW_HWNDPREV);
+    }
+    const bool topmost = GetWindowLongPtrW(panel.owner, GWL_EXSTYLE) & WS_EX_TOPMOST;
+    if (!above || (!topmost && (GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST))) {
+        above = topmost ? HWND_TOPMOST : HWND_TOP;
+    }
+
+    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+                           SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
+    return SetWindowPos(panel.window, above, 0, 0, 0, 0, flags) &&
+           SetWindowPos(panel.visual, above, 0, 0, 0, 0, flags);
+}
+
 static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     if (!CaptionPanelEligible(panel.owner)) {
         DestroyWindow(panel.window);
@@ -1890,9 +1908,8 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     }
     panel.alpha = alpha;
     panel.dirty = false;
-    if (!IsWindowVisible(panel.window)) {
-        ShowWindow(panel.window, SW_SHOWNOACTIVATE);
-        ShowWindow(panel.visual, SW_SHOWNOACTIVATE);
+    if (!IsWindowVisible(panel.window) && !ShowCaptionPanel(panel)) {
+        DestroyWindow(panel.window);
     }
 }
 
@@ -2644,9 +2661,6 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_NCPAINT:
         case WM_NCACTIVATE:
-            if (uMsg == WM_NCACTIVATE && !wParam) {
-                DismissCaptionPanel(hwnd);
-            }
             // Past the app: what an app paints of its frame itself is what it
             // adds to its bar (a dark one's edges, for one), and nothing else
             // of the frame is left to paint. DefWindowProc still has to: DWM

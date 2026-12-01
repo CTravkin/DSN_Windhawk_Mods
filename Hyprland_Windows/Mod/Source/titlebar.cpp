@@ -214,9 +214,6 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_NCPAINT:
         case WM_NCACTIVATE:
-            if (uMsg == WM_NCACTIVATE && !wParam) {
-                DismissCaptionPanel(hwnd);
-            }
             // Past the app: what an app paints of its frame itself is what it
             // adds to its bar (a dark one's edges, for one), and nothing else
             // of the frame is left to paint. DefWindowProc still has to: DWM

@@ -151,8 +151,8 @@ static CaptionPanelLayout GetCaptionPanelLayout(HWND owner) {
 
 static bool CaptionPanelEligible(HWND owner) {
     return !g_uninitializing && g_settings.captionPanelEnabled && owner &&
-           GetForegroundWindow() == owner && IsWindowVisible(owner) &&
-           IsWindowEnabled(owner) && !IsIconic(owner) && IsFrameless(owner);
+           IsWindowVisible(owner) && IsWindowEnabled(owner) &&
+           !IsIconic(owner) && IsFrameless(owner);
 }
 
 static bool CaptionPanelOwnsPoint(HWND owner, HWND panel, POINT point) {
@@ -280,6 +280,24 @@ static bool PaintCaptionPanel(CaptionPanel& panel, const CaptionPanelPalette& pa
     return true;
 }
 
+static bool ShowCaptionPanel(const CaptionPanel& panel) {
+    // Keep the glyphs and click area beside their owner in the z-order so
+    // an overlapping window also covers the corresponding part of the panel.
+    HWND above = GetWindow(panel.owner, GW_HWNDPREV);
+    while (above == panel.window || above == panel.visual) {
+        above = GetWindow(above, GW_HWNDPREV);
+    }
+    const bool topmost = GetWindowLongPtrW(panel.owner, GWL_EXSTYLE) & WS_EX_TOPMOST;
+    if (!above || (!topmost && (GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST))) {
+        above = topmost ? HWND_TOPMOST : HWND_TOP;
+    }
+
+    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+                           SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
+    return SetWindowPos(panel.window, above, 0, 0, 0, 0, flags) &&
+           SetWindowPos(panel.visual, above, 0, 0, 0, 0, flags);
+}
+
 static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     if (!CaptionPanelEligible(panel.owner)) {
         DestroyWindow(panel.window);
@@ -335,9 +353,8 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     }
     panel.alpha = alpha;
     panel.dirty = false;
-    if (!IsWindowVisible(panel.window)) {
-        ShowWindow(panel.window, SW_SHOWNOACTIVATE);
-        ShowWindow(panel.visual, SW_SHOWNOACTIVATE);
+    if (!IsWindowVisible(panel.window) && !ShowCaptionPanel(panel)) {
+        DestroyWindow(panel.window);
     }
 }
 

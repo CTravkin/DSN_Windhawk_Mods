@@ -55,9 +55,9 @@ or restores the window by default. Both actions and drag translucency can be
 configured below the switch.
 
 **Show window buttons on hover** reveals the system icons in the upper-right
-corner of the active window with a hidden title bar. The reveal area starts at
-the top and right edges and can be sized separately from the buttons. The
-fade-in and fade-out times are adjustable.
+corner of a window with a hidden title bar, including inactive windows. The
+reveal area starts at the top and right edges and can be sized separately
+from the buttons. The fade-in and fade-out times are adjustable.
 
 Give windows a border color — your own, or `accent` to follow the Windows
 accent color — and it fades from one color to the other as focus moves, the

@@ -664,20 +664,42 @@ static void TestCaptionPanel() {
     hover(2);
     CHECK(!g_captionPanel, "the panel is off by default");
     g_settings.captionPanelEnabled = true;
-    g_testForegroundWindow = GetDesktopWindow();
-    hover(2);
-    CHECK(!g_captionPanel, "the panel does not open on an inactive window");
-    g_testForegroundWindow = owner;
     const POINT corner = pointer(2);
+    const POINT covered = pointer(1);
     HWND obstruction = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-        L"HyprlandWindowsTestWnd", L"", WS_POPUP, corner.x - 8, corner.y - 8, 16, 16,
+        L"HyprlandWindowsTestWnd", L"", WS_POPUP, covered.x - 12, covered.y - 12, 24, 40,
         nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (obstruction) {
         ShowWindow(obstruction, SW_SHOWNOACTIVATE);
+        g_testForegroundWindow = obstruction;
+        hover(1);
+        CHECK(WindowFromPoint(covered) == obstruction && !g_captionPanel,
+              "a covered reveal area does not open the inactive window's panel");
+        const HWND foreground = GetForegroundWindow();
         hover(2);
-        CHECK(WindowFromPoint(corner) == obstruction && !g_captionPanel,
-              "overlapping windows block the hover panel");
+        CHECK(g_captionPanel && IsWindowVisible(g_captionPanel->window),
+              "a visible reveal area opens the inactive window's panel");
+        if (g_captionPanel) {
+            const HWND panel = g_captionPanel->window;
+            const HWND visual = g_captionPanel->visual;
+            CHECK(GetForegroundWindow() == foreground &&
+                      SendMessageW(panel, WM_MOUSEACTIVATE, (WPARAM)owner, 0) == MA_NOACTIVATE,
+                  "hover and clicks on an inactive panel do not request activation");
+            HWND above = visual;
+            while (above && above != obstruction) {
+                above = GetWindow(above, GW_HWNDPREV);
+            }
+            CHECK(above == obstruction &&
+                      WindowFromPoint(pointer(1, true)) == obstruction &&
+                      WindowFromPoint(pointer(2, true)) == panel,
+                  "the inactive panel draws and takes clicks only on the exposed side");
+            click(0);
+            CHECK(IsIconic(owner) && !IsWindow(panel),
+                  "the minimize button works on the inactive window");
+            ShowWindow(owner, SW_RESTORE);
+        }
         DestroyWindow(obstruction);
+        g_testForegroundWindow = owner;
     } else {
         CHECK(false, "create an overlapping test window");
     }
@@ -791,7 +813,7 @@ static void TestCaptionPanel() {
     }
     hover(2);
     SendMessageW(owner, WM_NCACTIVATE, FALSE, 0);
-    CHECK(!g_captionPanel, "the panel disappears when the owner loses activation");
+    CHECK(g_captionPanel, "a hovered panel stays visible when its owner loses activation");
     hover(2);
     RestoreFrame(owner);
     CHECK(!g_captionPanel, "restoring the title bar removes the panel");
