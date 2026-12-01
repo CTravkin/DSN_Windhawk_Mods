@@ -40,8 +40,8 @@ well and its edges turn magnetic: bring one close to another window or to the
 edge of the screen and it lines up with it. Hold `Shift` while resizing to
 keep the window's proportions.
 
-Enable **Use translucency when dragging by the title bar** to apply the same
-translucency mode, opacity and fade times to regular title bar drags.
+Enable **Use translucency and magnetic edges on the title bar** to apply the
+same settings when moving a window by its title bar.
 
 Title bars can also go away on their own: with hiding by default turned on,
 every new window opens without one, except the programs on a list of
@@ -51,8 +51,8 @@ Turn on **Drag from the top edge** to move a window with a hidden title bar
 without a modifier. With both top-edge options on, the window resizes from
 the upper half of the system resize strip and moves from the adjustable
 strip below it. Right-click opens the system menu and double-click maximizes
-or restores the window by default. Both actions and drag translucency can be
-configured below the switch.
+or restores the window by default. Both actions can be configured below the
+switch, along with using the same translucency and magnetic edge settings.
 
 **Show window buttons on hover** reveals the system icons in the upper-right
 corner of a window with a hidden title bar, including inactive windows. The

@@ -11,9 +11,14 @@
 // message is handed over, so nothing of ours stays on the stack.
 #include "common.h"
 
-static thread_local HWND g_titleBarMove;
+struct NativeCaptionMove {
+    HWND hwnd = nullptr;
+    POINT grab{};
+};
 
-static void TrackTitleBarMove(HWND hwnd, WPARAM command) {
+static thread_local NativeCaptionMove g_captionMove;
+
+static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
     const WPARAM kind = command & 0xFFF0;
     if (kind != SC_MOVE && kind != SC_SIZE) {
         return;
@@ -21,11 +26,25 @@ static void TrackTitleBarMove(HWND hwnd, WPARAM command) {
 
     // Native captions and apps with custom chrome both use this mouse
     // variant of SC_MOVE. It can be sent directly or passed through the queue.
-    g_titleBarMove = nullptr;
-    if (g_settings.fadeTitleBar && command == (SC_MOVE | HTCAPTION) &&
-        hwnd && GetAncestor(hwnd, GA_ROOT) == hwnd && IsWindowVisible(hwnd) &&
-        !IsExcludedClass(hwnd) && !IsFrameless(hwnd)) {
-        g_titleBarMove = hwnd;
+    g_captionMove = {};
+    if (command != (SC_MOVE | HTCAPTION) ||
+        (!g_settings.titleBarDragEffects && !g_settings.topEdgeDragEffects) ||
+        !hwnd || GetAncestor(hwnd, GA_ROOT) != hwnd || !IsWindowVisible(hwnd) ||
+        IsExcludedClass(hwnd)) {
+        return;
+    }
+    POINT grab{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
+    if (!position && !GetCursorPos(&grab)) {
+        return;
+    }
+    // The frameless subclass exposes the top drag strip as a native caption.
+    // Its synthetic client hit test locates that strip regardless of menu mode.
+    const bool enabled = IsFrameless(hwnd)
+        ? g_settings.topEdgeDragEffects &&
+            AdjustHitTest(hwnd, HTCLIENT, MAKELPARAM(grab.x, grab.y), false) == HTCAPTION
+        : g_settings.titleBarDragEffects.load();
+    if (enabled) {
+        g_captionMove = {hwnd, grab};
     }
 }
 
@@ -59,7 +78,7 @@ void ProcessRetrievedMessage(MSG* msg) {
             break;
 
         case WM_SYSCOMMAND:
-            TrackTitleBarMove(msg->hwnd, msg->wParam);
+            TrackCaptionMove(msg->hwnd, msg->wParam, msg->lParam);
             break;
 
         case WM_TIMER:
@@ -105,7 +124,7 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_LBUTTONUP:
         case WM_NCLBUTTONUP:
-            g_titleBarMove = nullptr;
+            g_captionMove = {};
             if (ReplayHeldPress(msg, false)) {
                 break;
             }
@@ -162,8 +181,8 @@ void ProcessRetrievedMessage(MSG* msg) {
 // near a queue - a window says that it has gained or lost focus by being sent
 // WM_NCACTIVATE, and that is the only word the mod gets about a window it has
 // not otherwise touched - and a touchpad's two fingers are about to go to
-// the app by DM_POINTERHITTEST, sent too (mouse.cpp). Native title bar drags
-// use it to start the fade on the first WM_MOVING.
+// the app by DM_POINTERHITTEST, sent too (mouse.cpp). Native caption drags
+// attach the shared snap handler on entry and start fading at the first move.
 struct ThreadHooks {
     HHOOK getMessage = nullptr;
     HHOOK callWndProc = nullptr;
@@ -199,7 +218,8 @@ LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
 }
 
 bool CallWndProcHookWanted() {
-    return BorderColorsWanted() || g_settings.wheelScale || g_settings.fadeTitleBar;
+    return BorderColorsWanted() || g_settings.wheelScale || g_settings.titleBarDragEffects ||
+           (g_settings.topEdgeDrag && g_settings.topEdgeDragEffects);
 }
 
 LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
@@ -209,14 +229,17 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
         auto* sent = reinterpret_cast<CWPSTRUCT*>(lParam);
         switch (sent->message) {
             case WM_SYSCOMMAND:
-                TrackTitleBarMove(sent->hwnd, sent->wParam);
+                TrackCaptionMove(sent->hwnd, sent->wParam, sent->lParam);
+                break;
+            case WM_ENTERSIZEMOVE:
+                if (g_captionMove.hwnd == sent->hwnd) {
+                    BeginDragSnap(sent->hwnd, kDragMove, g_captionMove.grab, DragSource::Caption);
+                }
                 break;
             case WM_MOVING:
-                if (g_titleBarMove && sent->hwnd == g_titleBarMove) {
-                    g_titleBarMove = nullptr;
-                    if (g_settings.fadeTitleBar && !IsFrameless(sent->hwnd)) {
-                        BeginDragFade(sent->hwnd, kDragMove);
-                    }
+                if (g_captionMove.hwnd == sent->hwnd) {
+                    g_captionMove = {};
+                    BeginDragFade(sent->hwnd, kDragMove);
                 }
                 break;
             case WM_NCACTIVATE:
@@ -236,8 +259,8 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
             case WM_LBUTTONUP:
             case WM_NCLBUTTONUP:
             case WM_EXITSIZEMOVE:
-                if (sent->hwnd == g_titleBarMove) {
-                    g_titleBarMove = nullptr;
+                if (sent->hwnd == g_captionMove.hwnd) {
+                    g_captionMove = {};
                 }
                 break;
             case DM_POINTERHITTEST:

@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.8.5
+// @version         1.9.0
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 129
+// Build: 130
 
 // ==WindhawkModReadme==
 /*
@@ -50,8 +50,8 @@ well and its edges turn magnetic: bring one close to another window or to the
 edge of the screen and it lines up with it. Hold `Shift` while resizing to
 keep the window's proportions.
 
-Enable **Use translucency when dragging by the title bar** to apply the same
-translucency mode, opacity and fade times to regular title bar drags.
+Enable **Use translucency and magnetic edges on the title bar** to apply the
+same settings when moving a window by its title bar.
 
 Title bars can also go away on their own: with hiding by default turned on,
 every new window opens without one, except the programs on a list of
@@ -61,8 +61,8 @@ Turn on **Drag from the top edge** to move a window with a hidden title bar
 without a modifier. With both top-edge options on, the window resizes from
 the upper half of the system resize strip and moves from the adjustable
 strip below it. Right-click opens the system menu and double-click maximizes
-or restores the window by default. Both actions and drag translucency can be
-configured below the switch.
+or restores the window by default. Both actions can be configured below the
+switch, along with using the same translucency and magnetic edge settings.
 
 **Show window buttons on hover** reveals the system icons in the upper-right
 corner of a window with a hidden title bar, including inactive windows. The
@@ -151,8 +151,8 @@ feedback is welcome.
     $name: Fade-out time
     $description: Time in milliseconds to restore the original opacity when a drag ends
   - fadeTitleBar: false
-    $name: Use translucency when dragging by the title bar
-    $description: Uses the translucency mode, opacity and fade times above
+    $name: Use translucency and magnetic edges on the title bar
+    $description: Applies the same translucency and snapping settings as dragging with the modifier
   - click: auto
     $name: Modifier + click without dragging
     $options:
@@ -191,8 +191,7 @@ feedback is welcome.
     - none: Off
   - modifier: ctrl
     $name: Magnetic edges modifier
-    $description: >-
-      Hold this key with the drag modifier to control when edges snap
+    $description: Key that controls when edges snap during a drag
     $options:
     - ctrl: Ctrl
     - shift: Shift
@@ -319,8 +318,8 @@ feedback is welcome.
       $name: Maximize or restore with a double-click
       $description: Double-clicks with the drag modifier use the action in Gestures
     - translucency: false
-      $name: Use translucency while dragging
-      $description: Uses the translucency mode, opacity and fade times from Moving and resizing
+      $name: Use translucency and magnetic edges
+      $description: Applies the same translucency and snapping settings as dragging with the modifier
     $name: " "
   - captionPanel: false
     $name: Show window buttons on hover
@@ -528,7 +527,7 @@ struct Settings {
     std::atomic<bool> topEdgeDragCursor{false};
     std::atomic<bool> topEdgeDragSystemMenu{true};
     std::atomic<bool> topEdgeDragDoubleClick{true};
-    std::atomic<bool> topEdgeDragTranslucency{false};
+    std::atomic<bool> topEdgeDragEffects{false};
     std::atomic<bool> captionPanelEnabled{false};
     std::atomic<int> captionPanelRevealHeight{8};
     std::atomic<int> captionPanelRevealWidth{0};
@@ -540,7 +539,7 @@ struct Settings {
     std::atomic<int> dragOpacity{kDefaultDragOpacity};
     std::atomic<int> dragFadeIn{kDefaultDragFadeIn};
     std::atomic<int> dragFadeOut{kDefaultDragFadeOut};
-    std::atomic<bool> fadeTitleBar{false};
+    std::atomic<bool> titleBarDragEffects{false};
     std::atomic<bool> wheelScale{true};
     std::atomic<int> wheelStep{kDefaultWheelStep};
     std::atomic<WheelAnchor> wheelAnchor{WheelAnchor::CenterOrHold};
@@ -819,7 +818,8 @@ RECT WindowToFrame(const RECT& rc, const RECT& inset);
 RECT FrameToWindow(const RECT& rc, const RECT& inset);
 bool SnapAllowedWith(bool modifierDown);
 bool SnapAllowed();
-void BeginDragSnap(HWND root, WPARAM kind, POINT pt);
+enum class DragSource { Modifier, Caption };
+void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source = DragSource::Modifier);
 void EndDragSnap(HWND hwnd);
 bool ScaleDraggedWindow(HWND hwnd, double factor);
 std::vector<HWND> SnapshotSnappedWindows();
@@ -1263,7 +1263,7 @@ void LoadSettings() {
     g_settings.topEdgeDragDoubleClick =
         !hasTopEdgeOptions ||
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.doubleClick") != 0;
-    g_settings.topEdgeDragTranslucency =
+    g_settings.topEdgeDragEffects =
         hasTopEdgeOptions &&
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.translucency") != 0;
     g_settings.captionPanelRevealHeight = std::max(
@@ -1293,7 +1293,7 @@ void LoadSettings() {
                                            kDefaultDragFadeIn, 1, 2000);
     g_settings.dragFadeOut = ClampedSetting(Wh_GetIntSetting(L"drag.fadeOut"),
                                             kDefaultDragFadeOut, 1, 2000);
-    g_settings.fadeTitleBar = Wh_GetIntSetting(L"drag.fadeTitleBar") != 0;
+    g_settings.titleBarDragEffects = Wh_GetIntSetting(L"drag.fadeTitleBar") != 0;
     g_settings.wheelScale = Wh_GetIntSetting(L"drag.wheel") != 0;
     g_settings.wheelStep = ClampedSetting(Wh_GetIntSetting(L"drag.wheelStep"),
                                           kDefaultWheelStep, 1, 100);
@@ -2629,9 +2629,6 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, LONG_PTR style) {
     }
 }
 
-// The native move loop runs inside the caption press on this same thread.
-static thread_local HWND g_topEdgeMoveWindow;
-
 LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                                        UINT uMsg,
                                        WPARAM wParam,
@@ -2724,22 +2721,6 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             }
             return adjusted;
         }
-
-        case WM_NCLBUTTONDOWN:
-            if (wParam == HTCAPTION && g_settings.topEdgeDragTranslucency &&
-                inTopEdgeDragStrip(lParam)) {
-                HWND previous = std::exchange(g_topEdgeMoveWindow, hwnd);
-                LRESULT result = DefSubclassProc(hwnd, uMsg, wParam, lParam);
-                g_topEdgeMoveWindow = previous;
-                return result;
-            }
-            break;
-
-        case WM_ENTERSIZEMOVE:
-            if (g_topEdgeMoveWindow == hwnd && g_settings.topEdgeDragTranslucency) {
-                BeginDragFade(hwnd, kDragMove);
-            }
-            break;
 
         case WM_NCLBUTTONDBLCLK:
             if (wParam == HTCAPTION && !g_settings.topEdgeDragDoubleClick &&
@@ -6324,9 +6305,8 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam) {
 // the drag, which edits the rectangle the system's loop is about to apply.
 // The loop hands it over as WM_MOVING / WM_SIZING - sent messages, which the
 // message hook never sees, so a subclass is the only way to them. It goes on
-// in the drag request, where we are already on the window's own thread, and
-// comes off at WM_EXITSIZEMOVE, which ends every drag including one cancelled
-// with Esc.
+// on the window's own thread when the drag starts and comes off at
+// WM_EXITSIZEMOVE, which ends every drag including one cancelled with Esc.
 //
 // Two things about those loops are measured rather than assumed (see
 // test/snap_probe.cpp):
@@ -6347,6 +6327,7 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam) {
 
 struct SnapState {
     WPARAM kind = kDragMove;
+    DragSource source = DragSource::Modifier;
     POINT grabOffset{};  // cursor minus the window's top left, at the start
     SIZE grabSize{};     // the size that offset was taken at
     RECT startFrame{};   // the visible frame at the start, for the ratio
@@ -6696,7 +6677,8 @@ bool ScaleDraggedWindow(HWND hwnd, double factor) {
     {
         std::lock_guard<std::mutex> lock(g_snapMutex);
         auto it = g_snaps.find(hwnd);
-        if (it == g_snaps.end() || it->second.kind != kDragMove) {
+        if (it == g_snaps.end() || it->second.kind != kDragMove ||
+            it->second.source != DragSource::Modifier) {
             return false;
         }
         SnapState& state = it->second;
@@ -6907,14 +6889,12 @@ std::vector<HWND> SnapshotSnappedWindows() {
     return result;
 }
 
-// Called from the drag request, on the window's own thread, once a move or
-// size loop is about to start.
-void BeginDragSnap(HWND root, WPARAM kind, POINT pt) {
-    // Every move gets the subclass, magnet or none: the wheel may yet give
-    // it a size to keep.
+// Called on the window's own thread before the loop's first position update.
+void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
+    // A move started with the drag modifier can also be resized by the wheel.
     bool wantSnap = g_settings.snap != SnapMode::Off;
     bool wantRatio = kind == kDragResize && g_settings.keepAspectVk != 0;
-    bool wantScale = kind == kDragMove && g_settings.wheelScale;
+    bool wantScale = source == DragSource::Modifier && kind == kDragMove && g_settings.wheelScale;
     if (g_uninitializing || (!wantSnap && !wantRatio && !wantScale)) {
         return;
     }
@@ -6926,6 +6906,7 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt) {
 
     SnapState state;
     state.kind = kind;
+    state.source = source;
     state.inset = FrameInsetOf(root);
     state.startFrame = WindowToFrame(window, state.inset);
 
@@ -6978,9 +6959,14 @@ void EndDragSnap(HWND hwnd) {
 // included) on every disable. A hook procedure only runs for the moment the
 // message is handed over, so nothing of ours stays on the stack.
 
-static thread_local HWND g_titleBarMove;
+struct NativeCaptionMove {
+    HWND hwnd = nullptr;
+    POINT grab{};
+};
 
-static void TrackTitleBarMove(HWND hwnd, WPARAM command) {
+static thread_local NativeCaptionMove g_captionMove;
+
+static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
     const WPARAM kind = command & 0xFFF0;
     if (kind != SC_MOVE && kind != SC_SIZE) {
         return;
@@ -6988,11 +6974,25 @@ static void TrackTitleBarMove(HWND hwnd, WPARAM command) {
 
     // Native captions and apps with custom chrome both use this mouse
     // variant of SC_MOVE. It can be sent directly or passed through the queue.
-    g_titleBarMove = nullptr;
-    if (g_settings.fadeTitleBar && command == (SC_MOVE | HTCAPTION) &&
-        hwnd && GetAncestor(hwnd, GA_ROOT) == hwnd && IsWindowVisible(hwnd) &&
-        !IsExcludedClass(hwnd) && !IsFrameless(hwnd)) {
-        g_titleBarMove = hwnd;
+    g_captionMove = {};
+    if (command != (SC_MOVE | HTCAPTION) ||
+        (!g_settings.titleBarDragEffects && !g_settings.topEdgeDragEffects) ||
+        !hwnd || GetAncestor(hwnd, GA_ROOT) != hwnd || !IsWindowVisible(hwnd) ||
+        IsExcludedClass(hwnd)) {
+        return;
+    }
+    POINT grab{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
+    if (!position && !GetCursorPos(&grab)) {
+        return;
+    }
+    // The frameless subclass exposes the top drag strip as a native caption.
+    // Its synthetic client hit test locates that strip regardless of menu mode.
+    const bool enabled = IsFrameless(hwnd)
+        ? g_settings.topEdgeDragEffects &&
+            AdjustHitTest(hwnd, HTCLIENT, MAKELPARAM(grab.x, grab.y), false) == HTCAPTION
+        : g_settings.titleBarDragEffects.load();
+    if (enabled) {
+        g_captionMove = {hwnd, grab};
     }
 }
 
@@ -7026,7 +7026,7 @@ void ProcessRetrievedMessage(MSG* msg) {
             break;
 
         case WM_SYSCOMMAND:
-            TrackTitleBarMove(msg->hwnd, msg->wParam);
+            TrackCaptionMove(msg->hwnd, msg->wParam, msg->lParam);
             break;
 
         case WM_TIMER:
@@ -7072,7 +7072,7 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_LBUTTONUP:
         case WM_NCLBUTTONUP:
-            g_titleBarMove = nullptr;
+            g_captionMove = {};
             if (ReplayHeldPress(msg, false)) {
                 break;
             }
@@ -7129,8 +7129,8 @@ void ProcessRetrievedMessage(MSG* msg) {
 // near a queue - a window says that it has gained or lost focus by being sent
 // WM_NCACTIVATE, and that is the only word the mod gets about a window it has
 // not otherwise touched - and a touchpad's two fingers are about to go to
-// the app by DM_POINTERHITTEST, sent too (mouse.cpp). Native title bar drags
-// use it to start the fade on the first WM_MOVING.
+// the app by DM_POINTERHITTEST, sent too (mouse.cpp). Native caption drags
+// attach the shared snap handler on entry and start fading at the first move.
 struct ThreadHooks {
     HHOOK getMessage = nullptr;
     HHOOK callWndProc = nullptr;
@@ -7166,7 +7166,8 @@ LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
 }
 
 bool CallWndProcHookWanted() {
-    return BorderColorsWanted() || g_settings.wheelScale || g_settings.fadeTitleBar;
+    return BorderColorsWanted() || g_settings.wheelScale || g_settings.titleBarDragEffects ||
+           (g_settings.topEdgeDrag && g_settings.topEdgeDragEffects);
 }
 
 LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
@@ -7176,14 +7177,17 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
         auto* sent = reinterpret_cast<CWPSTRUCT*>(lParam);
         switch (sent->message) {
             case WM_SYSCOMMAND:
-                TrackTitleBarMove(sent->hwnd, sent->wParam);
+                TrackCaptionMove(sent->hwnd, sent->wParam, sent->lParam);
+                break;
+            case WM_ENTERSIZEMOVE:
+                if (g_captionMove.hwnd == sent->hwnd) {
+                    BeginDragSnap(sent->hwnd, kDragMove, g_captionMove.grab, DragSource::Caption);
+                }
                 break;
             case WM_MOVING:
-                if (g_titleBarMove && sent->hwnd == g_titleBarMove) {
-                    g_titleBarMove = nullptr;
-                    if (g_settings.fadeTitleBar && !IsFrameless(sent->hwnd)) {
-                        BeginDragFade(sent->hwnd, kDragMove);
-                    }
+                if (g_captionMove.hwnd == sent->hwnd) {
+                    g_captionMove = {};
+                    BeginDragFade(sent->hwnd, kDragMove);
                 }
                 break;
             case WM_NCACTIVATE:
@@ -7203,8 +7207,8 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
             case WM_LBUTTONUP:
             case WM_NCLBUTTONUP:
             case WM_EXITSIZEMOVE:
-                if (sent->hwnd == g_titleBarMove) {
-                    g_titleBarMove = nullptr;
+                if (sent->hwnd == g_captionMove.hwnd) {
+                    g_captionMove = {};
                 }
                 break;
             case DM_POINTERHITTEST:

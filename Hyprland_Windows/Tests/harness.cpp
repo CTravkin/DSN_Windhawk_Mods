@@ -17,16 +17,22 @@ static int TestGetIntSetting(PCWSTR format, ...);
 static PCWSTR TestGetStringSetting(PCWSTR format, ...);
 static HWND TestGetForegroundWindow();
 static BOOL TestSystemParametersInfoW(UINT action, UINT param, PVOID data, UINT flags);
+static BOOL TestGetCursorPos(LPPOINT point);
+static SHORT TestGetAsyncKeyState(int key);
 
 #define Wh_GetIntSetting TestGetIntSetting
 #define Wh_GetStringSetting TestGetStringSetting
 #define GetForegroundWindow TestGetForegroundWindow
 #define SystemParametersInfoW TestSystemParametersInfoW
+#define GetCursorPos TestGetCursorPos
+#define GetAsyncKeyState TestGetAsyncKeyState
 #include "../build/hyprland-windows.wh.cpp"
 #undef Wh_GetIntSetting
 #undef Wh_GetStringSetting
 #undef GetForegroundWindow
 #undef SystemParametersInfoW
+#undef GetCursorPos
+#undef GetAsyncKeyState
 
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -48,6 +54,11 @@ static bool IsDragFading(HWND hwnd) {
     return g_fades.count(hwnd) != 0;
 }
 
+static bool IsSnapping(HWND hwnd) {
+    std::lock_guard lock(g_snapMutex);
+    return g_snaps.contains(hwnd);
+}
+
 static bool IsDragSnapping(HWND hwnd) {
     std::lock_guard<std::mutex> lock(g_snapMutex);
     return g_snaps.count(hwnd) != 0;
@@ -66,6 +77,9 @@ static std::unordered_map<std::wstring, int> g_testIntSettings;
 static std::unordered_map<std::wstring, std::wstring> g_testStringSettings;
 static thread_local HWND g_testForegroundWindow;
 static thread_local bool g_testHighContrast;
+static thread_local const POINT* g_testDragCursor;
+static thread_local int g_testSnapKey;
+static thread_local bool g_testSnapKeyDown;
 
 static HWND TestGetForegroundWindow() {
     return g_testForegroundWindow ? g_testForegroundWindow : GetForegroundWindow();
@@ -77,6 +91,21 @@ static BOOL TestSystemParametersInfoW(UINT action, UINT param, PVOID data, UINT 
         return TRUE;
     }
     return SystemParametersInfoW(action, param, data, flags);
+}
+
+static BOOL TestGetCursorPos(LPPOINT point) {
+    if (!g_testDragCursor) {
+        return GetCursorPos(point);
+    }
+    *point = *g_testDragCursor;
+    return TRUE;
+}
+
+static SHORT TestGetAsyncKeyState(int key) {
+    if (g_testDragCursor && key == g_testSnapKey) {
+        return g_testSnapKeyDown ? static_cast<SHORT>(0x8000) : 0;
+    }
+    return GetAsyncKeyState(key);
 }
 
 static int TestGetIntSetting(PCWSTR format, ...) {
@@ -854,6 +883,54 @@ static void TestCaptionPanel() {
     UnregisterCaptionPanelClass();
 }
 
+static void CheckNativeDragSnap(HWND hwnd, POINT grab) {
+    RECT proposed{};
+    GetWindowRect(hwnd, &proposed);
+    OffsetRect(&proposed, 32, 0);
+    {
+        std::lock_guard lock(g_snapMutex);
+        auto it = g_snaps.find(hwnd);
+        CHECK(it != g_snaps.end(), "native movement starts the shared magnetic edges");
+        if (it == g_snaps.end()) {
+            return;
+        }
+        auto& state = it->second;
+        const RECT frame = WindowToFrame(proposed, state.inset);
+        state.windows = {{frame.right + 4, frame.top, frame.right + 180, frame.bottom}};
+        state.monitors.clear();
+    }
+    const POINT cursor{grab.x + 32, grab.y};
+    g_testDragCursor = &cursor;
+    g_testSnapKey = g_settings.snapModifierVk;
+    auto moved = [&](bool pressed) {
+        RECT result = proposed;
+        g_testSnapKeyDown = pressed;
+        SendMessageW(hwnd, WM_MOVING, 0, reinterpret_cast<LPARAM>(&result));
+        return result;
+    };
+    const RECT released = moved(false);
+    const RECT held = moved(true);
+    const RECT releasedAgain = moved(false);
+    const bool scaled = ScaleDraggedWindow(hwnd, 1.1);
+    g_testDragCursor = nullptr;
+    RECT snapped = proposed;
+    OffsetRect(&snapped, 4, 0);
+    CHECK(EqualRect(&released, &proposed) && EqualRect(&held, &snapped) &&
+              EqualRect(&releasedAgain, &proposed),
+          "the configured key controls shared snapping during native movement");
+    CHECK(!scaled, "native caption snapping leaves wheel scaling to modifier drags");
+}
+
+static void WaitForNativeDragFade(HWND hwnd) {
+    // The installed mod can react to the same messages with its own fade time.
+    const DWORD start = GetTickCount();
+    do {
+        Pump(20);
+    } while ((IsDragFading(hwnd) ||
+              (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED)) &&
+             GetTickCount() - start < 2200);
+}
+
 static LRESULT CALLBACK ObserveTitleBarMove(HWND hwnd, UINT message, WPARAM wp,
                                            LPARAM lp, UINT_PTR, DWORD_PTR data) {
     if (message == WM_SYSCOMMAND &&
@@ -875,6 +952,9 @@ static void TestTitleBarDragFade() {
         g_testIntSettings[L"drag.fadeTitleBar"] = enabled;
         g_testIntSettings[L"drag.fadeOut"] = 1;
         g_testStringSettings[L"drag.translucency"] = mode;
+        g_testStringSettings[L"snap.mode"] = L"windows";
+        g_testStringSettings[L"snap.modifier"] = L"ctrl";
+        g_testStringSettings[L"snap.modifierWhen"] = L"hold";
         LoadSettings();
         RefreshCallWndProcHooks();
     };
@@ -898,25 +978,23 @@ static void TestTitleBarDragFade() {
         return;
     }
     const WPARAM mouseMove = SC_MOVE | HTCAPTION;
+    auto enter = [hwnd] {
+        SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
+    };
     auto command = [hwnd](WPARAM kind) {
         SendMessageW(hwnd, WM_SYSCOMMAND, kind, 0);
     };
     auto finish = [hwnd] {
         SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
-        // The installed mod can also see these native messages and use the
-        // configured fade-out time instead of the harness's 1 ms setting.
-        const DWORD start = GetTickCount();
-        do {
-            Pump(20);
-        } while ((IsDragFading(hwnd) ||
-                  (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED)) &&
-                 GetTickCount() - start < 2200);
+        WaitForNativeDragFade(hwnd);
     };
 
     configure(false, L"move");
     command(mouseMove);
+    enter();
     move();
-    CHECK(!IsDragFading(hwnd), "title bar translucency is off by default");
+    CHECK(!IsDragFading(hwnd) && !IsSnapping(hwnd), "title bar drag effects are off by default");
+    finish();
 
     configure(true, L"move");
     CHECK(CallWndProcHookWanted(), "title bar translucency installs the hook on its own");
@@ -929,13 +1007,16 @@ static void TestTitleBarDragFade() {
     LPARAM captionPoint = MAKELPARAM((client.left + client.right) / 2, client.top - 4);
     SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, captionPoint);
     CHECK(lastSystemCommand == mouseMove, "the native caption generates a mouse move command");
+    enter();
     CHECK(!IsDragFading(hwnd), "the move command by itself does not fade");
+    CheckNativeDragSnap(hwnd, {GET_X_LPARAM(captionPoint), GET_Y_LPARAM(captionPoint)});
     move();
     CHECK(IsDragFading(hwnd), "moving by the title bar starts the shared drag fade");
     finish();
     CHECK(!IsDragFading(hwnd) &&
               !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED),
           "the original opacity is restored after title bar movement");
+    CHECK(!IsSnapping(hwnd), "ending a native move removes the shared snap state");
 
     command(mouseMove);
     button(WM_NCLBUTTONUP, HTCAPTION);
@@ -944,13 +1025,28 @@ static void TestTitleBarDragFade() {
 
     configure(true, L"opaque");
     command(mouseMove);
+    enter();
     move();
-    CHECK(!IsDragFading(hwnd), "title bar movement honors the global translucency mode");
+    CHECK(!IsDragFading(hwnd) && IsSnapping(hwnd),
+          "turning global translucency off leaves title bar snapping enabled");
+    finish();
+    configure(true, L"move");
+    g_testStringSettings[L"snap.mode"] = L"none";
+    LoadSettings();
+    command(mouseMove);
+    enter();
+    move();
+    CHECK(IsDragFading(hwnd) && !IsSnapping(hwnd),
+          "turning global snapping off leaves title bar translucency enabled");
+    finish();
 
     configure(true, L"move");
     command(SC_MOVE);
+    enter();
     move();
-    CHECK(!IsDragFading(hwnd), "the system menu or keyboard move command does not fade");
+    CHECK(!IsDragFading(hwnd) && !IsSnapping(hwnd),
+          "the system menu or keyboard move skips the title bar effects");
+    finish();
 
     const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     SetWindowLongPtrW(hwnd, GWL_STYLE, style & ~WS_CAPTION);
@@ -975,6 +1071,9 @@ static void TestTitleBarDragFade() {
     g_testIntSettings.erase(L"drag.fadeTitleBar");
     g_testIntSettings.erase(L"drag.fadeOut");
     g_testStringSettings.erase(L"drag.translucency");
+    g_testStringSettings.erase(L"snap.mode");
+    g_testStringSettings.erase(L"snap.modifier");
+    g_testStringSettings.erase(L"snap.modifierWhen");
     LoadSettings();
     RefreshCallWndProcHooks();
 }
@@ -983,6 +1082,8 @@ struct CaptionCommands {
     bool move = false;
     bool simulateMoveLoop = false;
     bool fadeAtMove = false;
+    bool snapAtMove = false;
+    bool checkSnap = false;
     bool menu = false;
     bool menuState = false;
     RECT menuRect{};
@@ -998,6 +1099,13 @@ static LRESULT CALLBACK ObserveCaptionCommands(HWND hwnd, UINT message,
         commands.move = true;
         if (commands.simulateMoveLoop) {
             SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
+            commands.snapAtMove = IsSnapping(hwnd);
+            if (commands.checkSnap) {
+                CheckNativeDragSnap(hwnd, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+            }
+            RECT bounds{};
+            GetWindowRect(hwnd, &bounds);
+            SendMessageW(hwnd, WM_MOVING, 0, reinterpret_cast<LPARAM>(&bounds));
             commands.fadeAtMove = IsDragFading(hwnd);
             SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
         }
@@ -1137,19 +1245,29 @@ static void TestTopEdgeDrag() {
             ShowWindow(hwnd, SW_RESTORE);
 
             commands.simulateMoveLoop = true;
+            g_testStringSettings[L"snap.mode"] = L"windows";
+            g_testStringSettings[L"snap.modifier"] = L"shift";
+            g_testStringSettings[L"snap.modifierWhen"] = L"hold";
+            LoadSettings();
+            RefreshCallWndProcHooks();
             SendMessageW(hwnd, WM_NCLBUTTONDOWN, caption, point);
-            CHECK(!commands.fadeAtMove, "top-edge movement is opaque by default");
+            CHECK(!commands.fadeAtMove && !commands.snapAtMove,
+                  "top-edge drag effects are off by default");
             g_testIntSettings[L"titleBar.topEdgeDragOptions.translucency"] = 1;
             g_testIntSettings[L"drag.fadeOut"] = 1;
             g_testStringSettings[L"drag.translucency"] = L"opaque";
             LoadSettings();
+            RefreshCallWndProcHooks();
+            commands.checkSnap = true;
             SendMessageW(hwnd, WM_NCLBUTTONDOWN, caption, point);
-            CHECK(!commands.fadeAtMove, "top-edge fading respects the global off setting");
+            CHECK(!commands.fadeAtMove && commands.snapAtMove && !IsSnapping(hwnd),
+                  "top-edge snapping runs without translucency and is removed on release");
+            commands.checkSnap = false;
             g_testStringSettings[L"drag.translucency"] = L"move";
             LoadSettings();
             SendMessageW(hwnd, WM_NCLBUTTONDOWN, caption, point);
             CHECK(commands.fadeAtMove, "top-edge movement uses the existing drag fade");
-            Pump(150);
+            WaitForNativeDragFade(hwnd);
             CHECK(!IsDragFading(hwnd) &&
                       !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED),
                   "top-edge movement restores the original opacity");
@@ -1160,7 +1278,11 @@ static void TestTopEdgeDrag() {
             g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.translucency");
             g_testIntSettings.erase(L"drag.fadeOut");
             g_testStringSettings.erase(L"drag.translucency");
+            g_testStringSettings.erase(L"snap.mode");
+            g_testStringSettings.erase(L"snap.modifier");
+            g_testStringSettings.erase(L"snap.modifierWhen");
             LoadSettings();
+            RefreshCallWndProcHooks();
         } else {
             CHECK(false, "observe the caption move and menu commands");
         }

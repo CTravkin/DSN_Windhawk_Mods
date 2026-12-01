@@ -149,7 +149,7 @@ struct Settings {
     std::atomic<bool> topEdgeDragCursor{false};
     std::atomic<bool> topEdgeDragSystemMenu{true};
     std::atomic<bool> topEdgeDragDoubleClick{true};
-    std::atomic<bool> topEdgeDragTranslucency{false};
+    std::atomic<bool> topEdgeDragEffects{false};
     std::atomic<bool> captionPanelEnabled{false};
     std::atomic<int> captionPanelRevealHeight{8};
     std::atomic<int> captionPanelRevealWidth{0};
@@ -161,7 +161,7 @@ struct Settings {
     std::atomic<int> dragOpacity{kDefaultDragOpacity};
     std::atomic<int> dragFadeIn{kDefaultDragFadeIn};
     std::atomic<int> dragFadeOut{kDefaultDragFadeOut};
-    std::atomic<bool> fadeTitleBar{false};
+    std::atomic<bool> titleBarDragEffects{false};
     std::atomic<bool> wheelScale{true};
     std::atomic<int> wheelStep{kDefaultWheelStep};
     std::atomic<WheelAnchor> wheelAnchor{WheelAnchor::CenterOrHold};
@@ -440,7 +440,8 @@ RECT WindowToFrame(const RECT& rc, const RECT& inset);
 RECT FrameToWindow(const RECT& rc, const RECT& inset);
 bool SnapAllowedWith(bool modifierDown);
 bool SnapAllowed();
-void BeginDragSnap(HWND root, WPARAM kind, POINT pt);
+enum class DragSource { Modifier, Caption };
+void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source = DragSource::Modifier);
 void EndDragSnap(HWND hwnd);
 bool ScaleDraggedWindow(HWND hwnd, double factor);
 std::vector<HWND> SnapshotSnappedWindows();

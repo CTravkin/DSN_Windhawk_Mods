@@ -6,9 +6,8 @@
 // the drag, which edits the rectangle the system's loop is about to apply.
 // The loop hands it over as WM_MOVING / WM_SIZING - sent messages, which the
 // message hook never sees, so a subclass is the only way to them. It goes on
-// in the drag request, where we are already on the window's own thread, and
-// comes off at WM_EXITSIZEMOVE, which ends every drag including one cancelled
-// with Esc.
+// on the window's own thread when the drag starts and comes off at
+// WM_EXITSIZEMOVE, which ends every drag including one cancelled with Esc.
 //
 // Two things about those loops are measured rather than assumed (see
 // test/snap_probe.cpp):
@@ -30,6 +29,7 @@
 
 struct SnapState {
     WPARAM kind = kDragMove;
+    DragSource source = DragSource::Modifier;
     POINT grabOffset{};  // cursor minus the window's top left, at the start
     SIZE grabSize{};     // the size that offset was taken at
     RECT startFrame{};   // the visible frame at the start, for the ratio
@@ -379,7 +379,8 @@ bool ScaleDraggedWindow(HWND hwnd, double factor) {
     {
         std::lock_guard<std::mutex> lock(g_snapMutex);
         auto it = g_snaps.find(hwnd);
-        if (it == g_snaps.end() || it->second.kind != kDragMove) {
+        if (it == g_snaps.end() || it->second.kind != kDragMove ||
+            it->second.source != DragSource::Modifier) {
             return false;
         }
         SnapState& state = it->second;
@@ -590,14 +591,12 @@ std::vector<HWND> SnapshotSnappedWindows() {
     return result;
 }
 
-// Called from the drag request, on the window's own thread, once a move or
-// size loop is about to start.
-void BeginDragSnap(HWND root, WPARAM kind, POINT pt) {
-    // Every move gets the subclass, magnet or none: the wheel may yet give
-    // it a size to keep.
+// Called on the window's own thread before the loop's first position update.
+void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
+    // A move started with the drag modifier can also be resized by the wheel.
     bool wantSnap = g_settings.snap != SnapMode::Off;
     bool wantRatio = kind == kDragResize && g_settings.keepAspectVk != 0;
-    bool wantScale = kind == kDragMove && g_settings.wheelScale;
+    bool wantScale = source == DragSource::Modifier && kind == kDragMove && g_settings.wheelScale;
     if (g_uninitializing || (!wantSnap && !wantRatio && !wantScale)) {
         return;
     }
@@ -609,6 +608,7 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt) {
 
     SnapState state;
     state.kind = kind;
+    state.source = source;
     state.inset = FrameInsetOf(root);
     state.startFrame = WindowToFrame(window, state.inset);
 

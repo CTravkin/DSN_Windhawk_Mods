@@ -382,7 +382,7 @@ void LoadSettings() {
     g_settings.topEdgeDragDoubleClick =
         !hasTopEdgeOptions ||
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.doubleClick") != 0;
-    g_settings.topEdgeDragTranslucency =
+    g_settings.topEdgeDragEffects =
         hasTopEdgeOptions &&
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.translucency") != 0;
     g_settings.captionPanelRevealHeight = std::max(
@@ -412,7 +412,7 @@ void LoadSettings() {
                                            kDefaultDragFadeIn, 1, 2000);
     g_settings.dragFadeOut = ClampedSetting(Wh_GetIntSetting(L"drag.fadeOut"),
                                             kDefaultDragFadeOut, 1, 2000);
-    g_settings.fadeTitleBar = Wh_GetIntSetting(L"drag.fadeTitleBar") != 0;
+    g_settings.titleBarDragEffects = Wh_GetIntSetting(L"drag.fadeTitleBar") != 0;
     g_settings.wheelScale = Wh_GetIntSetting(L"drag.wheel") != 0;
     g_settings.wheelStep = ClampedSetting(Wh_GetIntSetting(L"drag.wheelStep"),
                                           kDefaultWheelStep, 1, 100);

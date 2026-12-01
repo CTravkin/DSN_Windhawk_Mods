@@ -182,9 +182,6 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, LONG_PTR style) {
     }
 }
 
-// The native move loop runs inside the caption press on this same thread.
-static thread_local HWND g_topEdgeMoveWindow;
-
 LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                                        UINT uMsg,
                                        WPARAM wParam,
@@ -277,22 +274,6 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             }
             return adjusted;
         }
-
-        case WM_NCLBUTTONDOWN:
-            if (wParam == HTCAPTION && g_settings.topEdgeDragTranslucency &&
-                inTopEdgeDragStrip(lParam)) {
-                HWND previous = std::exchange(g_topEdgeMoveWindow, hwnd);
-                LRESULT result = DefSubclassProc(hwnd, uMsg, wParam, lParam);
-                g_topEdgeMoveWindow = previous;
-                return result;
-            }
-            break;
-
-        case WM_ENTERSIZEMOVE:
-            if (g_topEdgeMoveWindow == hwnd && g_settings.topEdgeDragTranslucency) {
-                BeginDragFade(hwnd, kDragMove);
-            }
-            break;
 
         case WM_NCLBUTTONDBLCLK:
             if (wParam == HTCAPTION && !g_settings.topEdgeDragDoubleClick &&
