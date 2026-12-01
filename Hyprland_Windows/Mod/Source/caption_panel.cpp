@@ -152,20 +152,9 @@ static CaptionPanelLayout GetCaptionPanelLayout(HWND owner) {
 }
 
 static bool CaptionPanelEligible(HWND owner) {
-    if (g_uninitializing || !g_settings.captionPanelEnabled || !owner ||
-        !IsWindowVisible(owner) || !IsWindowEnabled(owner) ||
-        IsIconic(owner) || !IsFrameless(owner)) {
-        return false;
-    }
-    // The classic-menu mode removes WS_CAPTION. The other mode keeps the
-    // style and removes the title bar by extending the client area upwards.
-    if ((GetWindowLongPtrW(owner, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) {
-        return true;
-    }
-    RECT frame{};
-    POINT clientTop{};
-    return GetWindowRect(owner, &frame) && ClientToScreen(owner, &clientTop) &&
-           clientTop.y <= frame.top + MaximizedTopInset(owner, frame);
+    return !g_uninitializing && g_settings.captionPanelEnabled && owner &&
+           IsWindowVisible(owner) && IsWindowEnabled(owner) &&
+           !IsIconic(owner) && IsFrameless(owner) && IsNativeCaptionHidden(owner);
 }
 
 static bool IsCaptionButtonAt(HWND hwnd, POINT screen) {
@@ -213,6 +202,10 @@ static bool HasAppCaptionButtons(HWND owner, CaptionPanelLayout layout) {
     }
     probing = false;
     return found;
+}
+
+bool HasAppCaptionButtons(HWND owner) {
+    return HasAppCaptionButtons(owner, GetCaptionPanelLayout(owner));
 }
 
 static bool CaptionPanelOwnsPoint(HWND owner, HWND panel, POINT point) {

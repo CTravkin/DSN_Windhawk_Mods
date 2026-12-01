@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.3
+// @version         1.10.5
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 137
+// Build: 139
 
 // ==WindhawkModReadme==
 /*
@@ -609,8 +609,11 @@ int ResizeHandleHeight(HWND hwnd);
 // Non-client layout of a window with a hidden title bar
 
 int MaximizedTopInset(HWND hwnd, const RECT& proposed);
+bool IsNativeCaptionHidden(HWND hwnd);
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam);
 LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu);
+enum class CaptionSource { None, Window, Mod };
+CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point);
 
 ////////////////////////////////////////////////////////////////////////////////
 // DWM decorations
@@ -679,6 +682,7 @@ void RefreshFrame(HWND hwnd);
 bool MakeFrameless(HWND hwnd, bool autoHidden);
 void RestoreFrame(HWND hwnd);
 bool IsCaptionPanelWindow(HWND hwnd);
+bool HasAppCaptionButtons(HWND owner);
 void OnCaptionPanelMouseMove(HWND hwnd, POINT point);
 void DismissCaptionPanel(HWND owner);
 void UnregisterCaptionPanelClass();
@@ -1524,6 +1528,18 @@ int MaximizedTopInset(HWND hwnd, const RECT& proposed) {
     return (int)std::clamp<LONG>(info.rcWork.top - proposed.top, 0, handle);
 }
 
+bool IsNativeCaptionHidden(HWND hwnd) {
+    // Keep-menu mode removes WS_CAPTION. Otherwise the native title bar is
+    // removed by extending the client area to the top of the visible frame.
+    if ((GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) {
+        return true;
+    }
+    RECT frame{};
+    POINT clientTop{};
+    return GetWindowRect(hwnd, &frame) && ClientToScreen(hwnd, &clientTop) &&
+           clientTop.y <= frame.top + MaximizedTopInset(hwnd, frame);
+}
+
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
     RECT* rc = wParam ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0]
                       : reinterpret_cast<RECT*>(lParam);
@@ -1763,20 +1779,9 @@ static CaptionPanelLayout GetCaptionPanelLayout(HWND owner) {
 }
 
 static bool CaptionPanelEligible(HWND owner) {
-    if (g_uninitializing || !g_settings.captionPanelEnabled || !owner ||
-        !IsWindowVisible(owner) || !IsWindowEnabled(owner) ||
-        IsIconic(owner) || !IsFrameless(owner)) {
-        return false;
-    }
-    // The classic-menu mode removes WS_CAPTION. The other mode keeps the
-    // style and removes the title bar by extending the client area upwards.
-    if ((GetWindowLongPtrW(owner, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) {
-        return true;
-    }
-    RECT frame{};
-    POINT clientTop{};
-    return GetWindowRect(owner, &frame) && ClientToScreen(owner, &clientTop) &&
-           clientTop.y <= frame.top + MaximizedTopInset(owner, frame);
+    return !g_uninitializing && g_settings.captionPanelEnabled && owner &&
+           IsWindowVisible(owner) && IsWindowEnabled(owner) &&
+           !IsIconic(owner) && IsFrameless(owner) && IsNativeCaptionHidden(owner);
 }
 
 static bool IsCaptionButtonAt(HWND hwnd, POINT screen) {
@@ -1824,6 +1829,10 @@ static bool HasAppCaptionButtons(HWND owner, CaptionPanelLayout layout) {
     }
     probing = false;
     return found;
+}
+
+bool HasAppCaptionButtons(HWND owner) {
+    return HasAppCaptionButtons(owner, GetCaptionPanelLayout(owner));
 }
 
 static bool CaptionPanelOwnsPoint(HWND owner, HWND panel, POINT point) {
@@ -2611,6 +2620,37 @@ std::unordered_map<HWND, FramelessState> g_windows;
 static std::unordered_map<HWND, HWND> g_edgeChildren;
 static std::unordered_set<HWND> g_manuallyShownWindows;
 
+struct CaptionQuery {
+    HWND hwnd;
+    LPARAM point;
+    CaptionSource source = CaptionSource::None;
+};
+
+static thread_local CaptionQuery* g_captionQuery;
+
+CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point) {
+    if (g_uninitializing || g_captionQuery ||
+        GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
+        return CaptionSource::None;
+    }
+    // An app-owned caption returns the same HTCAPTION as a strip added by
+    // the mod. Observe the origin of the result for this exact hit test.
+    CaptionQuery query{hwnd, point};
+    g_captionQuery = &query;
+    const LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0, point);
+    g_captionQuery = nullptr;
+    return hit == HTCAPTION ? query.source : CaptionSource::None;
+}
+
+static bool IsModTopEdgeDragPoint(HWND hwnd, LPARAM point) {
+    return g_settings.topEdgeDrag && AdjustHitTest(hwnd, HTCLIENT, point, false) == HTCAPTION &&
+           GetFramelessCaptionSource(hwnd, point) == CaptionSource::Mod;
+}
+
+static bool CanModifyHiddenTitleBarEdge(HWND hwnd) {
+    return IsNativeCaptionHidden(hwnd) && !HasAppCaptionButtons(hwnd);
+}
+
 bool IsFrameless(HWND hwnd) {
     std::lock_guard<std::mutex> lock(g_windowsMutex);
     return g_windows.count(hwnd) != 0;
@@ -2642,7 +2682,8 @@ static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
         (g_settings.topEdgeDrag || g_settings.topEdgeResize) &&
         GetAncestor(child, GA_ROOT) == root) {
         const auto hit = AdjustHitTest(root, HTCLIENT, lp, false);
-        if (hit == HTTOP || hit == HTTOPLEFT || hit == HTTOPRIGHT || hit == HTCAPTION) {
+        if ((hit == HTTOP || hit == HTTOPLEFT || hit == HTTOPRIGHT || hit == HTCAPTION) &&
+            CanModifyHiddenTitleBarEdge(root)) {
             // Let Windows continue the hit test in the parent on this thread.
             return HTTRANSPARENT;
         }
@@ -2881,9 +2922,6 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
     ModRef ref;  // the image must not go away under this procedure
 
     bool keepMenu = (dwRefData & kRefKeepMenu) != 0;
-    auto inTopEdgeDragStrip = [hwnd, keepMenu](LPARAM point) {
-        return AdjustHitTest(hwnd, HTCLIENT, point, keepMenu) == HTCAPTION;
-    };
 
     switch (uMsg) {
         case WM_NCCALCSIZE:
@@ -2952,22 +2990,29 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             break;
 
         case WM_NCHITTEST: {
-            LRESULT hit = DefSubclassProc(hwnd, uMsg, wParam, lParam);
+            const LRESULT hit = DefSubclassProc(hwnd, uMsg, wParam, lParam);
             LRESULT adjusted = AdjustHitTest(hwnd, hit, lParam, keepMenu);
+            if (adjusted != hit && !CanModifyHiddenTitleBarEdge(hwnd)) {
+                adjusted = hit;
+            }
             if (adjusted == HTCAPTION && adjusted != hit &&
                 !keepMenu && GetMenu(hwnd) && IsMenuBarShown(hwnd)) {
                 RECT bar{};
                 POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
                 if (MenuBarRect(hwnd, &bar, false) && PtInRect(&bar, pt)) {
-                    return hit;
+                    adjusted = hit;
                 }
+            }
+            if (g_captionQuery && g_captionQuery->hwnd == hwnd && g_captionQuery->point == lParam) {
+                g_captionQuery->source = adjusted != HTCAPTION ? CaptionSource::None :
+                    (hit == HTCAPTION ? CaptionSource::Window : CaptionSource::Mod);
             }
             return adjusted;
         }
 
         case WM_NCLBUTTONDBLCLK:
             if (wParam == HTCAPTION && !g_settings.topEdgeDragDoubleClick &&
-                inTopEdgeDragStrip(lParam)) {
+                IsModTopEdgeDragPoint(hwnd, lParam)) {
                 return 0;
             }
             break;
@@ -2978,7 +3023,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                 break;
             }
             const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-            if ((style & WS_SYSMENU) && inTopEdgeDragStrip(lParam)) {
+            if ((style & WS_SYSMENU) && IsModTopEdgeDragPoint(hwnd, lParam)) {
                 // DefWindowProc checks the original caption bounds.
                 if (uMsg == WM_NCRBUTTONUP && g_settings.topEdgeDragSystemMenu) {
                     ShowTopEdgeSystemMenu(hwnd, lParam, style);
@@ -2994,7 +3039,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                 LOWORD(lParam) == HTCAPTION && HIWORD(lParam) != 0) {
                 POINT pt{};
                 if (GetCursorPos(&pt) &&
-                    inTopEdgeDragStrip(MAKELPARAM(pt.x, pt.y))) {
+                    IsModTopEdgeDragPoint(hwnd, MAKELPARAM(pt.x, pt.y))) {
                     SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
                     return TRUE;
                 }
@@ -3004,7 +3049,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_NCMOUSEMOVE:
             if (wParam == HTCAPTION && g_settings.topEdgeDrag &&
-                g_settings.topEdgeDragCursor && inTopEdgeDragStrip(lParam)) {
+                g_settings.topEdgeDragCursor && IsModTopEdgeDragPoint(hwnd, lParam)) {
                 // Some custom title bars choose a cursor again on mouse move.
                 const auto result = DefSubclassProc(hwnd, uMsg, wParam, lParam);
                 const auto move = LoadCursorW(nullptr, IDC_SIZEALL);
@@ -7263,12 +7308,10 @@ static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
     if (!position && !GetCursorPos(&grab)) {
         return;
     }
-    // The frameless subclass exposes the top drag strip as a native caption.
-    // Its synthetic client hit test locates that strip regardless of menu mode.
-    const bool enabled = IsFrameless(hwnd)
-        ? g_settings.topEdgeDragEffects &&
-            AdjustHitTest(hwnd, HTCLIENT, MAKELPARAM(grab.x, grab.y), false) == HTCAPTION
-        : g_settings.titleBarDragEffects.load();
+    const auto source = IsFrameless(hwnd)
+        ? GetFramelessCaptionSource(hwnd, MAKELPARAM(grab.x, grab.y)) : CaptionSource::Window;
+    const bool enabled = (source == CaptionSource::Mod && g_settings.topEdgeDragEffects) ||
+                         (source == CaptionSource::Window && g_settings.titleBarDragEffects);
     if (enabled) {
         g_captionMove = {hwnd, grab};
     }

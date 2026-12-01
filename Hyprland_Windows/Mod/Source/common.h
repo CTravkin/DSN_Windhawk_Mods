@@ -224,8 +224,11 @@ int ResizeHandleHeight(HWND hwnd);
 // Non-client layout of a window with a hidden title bar
 
 int MaximizedTopInset(HWND hwnd, const RECT& proposed);
+bool IsNativeCaptionHidden(HWND hwnd);
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam);
 LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu);
+enum class CaptionSource { None, Window, Mod };
+CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point);
 
 ////////////////////////////////////////////////////////////////////////////////
 // DWM decorations
@@ -294,6 +297,7 @@ void RefreshFrame(HWND hwnd);
 bool MakeFrameless(HWND hwnd, bool autoHidden);
 void RestoreFrame(HWND hwnd);
 bool IsCaptionPanelWindow(HWND hwnd);
+bool HasAppCaptionButtons(HWND owner);
 void OnCaptionPanelMouseMove(HWND hwnd, POINT point);
 void DismissCaptionPanel(HWND owner);
 void UnregisterCaptionPanelClass();

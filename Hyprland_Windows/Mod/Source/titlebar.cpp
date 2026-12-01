@@ -18,6 +18,37 @@ std::unordered_map<HWND, FramelessState> g_windows;
 static std::unordered_map<HWND, HWND> g_edgeChildren;
 static std::unordered_set<HWND> g_manuallyShownWindows;
 
+struct CaptionQuery {
+    HWND hwnd;
+    LPARAM point;
+    CaptionSource source = CaptionSource::None;
+};
+
+static thread_local CaptionQuery* g_captionQuery;
+
+CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point) {
+    if (g_uninitializing || g_captionQuery ||
+        GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
+        return CaptionSource::None;
+    }
+    // An app-owned caption returns the same HTCAPTION as a strip added by
+    // the mod. Observe the origin of the result for this exact hit test.
+    CaptionQuery query{hwnd, point};
+    g_captionQuery = &query;
+    const LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0, point);
+    g_captionQuery = nullptr;
+    return hit == HTCAPTION ? query.source : CaptionSource::None;
+}
+
+static bool IsModTopEdgeDragPoint(HWND hwnd, LPARAM point) {
+    return g_settings.topEdgeDrag && AdjustHitTest(hwnd, HTCLIENT, point, false) == HTCAPTION &&
+           GetFramelessCaptionSource(hwnd, point) == CaptionSource::Mod;
+}
+
+static bool CanModifyHiddenTitleBarEdge(HWND hwnd) {
+    return IsNativeCaptionHidden(hwnd) && !HasAppCaptionButtons(hwnd);
+}
+
 bool IsFrameless(HWND hwnd) {
     std::lock_guard<std::mutex> lock(g_windowsMutex);
     return g_windows.count(hwnd) != 0;
@@ -49,7 +80,8 @@ static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
         (g_settings.topEdgeDrag || g_settings.topEdgeResize) &&
         GetAncestor(child, GA_ROOT) == root) {
         const auto hit = AdjustHitTest(root, HTCLIENT, lp, false);
-        if (hit == HTTOP || hit == HTTOPLEFT || hit == HTTOPRIGHT || hit == HTCAPTION) {
+        if ((hit == HTTOP || hit == HTTOPLEFT || hit == HTTOPRIGHT || hit == HTCAPTION) &&
+            CanModifyHiddenTitleBarEdge(root)) {
             // Let Windows continue the hit test in the parent on this thread.
             return HTTRANSPARENT;
         }
@@ -288,9 +320,6 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
     ModRef ref;  // the image must not go away under this procedure
 
     bool keepMenu = (dwRefData & kRefKeepMenu) != 0;
-    auto inTopEdgeDragStrip = [hwnd, keepMenu](LPARAM point) {
-        return AdjustHitTest(hwnd, HTCLIENT, point, keepMenu) == HTCAPTION;
-    };
 
     switch (uMsg) {
         case WM_NCCALCSIZE:
@@ -359,22 +388,29 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             break;
 
         case WM_NCHITTEST: {
-            LRESULT hit = DefSubclassProc(hwnd, uMsg, wParam, lParam);
+            const LRESULT hit = DefSubclassProc(hwnd, uMsg, wParam, lParam);
             LRESULT adjusted = AdjustHitTest(hwnd, hit, lParam, keepMenu);
+            if (adjusted != hit && !CanModifyHiddenTitleBarEdge(hwnd)) {
+                adjusted = hit;
+            }
             if (adjusted == HTCAPTION && adjusted != hit &&
                 !keepMenu && GetMenu(hwnd) && IsMenuBarShown(hwnd)) {
                 RECT bar{};
                 POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
                 if (MenuBarRect(hwnd, &bar, false) && PtInRect(&bar, pt)) {
-                    return hit;
+                    adjusted = hit;
                 }
+            }
+            if (g_captionQuery && g_captionQuery->hwnd == hwnd && g_captionQuery->point == lParam) {
+                g_captionQuery->source = adjusted != HTCAPTION ? CaptionSource::None :
+                    (hit == HTCAPTION ? CaptionSource::Window : CaptionSource::Mod);
             }
             return adjusted;
         }
 
         case WM_NCLBUTTONDBLCLK:
             if (wParam == HTCAPTION && !g_settings.topEdgeDragDoubleClick &&
-                inTopEdgeDragStrip(lParam)) {
+                IsModTopEdgeDragPoint(hwnd, lParam)) {
                 return 0;
             }
             break;
@@ -385,7 +421,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                 break;
             }
             const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-            if ((style & WS_SYSMENU) && inTopEdgeDragStrip(lParam)) {
+            if ((style & WS_SYSMENU) && IsModTopEdgeDragPoint(hwnd, lParam)) {
                 // DefWindowProc checks the original caption bounds.
                 if (uMsg == WM_NCRBUTTONUP && g_settings.topEdgeDragSystemMenu) {
                     ShowTopEdgeSystemMenu(hwnd, lParam, style);
@@ -401,7 +437,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                 LOWORD(lParam) == HTCAPTION && HIWORD(lParam) != 0) {
                 POINT pt{};
                 if (GetCursorPos(&pt) &&
-                    inTopEdgeDragStrip(MAKELPARAM(pt.x, pt.y))) {
+                    IsModTopEdgeDragPoint(hwnd, MAKELPARAM(pt.x, pt.y))) {
                     SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
                     return TRUE;
                 }
@@ -411,7 +447,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_NCMOUSEMOVE:
             if (wParam == HTCAPTION && g_settings.topEdgeDrag &&
-                g_settings.topEdgeDragCursor && inTopEdgeDragStrip(lParam)) {
+                g_settings.topEdgeDragCursor && IsModTopEdgeDragPoint(hwnd, lParam)) {
                 // Some custom title bars choose a cursor again on mouse move.
                 const auto result = DefSubclassProc(hwnd, uMsg, wParam, lParam);
                 const auto move = LoadCursorW(nullptr, IDC_SIZEALL);

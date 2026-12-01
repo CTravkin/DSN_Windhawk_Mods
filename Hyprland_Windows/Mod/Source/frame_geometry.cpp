@@ -19,6 +19,18 @@ int MaximizedTopInset(HWND hwnd, const RECT& proposed) {
     return (int)std::clamp<LONG>(info.rcWork.top - proposed.top, 0, handle);
 }
 
+bool IsNativeCaptionHidden(HWND hwnd) {
+    // Keep-menu mode removes WS_CAPTION. Otherwise the native title bar is
+    // removed by extending the client area to the top of the visible frame.
+    if ((GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) {
+        return true;
+    }
+    RECT frame{};
+    POINT clientTop{};
+    return GetWindowRect(hwnd, &frame) && ClientToScreen(hwnd, &clientTop) &&
+           clientTop.y <= frame.top + MaximizedTopInset(hwnd, frame);
+}
+
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
     RECT* rc = wParam ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0]
                       : reinterpret_cast<RECT*>(lParam);

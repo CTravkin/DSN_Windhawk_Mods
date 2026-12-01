@@ -274,6 +274,7 @@ static std::atomic<int> g_fadeMinAlpha;
 // window can stand in for such an application by waiting here.
 static std::atomic<int> g_sizeCommandDelayMs;
 static thread_local bool g_testAppSetsCaptionCursor;
+static thread_local bool g_testAppOwnsCaption;
 
 static LRESULT CALLBACK TestWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
@@ -286,6 +287,11 @@ static LRESULT CALLBACK TestWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         case WM_MOUSEMOVE:
             g_mouseMovesSeen++;
+            break;
+        case WM_NCHITTEST:
+            if (g_testAppOwnsCaption) {
+                return HTCAPTION;
+            }
             break;
         case WM_NCMOUSEMOVE:
             if (g_testAppSetsCaptionCursor) {
@@ -1139,6 +1145,8 @@ static void TestTitleBarDragFade() {
           "the original opacity is restored after title bar movement");
     CHECK(!IsSnapping(hwnd), "ending a native move removes the shared snap state");
 
+    const POINT pointer{GET_X_LPARAM(captionPoint), GET_Y_LPARAM(captionPoint)};
+    g_testDragCursor = &pointer;
     command(mouseMove);
     button(WM_NCLBUTTONUP, HTCAPTION);
     move();
@@ -1188,6 +1196,13 @@ static void TestTitleBarDragFade() {
     command(mouseMove);
     move();
     CHECK(!IsDragFading(hwnd), "title bar translucency requires a visible title bar");
+    g_testAppOwnsCaption = true;
+    command(mouseMove);
+    move();
+    CHECK(IsDragFading(hwnd), "an app-owned caption keeps the normal title bar effects");
+    finish();
+    g_testAppOwnsCaption = false;
+    g_testDragCursor = nullptr;
     DestroyWindow(hwnd);
     g_testIntSettings.erase(L"drag.fadeTitleBar");
     g_testIntSettings.erase(L"drag.fadeOut");
@@ -1431,12 +1446,9 @@ static void TestTopEdgeDrag() {
         ShowWindow(hwnd, SW_RESTORE);
     }
 
-    POINT pointer{};
-    if (GetCursorPos(&pointer)) {
-        // Put the hidden fixture under the current pointer without moving it.
-        ShowWindow(hwnd, SW_HIDE);
-        SetWindowPos(hwnd, nullptr, pointer.x - 200, pointer.y - split,
-                     0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
+    {
+        const POINT pointer{(rect.left + rect.right) / 2, rect.top + split};
+        g_testDragCursor = &pointer;
         HCURSOR arrow = LoadCursorW(nullptr, IDC_ARROW);
         HCURSOR move = LoadCursorW(nullptr, IDC_SIZEALL);
         HCURSOR previousCursor = SetCursor(arrow);
@@ -1454,15 +1466,40 @@ static void TestTopEdgeDrag() {
         CHECK(GetCursor() == move, "the drag strip keeps its cursor after an application's mouse move");
         SendMessageW(hwnd, WM_NCMOUSEMOVE, HTCAPTION, MAKELPARAM(pointer.x, pointer.y + 60));
         CHECK(GetCursor() == arrow, "the application's cursor is kept outside the drag strip");
+        g_testAppOwnsCaption = true;
+        CHECK(hit(hwnd, pointer.x, pointer.y) == HTCAPTION,
+              "the app may still own a draggable caption inside the top-edge rectangle");
+        SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd), cursorMessage);
+        CHECK(GetCursor() == arrow, "an app-owned caption keeps its own cursor on WM_SETCURSOR");
+        SendMessageW(hwnd, WM_NCMOUSEMOVE, HTCAPTION, MAKELPARAM(pointer.x, pointer.y));
+        CHECK(GetCursor() == arrow, "an app-owned caption keeps its own cursor after moving the mouse");
+        g_testAppOwnsCaption = false;
+        if (SetWindowSubclass(hwnd, AppCaptionButtonsForTest, 10, 0)) {
+            CHECK(!g_settings.captionPanelEnabled && HasAppCaptionButtons(hwnd),
+                  "caption controls can survive the frame change with the overlay disabled");
+            CHECK(hit(hwnd, pointer.x, pointer.y) != HTCAPTION,
+                  "caption controls preserve the app's upper edge even outside the button area");
+            SendMessageW(hwnd, WM_NCMOUSEMOVE, HTCAPTION, MAKELPARAM(pointer.x, pointer.y));
+            CHECK(GetCursor() == arrow, "a surviving caption keeps its cursor near the top edge");
+            RemoveWindowSubclass(hwnd, AppCaptionButtonsForTest, 10);
+        } else {
+            CHECK(false, "add app-owned caption buttons for the top-edge test");
+        }
         g_testAppSetsCaptionCursor = false;
         SetCursor(previousCursor);
         g_testIntSettings.erase(L"titleBar.topEdgeDragCursor");
         LoadSettings();
-        SetWindowPos(hwnd, nullptr, 120, 120, 0, 0,
-                     SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER);
-        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        g_testDragCursor = nullptr;
+    }
+    if (SetWindowSubclass(hwnd, UseNativeCaptionForTest, 12, 0)) {
+        RefreshFrame(hwnd);
+        CHECK(ClientRectOnScreen(hwnd).top > rect.top &&
+                  hit(hwnd, (rect.left + rect.right) / 2, rect.top + split) == HTTOP,
+              "a visible native caption keeps native hit testing while its frame is tracked");
+        RemoveWindowSubclass(hwnd, UseNativeCaptionForTest, 12);
+        RefreshFrame(hwnd);
     } else {
-        CHECK(false, "read the pointer position for the cursor test");
+        CHECK(false, "restore a native frame for the top-edge test");
     }
 
     SetWindowLongPtrW(hwnd, GWL_STYLE,

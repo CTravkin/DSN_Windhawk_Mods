@@ -37,12 +37,10 @@ static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
     if (!position && !GetCursorPos(&grab)) {
         return;
     }
-    // The frameless subclass exposes the top drag strip as a native caption.
-    // Its synthetic client hit test locates that strip regardless of menu mode.
-    const bool enabled = IsFrameless(hwnd)
-        ? g_settings.topEdgeDragEffects &&
-            AdjustHitTest(hwnd, HTCLIENT, MAKELPARAM(grab.x, grab.y), false) == HTCAPTION
-        : g_settings.titleBarDragEffects.load();
+    const auto source = IsFrameless(hwnd)
+        ? GetFramelessCaptionSource(hwnd, MAKELPARAM(grab.x, grab.y)) : CaptionSource::Window;
+    const bool enabled = (source == CaptionSource::Mod && g_settings.topEdgeDragEffects) ||
+                         (source == CaptionSource::Window && g_settings.titleBarDragEffects);
     if (enabled) {
         g_captionMove = {hwnd, grab};
     }
