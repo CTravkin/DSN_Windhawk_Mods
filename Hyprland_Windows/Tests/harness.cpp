@@ -3,7 +3,7 @@
 // real windows on the desktop. Run build.ps1, which bundles first.
 //
 // Usage: harness.exe [--dpi-unaware] [--no-input] [--desktops] [--new-desktop]
-//                    [--gestures] [--top-edge]
+//                    [--gestures] [--top-edge] [--title-bar-fade]
 //   --dpi-unaware   don't opt into per-monitor DPI awareness
 //   --no-input      skip the tests that inject mouse input
 //   --desktops      only the Win+Tab tests
@@ -11,6 +11,7 @@
 //                   followed by the shell's Task View crashing
 //   --gestures      only the window action and shortcut tests
 //   --top-edge      only the upper-edge hit tests on native windows
+//   --title-bar-fade  only native title bar translucency
 static int TestGetIntSetting(PCWSTR format, ...);
 static PCWSTR TestGetStringSetting(PCWSTR format, ...);
 
@@ -516,6 +517,80 @@ static void TestParsers() {
 
 ////////////////////////////////////////////////////////////////////////////////
 // Geometry / rendering tests
+
+static void TestTitleBarDragFade() {
+    printf("\n== native title bar translucency ==\n");
+    HWND hwnd = CreateTestWindow(L"Hypr title bar fade test", false, 120, 120);
+    if (!hwnd) {
+        CHECK(false, "create the title bar test window");
+        return;
+    }
+    auto configure = [](bool enabled, PCWSTR mode) {
+        g_testIntSettings[L"drag.fadeTitleBar"] = enabled;
+        g_testIntSettings[L"drag.fadeOut"] = 1;
+        g_testStringSettings[L"drag.translucency"] = mode;
+        LoadSettings();
+        RefreshCallWndProcHooks();
+    };
+    auto button = [hwnd](UINT message, WPARAM part) {
+        MSG click{};
+        click.hwnd = hwnd;
+        click.message = message;
+        click.wParam = part;
+        ProcessRetrievedMessage(&click);
+    };
+    auto move = [hwnd] {
+        RECT bounds{};
+        GetWindowRect(hwnd, &bounds);
+        SendMessageW(hwnd, WM_MOVING, 0, reinterpret_cast<LPARAM>(&bounds));
+    };
+
+    configure(false, L"move");
+    button(WM_NCLBUTTONDOWN, HTCAPTION);
+    move();
+    CHECK(!IsDragFading(hwnd), "title bar translucency is off by default");
+
+    configure(true, L"move");
+    CHECK(CallWndProcHookWanted(), "title bar translucency installs the hook on its own");
+    move();
+    CHECK(!IsDragFading(hwnd), "a move without a title bar press does not fade");
+    button(WM_NCLBUTTONDOWN, HTTOP);
+    move();
+    CHECK(!IsDragFading(hwnd), "a resize edge does not activate title bar translucency");
+    button(WM_NCLBUTTONDOWN, HTCAPTION);
+    CHECK(!IsDragFading(hwnd), "a title bar click alone does not fade");
+    move();
+    CHECK(IsDragFading(hwnd), "moving by the title bar starts the shared drag fade");
+    button(WM_NCLBUTTONUP, HTCAPTION);
+    Pump(150);
+    CHECK(!IsDragFading(hwnd) &&
+              !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED),
+          "the original opacity is restored after title bar movement");
+
+    button(WM_NCLBUTTONDOWN, HTCAPTION);
+    button(WM_NCLBUTTONUP, HTCAPTION);
+    move();
+    CHECK(!IsDragFading(hwnd), "a released title bar click does not arm another move");
+
+    configure(true, L"opaque");
+    button(WM_NCLBUTTONDOWN, HTCAPTION);
+    move();
+    CHECK(!IsDragFading(hwnd), "title bar movement honors the global translucency mode");
+
+    configure(true, L"move");
+    RequestFrameless(hwnd, kActionHide);
+    Pump(100);
+    CHECK(IsFrameless(hwnd), "the title bar test window can be made frameless");
+    button(WM_NCLBUTTONDOWN, HTCAPTION);
+    move();
+    CHECK(!IsDragFading(hwnd), "title bar translucency requires a visible title bar");
+    DestroyWindow(hwnd);
+    g_testIntSettings.erase(L"drag.fadeTitleBar");
+    g_testIntSettings.erase(L"drag.fadeOut");
+    g_testStringSettings.erase(L"drag.translucency");
+    LoadSettings();
+    RefreshCallWndProcHooks();
+}
 
 struct CaptionCommands {
     bool move = false;
@@ -4099,13 +4174,14 @@ int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("harness start\n");
     bool dpiUnaware = false, noInput = false, onlyDesktops = false;
-    bool onlyGestures = false, onlyTopEdge = false;
+    bool onlyGestures = false, onlyTopEdge = false, onlyTitleBarFade = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dpi-unaware")) dpiUnaware = true;
         if (!strcmp(argv[i], "--no-input")) noInput = true;
         if (!strcmp(argv[i], "--desktops")) onlyDesktops = true;
         if (!strcmp(argv[i], "--gestures")) onlyGestures = true;
         if (!strcmp(argv[i], "--top-edge")) onlyTopEdge = true;
+        if (!strcmp(argv[i], "--title-bar-fade")) onlyTitleBarFade = true;
         if (!strcmp(argv[i], "--new-desktop")) g_makeDesktop = true;
     }
     if (!dpiUnaware) {
@@ -4129,8 +4205,10 @@ int main(int argc, char** argv) {
     // is on this desktop would otherwise have a say in it.
     g_settings.snap = SnapMode::Off;
 
-    if (onlyDesktops || onlyGestures || onlyTopEdge) {
-        if (onlyTopEdge) {
+    if (onlyDesktops || onlyGestures || onlyTopEdge || onlyTitleBarFade) {
+        if (onlyTitleBarFade) {
+            TestTitleBarDragFade();
+        } else if (onlyTopEdge) {
             TestTopEdgeDrag();
         } else if (onlyGestures) {
             TestGestures();
@@ -4167,6 +4245,7 @@ int main(int argc, char** argv) {
         TestDragFadeAtUnload();
     }
     TestShortcutConfiguration(!noInput);
+    TestTitleBarDragFade();
 
     printf("\n%d passed, %d failed\n", g_passes, g_failures);
     return g_failures ? 1 : 0;

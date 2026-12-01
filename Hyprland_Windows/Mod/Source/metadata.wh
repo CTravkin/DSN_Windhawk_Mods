@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.5.1
+// @version         1.6.0
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 120
+// Build: 121
 
 // ==WindhawkModReadme==
 /*
@@ -49,6 +49,9 @@ translucent while you hold it, the way a Hyprland window does. Hold `Ctrl` as
 well and its edges turn magnetic: bring one close to another window or to the
 edge of the screen and it lines up with it. Hold `Shift` while resizing to
 keep the window's proportions.
+
+Enable **Use translucency when dragging by the title bar** to apply the same
+translucency mode, opacity and fade times to regular title bar drags.
 
 Title bars can also go away on their own: with hiding by default turned on,
 every new window opens without one, except the programs on a list of
@@ -142,6 +145,9 @@ feedback is welcome.
   - fadeOut: 60
     $name: Fade-out time
     $description: Time in milliseconds to restore the original opacity when a drag ends
+  - fadeTitleBar: false
+    $name: Use translucency when dragging by the title bar
+    $description: Uses the translucency mode, opacity and fade times above
   - click: auto
     $name: Modifier + click without dragging
     $options:

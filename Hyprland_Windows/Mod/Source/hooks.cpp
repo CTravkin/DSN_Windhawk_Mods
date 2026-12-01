@@ -11,6 +11,9 @@
 // message is handed over, so nothing of ours stays on the stack.
 #include "common.h"
 
+// The caption press is queued, while Windows sends the ensuing move messages.
+static thread_local HWND g_titleBarPress;
+
 // Called for every message an application removes from its queue. Returns
 // with the message replaced by WM_NULL if it was consumed by the mod.
 void ProcessRetrievedMessage(MSG* msg) {
@@ -50,6 +53,13 @@ void ProcessRetrievedMessage(MSG* msg) {
         case WM_NCLBUTTONDBLCLK:
             consumed =
                 HandleShortcutButton(msg) || HandleModifierButtonDown(msg, false);
+            g_titleBarPress = nullptr;
+            if (!consumed && g_settings.fadeTitleBar &&
+                msg->message == WM_NCLBUTTONDOWN && msg->wParam == HTCAPTION &&
+                (GetWindowLongPtrW(msg->hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION &&
+                IsFrameWindow(msg->hwnd) && !IsFrameless(msg->hwnd)) {
+                g_titleBarPress = msg->hwnd;
+            }
             break;
 
         case WM_RBUTTONDOWN:
@@ -73,6 +83,7 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_LBUTTONUP:
         case WM_NCLBUTTONUP:
+            g_titleBarPress = nullptr;
             if (ReplayHeldPress(msg, false)) {
                 break;
             }
@@ -122,9 +133,8 @@ void ProcessRetrievedMessage(MSG* msg) {
 // near a queue - a window says that it has gained or lost focus by being sent
 // WM_NCACTIVATE, and that is the only word the mod gets about a window it has
 // not otherwise touched - and a touchpad's two fingers are about to go to
-// the app by DM_POINTERHITTEST, sent too (mouse.cpp). So the second one is
-// installed for either: a border color to paint with, or the mouse wheel
-// scaling windows; with neither, it listens for nothing.
+// the app by DM_POINTERHITTEST, sent too (mouse.cpp). Native title bar drags
+// use it to start the fade on the first WM_MOVING.
 struct ThreadHooks {
     HHOOK getMessage = nullptr;
     HHOOK callWndProc = nullptr;
@@ -160,7 +170,7 @@ LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
 }
 
 bool CallWndProcHookWanted() {
-    return BorderColorsWanted() || g_settings.wheelScale;
+    return BorderColorsWanted() || g_settings.wheelScale || g_settings.fadeTitleBar;
 }
 
 LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
@@ -169,6 +179,14 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION && lParam && !g_uninitializing) {
         auto* sent = reinterpret_cast<CWPSTRUCT*>(lParam);
         switch (sent->message) {
+            case WM_MOVING:
+                if (sent->hwnd == g_titleBarPress) {
+                    g_titleBarPress = nullptr;
+                    if (g_settings.fadeTitleBar && !IsFrameless(sent->hwnd)) {
+                        BeginDragFade(sent->hwnd, kDragMove);
+                    }
+                }
+                break;
             case WM_NCACTIVATE:
                 OnWindowActivation(sent->hwnd, sent->wParam != FALSE);
                 break;
@@ -182,6 +200,11 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
                 break;
             case WM_NCDESTROY:
                 ForgetBorderColor(sent->hwnd);
+                [[fallthrough]];
+            case WM_EXITSIZEMOVE:
+                if (sent->hwnd == g_titleBarPress) {
+                    g_titleBarPress = nullptr;
+                }
                 break;
             case DM_POINTERHITTEST:
                 // Two fingers on a touchpad, about to go to the app.
@@ -277,8 +300,7 @@ void RemoveMessageHooks() {
     g_messageHooks.clear();
 }
 
-// The settings can take the border colors and the wheel away again, and then
-// there is nothing left for the hook on sent messages to listen for.
+// Settings changes can add or remove the need to intercept sent messages.
 void RefreshCallWndProcHooks() {
     if (CallWndProcHookWanted()) {
         InstallMessageHooks();

@@ -40,6 +40,9 @@ well and its edges turn magnetic: bring one close to another window or to the
 edge of the screen and it lines up with it. Hold `Shift` while resizing to
 keep the window's proportions.
 
+Enable **Use translucency when dragging by the title bar** to apply the same
+translucency mode, opacity and fade times to regular title bar drags.
+
 Title bars can also go away on their own: with hiding by default turned on,
 every new window opens without one, except the programs on a list of
 exceptions (Paint and the Snipping Tool to begin with).

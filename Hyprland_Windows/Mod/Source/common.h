@@ -156,6 +156,7 @@ struct Settings {
     std::atomic<int> dragOpacity{kDefaultDragOpacity};
     std::atomic<int> dragFadeIn{kDefaultDragFadeIn};
     std::atomic<int> dragFadeOut{kDefaultDragFadeOut};
+    std::atomic<bool> fadeTitleBar{false};
     std::atomic<bool> wheelScale{true};
     std::atomic<int> wheelStep{kDefaultWheelStep};
     std::atomic<WheelAnchor> wheelAnchor{WheelAnchor::CenterOrHold};
