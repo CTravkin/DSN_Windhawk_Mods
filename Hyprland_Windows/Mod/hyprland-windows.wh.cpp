@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.8.1
+// @version         1.8.2
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 125
+// Build: 126
 
 // ==WindhawkModReadme==
 /*
@@ -1557,7 +1557,6 @@ static constexpr WCHAR kCaptionPanelClass[] = L"HyprlandWindowsCaptionPanel_" WH
 static constexpr DWORD kNoRedirectionBitmap = 0x00200000L;
 static constexpr UINT_PTR kCaptionPanelTimer = 1;
 static constexpr UINT kCaptionPanelInterval = 16;
-static constexpr int kCaptionPanelHoverTime = 80;
 static constexpr WindowAction kCaptionPanelActions[] = {
     WindowAction::Minimize, WindowAction::ToggleMaximize, WindowAction::Close,
 };
@@ -1652,8 +1651,6 @@ struct CaptionPanel {
     HWND visual = nullptr;
     CaptionPanelLayout layout;
     CaptionPanelFade fade;
-    CaptionPanelFade glyphFade[ARRAYSIZE(kCaptionPanelActions)];
-    int glyphHeight[ARRAYSIZE(kCaptionPanelActions)]{};
     BYTE alpha = 0;
     int hot = -1;
     int pressed = -1;
@@ -1753,61 +1750,70 @@ static HFONT CaptionPanelFont(HDC dc, int height) {
     return nullptr;
 }
 
-static bool PaintCaptionPanel(CaptionPanel& panel) {
-    HIGHCONTRASTW contrast{sizeof(contrast)};
-    const bool highContrast =
-        SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
-        (contrast.dwFlags & HCF_HIGHCONTRASTON);
-    BOOL immersiveDark = FALSE;
-    const bool dark = !highContrast && SUCCEEDED(DwmGetWindowAttribute(
-        panel.owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &immersiveDark,
-        sizeof(immersiveDark))) && immersiveDark;
-    COLORREF foreground = dark ? RGB(255, 255, 255) : GetSysColor(COLOR_WINDOWTEXT);
-    if (!highContrast) {
-        COLORREF value;
-        if (SUCCEEDED(DwmGetWindowAttribute(panel.owner, DWMWA_TEXT_COLOR,
-                                            &value, sizeof(value))) && value <= 0xFFFFFF) {
-            foreground = value;
-        }
-    }
-    const COLORREF disabledColor =
-        dark ? RGB(145, 145, 145) : GetSysColor(COLOR_GRAYTEXT);
+struct CaptionPanelInk {
+    COLORREF color;
+    BYTE opacity;
+};
 
+struct CaptionPanelPalette {
+    CaptionPanelInk normal;
+    CaptionPanelInk hover;
+    CaptionPanelInk disabled;
+};
+
+// WinUI Common_themeresources_any.xaml: TextFillColorSecondary, Primary, Disabled.
+static constexpr CaptionPanelPalette kCaptionPanelLight = {
+    {RGB(0, 0, 0), 0x9E}, {RGB(0, 0, 0), 0xE4}, {RGB(0, 0, 0), 0x5C},
+};
+static constexpr CaptionPanelPalette kCaptionPanelDark = {
+    {RGB(255, 255, 255), 0xC5}, {RGB(255, 255, 255), 0xFF}, {RGB(255, 255, 255), 0x5D},
+};
+
+static CaptionPanelPalette GetCaptionPanelPalette(HWND owner) {
+    HIGHCONTRASTW contrast{sizeof(contrast)};
+    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+        (contrast.dwFlags & HCF_HIGHCONTRASTON)) {
+        return {{GetSysColor(COLOR_WINDOWTEXT), 255}, {GetSysColor(COLOR_HOTLIGHT), 255},
+                {GetSysColor(COLOR_GRAYTEXT), 255}};
+    }
+    BOOL supportsDark = FALSE;
+    DwmGetWindowAttribute(owner, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                          &supportsDark, sizeof(supportsDark));
+    DWORD light = 1;
+    DWORD size = sizeof(light);
+    const bool dark = supportsDark && RegGetValueW(HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size) == ERROR_SUCCESS &&
+        !light;
+    return dark ? kCaptionPanelDark : kCaptionPanelLight;
+}
+
+static bool PaintCaptionPanel(CaptionPanel& panel, const CaptionPanelPalette& palette) {
     auto& surface = panel.surface;
     HDC dc = surface.dc;
+    HFONT font = CaptionPanelFont(dc, MulDiv(10, panel.layout.dpi, USER_DEFAULT_SCREEN_DPI));
+    if (!font) {
+        return false;
+    }
+    const auto previous = SelectObject(dc, font);
     const RECT client{0, 0, surface.size.cx, surface.size.cy};
     FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(255, 255, 255));
     const bool zoomed = IsZoomed(panel.owner);
     const WCHAR glyphs[] = {L'\uE921', zoomed ? L'\uE923' : L'\uE922', L'\uE8BB'};
-    COLORREF colors[ARRAYSIZE(glyphs)]{};
+    CaptionPanelInk colors[ARRAYSIZE(glyphs)]{};
     for (int button = 0; button < (int)ARRAYSIZE(glyphs); ++button) {
-        HFONT font = CaptionPanelFont(dc, panel.glyphHeight[button]);
-        if (!font) {
-            return false;
-        }
-        const auto previous = SelectObject(dc, font);
         RECT tile{button * panel.layout.buttonWidth, 0,
                   (button + 1) * panel.layout.buttonWidth, client.bottom};
         const bool enabled = CaptionPanelButtonEnabled(panel.owner, button);
-        const bool hot = enabled && panel.hot == button;
-        const bool pressed = hot && panel.pressed == button;
-        COLORREF ink = enabled ? foreground : disabledColor;
-        if (hot && highContrast) {
-            ink = GetSysColor(COLOR_HOTLIGHT);
-        } else if (hot && button == 2) {
-            ink = pressed ? RGB(196, 43, 28) : RGB(232, 17, 35);
-        } else if (hot) {
-            ink = dark ? (pressed ? RGB(184, 184, 184) : RGB(218, 218, 218))
-                       : (pressed ? RGB(95, 95, 95) : RGB(65, 65, 65));
-        }
-        colors[button] = ink;
+        colors[button] = enabled ? (panel.hot == button ? palette.hover : palette.normal)
+                                 : palette.disabled;
         DrawTextW(dc, glyphs + button, 1, &tile,
                   DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
-        SelectObject(dc, previous);
-        DeleteObject(font);
     }
+    SelectObject(dc, previous);
+    DeleteObject(font);
     GdiFlush();
 
     // GDI draws the system font into a grayscale mask. Use it for coverage
@@ -1815,8 +1821,8 @@ static bool PaintCaptionPanel(CaptionPanel& panel) {
     for (LONG y = 0; y < surface.size.cy; ++y) {
         for (LONG x = 0; x < surface.size.cx; ++x) {
             DWORD& pixel = surface.pixels[y * surface.size.cx + x];
-            const DWORD coverage = pixel & 0xFF;
-            const COLORREF ink = colors[x / panel.layout.buttonWidth];
+            const auto [ink, opacity] = colors[x / panel.layout.buttonWidth];
+            const DWORD coverage = ((pixel & 0xFF) * opacity + 127) / 255;
             pixel = (coverage << 24) |
                     ((GetRValue(ink) * coverage / 255) << 16) |
                     ((GetGValue(ink) * coverage / 255) << 8) |
@@ -1861,24 +1867,13 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
         }
         panel.dirty = true;
     }
-    const int baseHeight = MulDiv(10, layout.dpi, USER_DEFAULT_SCREEN_DPI);
-    const int hoverHeight = MulDiv(12, layout.dpi, USER_DEFAULT_SCREEN_DPI);
-    for (int button = 0; button < (int)ARRAYSIZE(panel.glyphFade); ++button) {
-        auto& fade = panel.glyphFade[button];
-        const bool grow = hot == button && CaptionPanelButtonEnabled(panel.owner, button);
-        fade.SetTarget(grow ? 255 : 0, now, kCaptionPanelHoverTime);
-        const int height = baseHeight + MulDiv(hoverHeight - baseHeight, fade.AlphaAt(now), 255);
-        if (height != panel.glyphHeight[button]) {
-            panel.glyphHeight[button] = height;
-            panel.dirty = true;
-        }
-    }
     if (alpha == 0 || (!panel.dirty && alpha == panel.alpha)) {
         return;
     }
     const RECT& r = layout.bounds;
     SIZE size{r.right - r.left, r.bottom - r.top};
-    if (panel.dirty && (!panel.surface.Resize(size) || !PaintCaptionPanel(panel))) {
+    if (panel.dirty && (!panel.surface.Resize(size) ||
+                        !PaintCaptionPanel(panel, GetCaptionPanelPalette(panel.owner)))) {
         DestroyWindow(panel.window);
         return;
     }
@@ -1928,7 +1923,6 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
         }
         case WM_CANCELMODE:
             panel->pressed = -1;
-            panel->dirty = true;
             return 0;
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP: {
@@ -1944,7 +1938,6 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
                     RequestWindowAction(panel->owner, kCaptionPanelActions[button]);
                 }
             }
-            panel->dirty = true;
             return 0;
         }
         case WM_PAINT:

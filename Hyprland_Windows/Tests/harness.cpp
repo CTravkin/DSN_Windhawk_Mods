@@ -539,30 +539,34 @@ static void TestParsers() {
 ////////////////////////////////////////////////////////////////////////////////
 // Geometry / rendering tests
 
-static COLORREF RenderCaptionPanelPreview(CaptionPanel& panel, const char* name,
-                                          BYTE backdrop) {
-    if (!PaintCaptionPanel(panel)) {
-        return CLR_INVALID;
+struct CaptionPanelSample {
+    DWORD peak = 0;
+    size_t glyphPixels = 0;
+};
+
+static CaptionPanelSample RenderCaptionPanelPreview(CaptionPanel& panel,
+    const CaptionPanelPalette& palette, const char* name, BYTE backdrop, size_t button) {
+    if (!PaintCaptionPanel(panel, palette)) {
+        return {};
     }
     panel.dirty = true;
     const auto& surface = panel.surface;
     std::vector<DWORD> image(surface.size.cx * surface.size.cy);
-    DWORD sample = 0;
+    CaptionPanelSample sample;
     for (size_t i = 0; i < image.size(); ++i) {
         const DWORD pixel = surface.pixels[i];
         const DWORD alpha = pixel >> 24;
         const DWORD base = backdrop * (255 - alpha) / 255;
         image[i] = (pixel & 0xFFFFFF) + base * 0x010101;
-        if (i % surface.size.cx < (size_t)panel.layout.buttonWidth &&
-            alpha > (sample >> 24)) {
-            sample = pixel;
+        if (alpha && (i % surface.size.cx) / panel.layout.buttonWidth == button) {
+            ++sample.glyphPixels;
+            if (alpha > (sample.peak >> 24)) {
+                sample.peak = pixel;
+            }
         }
     }
     SaveBmp((g_outDir + name).c_str(), surface.size.cx, surface.size.cy, image.data());
-    const DWORD alpha = sample >> 24;
-    return alpha ? RGB(((sample >> 16) & 255) * 255 / alpha,
-                       ((sample >> 8) & 255) * 255 / alpha,
-                       (sample & 255) * 255 / alpha) : CLR_INVALID;
+    return sample;
 }
 
 static void TestCaptionPanel() {
@@ -693,38 +697,49 @@ static void TestCaptionPanel() {
         CHECK(SendMessageW(panel, WM_MOUSEACTIVATE, (WPARAM)owner, 0) == MA_NOACTIVATE &&
                   WindowFromPoint(pointer(2)) == panel && WindowFromPoint(blank) == panel,
               "the entire visible panel receives input without taking focus");
-        const DWORD hoverStart = g_captionPanel->glyphFade[0].start;
-        const UINT dpi = g_captionPanel->layout.dpi;
-        const int normalGlyph = MulDiv(10, dpi, USER_DEFAULT_SCREEN_DPI);
-        const int largeGlyph = MulDiv(12, dpi, USER_DEFAULT_SCREEN_DPI);
-        CHECK(g_captionPanel->glyphHeight[0] == normalGlyph,
-              "a glyph starts growing at its normal size");
-        UpdateCaptionPanel(*g_captionPanel, pointer(0, true), hoverStart + kCaptionPanelHoverTime);
-        CHECK(g_captionPanel->glyphHeight[0] == largeGlyph &&
-                  g_captionPanel->glyphHeight[1] == normalGlyph &&
-                  g_captionPanel->glyphHeight[2] == normalGlyph,
-              "only the hovered glyph grows even when the pointer is below the reveal strip");
-        UpdateCaptionPanel(*g_captionPanel, pointer(2, true), hoverStart + kCaptionPanelHoverTime);
-        UpdateCaptionPanel(*g_captionPanel, pointer(2, true), hoverStart + 2 * kCaptionPanelHoverTime);
-        CHECK(g_captionPanel->glyphHeight[0] == normalGlyph &&
-                  g_captionPanel->glyphHeight[2] == largeGlyph,
-              "moving between buttons restores the previous glyph and grows the new one");
-        hover(2);
-        BOOL dark = FALSE;
-        DwmSetWindowAttribute(owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-        const auto lightInk = RenderCaptionPanelPreview(*g_captionPanel, "caption-panel-light.bmp", 243);
-        dark = TRUE;
-        const HRESULT darkResult = DwmSetWindowAttribute(
-            owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-        const auto darkInk = RenderCaptionPanelPreview(*g_captionPanel, "caption-panel-dark.bmp", 32);
-        CHECK(SUCCEEDED(darkResult) && lightInk != CLR_INVALID &&
-                  darkInk != CLR_INVALID && lightInk != darkInk,
-              "the glyphs use distinct light and dark foreground colors");
+        const auto lightNormal = RenderCaptionPanelPreview(
+            *g_captionPanel, kCaptionPanelLight, "caption-panel-light.bmp", 243, 2);
+        const auto darkNormal = RenderCaptionPanelPreview(
+            *g_captionPanel, kCaptionPanelDark, "caption-panel-dark.bmp", 32, 2);
+        OnCaptionPanelMouseMove(owner, pointer(2, true));
+        const auto lightHover = RenderCaptionPanelPreview(
+            *g_captionPanel, kCaptionPanelLight, "caption-panel-light-hover.bmp", 243, 2);
+        const auto darkHover = RenderCaptionPanelPreview(
+            *g_captionPanel, kCaptionPanelDark, "caption-panel-dark-hover.bmp", 32, 2);
+        const DWORD coverage = darkHover.peak >> 24;
+        CHECK(coverage > 0 && darkHover.peak == coverage * 0x01010101 &&
+                  darkNormal.peak == ((coverage * 0xC5 + 127) / 255) * 0x01010101,
+              "the dark theme uses secondary white and hovers in primary white");
+        CHECK(lightNormal.peak == ((coverage * 0x9E + 127) / 255) << 24 &&
+                  lightHover.peak == ((coverage * 0xE4 + 127) / 255) << 24,
+              "the light theme uses secondary black and hovers in primary black");
+        CHECK(coverage > 0 && lightNormal.glyphPixels == lightHover.glyphPixels &&
+                  darkNormal.glyphPixels == darkHover.glyphPixels,
+              "hover changes the glyph color without changing its size");
+        BOOL immersive = FALSE;
+        const HRESULT lightFrame = DwmSetWindowAttribute(
+            owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &immersive, sizeof(immersive));
+        CHECK(SUCCEEDED(lightFrame) && GetCaptionPanelPalette(owner).normal.opacity == 0x9E,
+              "a window with a light caption uses the light palette");
+        immersive = TRUE;
+        const HRESULT appFrame = DwmSetWindowAttribute(
+            owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &immersive, sizeof(immersive));
+        DWORD appsUseLightTheme = 1;
+        DWORD size = sizeof(appsUseLightTheme);
+        RegGetValueW(HKEY_CURRENT_USER,
+            L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &appsUseLightTheme, &size);
+        CHECK(SUCCEEDED(appFrame) && GetCaptionPanelPalette(owner).normal.opacity ==
+                  (appsUseLightTheme ? 0x9E : 0xC5),
+              "an immersive caption follows the Windows app theme");
         g_testHighContrast = true;
-        const auto contrastInk = RenderCaptionPanelPreview(
-            *g_captionPanel, "caption-panel-contrast.bmp", 243);
+        const auto contrastPalette = GetCaptionPanelPalette(owner);
+        const auto contrast = RenderCaptionPanelPreview(
+            *g_captionPanel, contrastPalette, "caption-panel-contrast.bmp", 243, 2);
         g_testHighContrast = false;
-        CHECK(contrastInk == GetSysColor(COLOR_WINDOWTEXT),
+        CHECK(contrastPalette.normal.color == GetSysColor(COLOR_WINDOWTEXT) &&
+                  contrastPalette.hover.color == GetSysColor(COLOR_HOTLIGHT) &&
+                  (contrast.peak >> 24) == coverage,
               "high contrast uses system colors ahead of the per-window dark theme");
         hover(0);
         CHECK(IsWindow(panel) && g_captionPanel->hot == 0,
