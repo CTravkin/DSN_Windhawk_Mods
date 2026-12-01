@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.6
+// @version         1.10.7
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 140
+// Build: 141
 
 // ==WindhawkModReadme==
 /*
@@ -26,8 +26,8 @@ Window handling the way Hyprland does it, on Windows.
   whichever corner is closest to the cursor. With a setting turned on,
   **Win + Alt + left mouse button** does the same, which a touchpad can hold
   through a drag.
-* **Win + mouse wheel** - make a window larger or smaller, around its center or
-  the cursor; two fingers on a touchpad do it too.
+* **Win + mouse wheel** - scale a resizable window around its center or the
+  cursor. Two-finger scrolling works on a touchpad.
 * **Win + double click** - maximize a window, or restore it. The title bar is
   gone, so the double click that used to be on it now works anywhere on the
   window; the settings offer other things for it to do.
@@ -165,7 +165,7 @@ feedback is welcome.
   - wheel: true
     $name: Resize with modifier + mouse wheel
     $description: >-
-      Hold the drag modifier and scroll over a window to resize it
+      Hold the drag modifier and scroll over a resizable window
   - wheelStep: 10
     $name: Wheel resize step
     $description: Resize step per wheel notch, as a percentage

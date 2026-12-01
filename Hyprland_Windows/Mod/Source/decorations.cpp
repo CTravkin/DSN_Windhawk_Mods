@@ -1,5 +1,4 @@
-// DWM decorations (border color, corner preference) of frameless windows, and
-// the fade from one border color to the other when focus moves.
+// DWM border color and the fade between colors when focus moves.
 //
 // Anything set here has to be written back as the system default when the
 // setting is cleared, not merely skipped: the window keeps whatever was last
@@ -308,33 +307,4 @@ void AnimateBorderColor(HWND hwnd, bool active) {
 void FinishBorderFades() {
     std::lock_guard lock(g_borderMutex);
     g_borderFades.clear();
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// Corners
-
-void ApplyCorners(HWND hwnd) {
-    int corners = g_settings.corners;
-    if (corners == DWMWCP_DEFAULT && !IsDwmTouched(hwnd)) {
-        return;
-    }
-    DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners,
-                          sizeof(corners));
-    if (corners != DWMWCP_DEFAULT) {
-        MarkDwmTouched(hwnd);
-    }
-}
-
-void ApplyDwmAttributes(HWND hwnd) {
-    RefreshBorderColor(hwnd);
-    ApplyCorners(hwnd);
-}
-
-// The corners go back with the title bar; the border color is decided by
-// whether the window is still one the colors apply to, which is not the same
-// question any more.
-void RestoreDwmAttributes(HWND hwnd) {
-    int corners = DWMWCP_DEFAULT;
-    DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners,
-                          sizeof(corners));
 }

@@ -74,6 +74,9 @@ bool StartModThread(LPTHREAD_START_ROUTINE proc,
 HANDLE CreateModReadyEvent(HANDLE* workerReady);
 bool MatchesModTeardownToken(LPARAM token);
 bool IsModTeardownRequest(LPARAM token);
+bool CanTeardownOnCurrentThread();
+bool RecordModCallbackThread();
+bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowledge);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Animation
@@ -274,8 +277,6 @@ void AnimateBorderColor(HWND hwnd, bool active);
 void CancelBorderFade(HWND hwnd);
 void FinishBorderFades();
 void ApplyCorners(HWND hwnd);
-void ApplyDwmAttributes(HWND hwnd);
-void RestoreDwmAttributes(HWND hwnd);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Hiding / restoring the title bar
@@ -307,8 +308,6 @@ bool CanAutomaticallyHide(HWND hwnd);
 bool HasManuallyShownWindows();
 void ForgetManuallyShownWindow(HWND hwnd);
 void TrackFramelessEdgeChild(HWND child);
-void MarkDwmTouched(HWND hwnd);
-bool IsDwmTouched(HWND hwnd);
 std::vector<HWND> SnapshotFramelessWindows();
 std::vector<HWND> SnapshotAutoHiddenWindows();
 void RefreshFrame(HWND hwnd);
@@ -432,6 +431,7 @@ void RequestDrag(HWND root, WPARAM kind, POINT pt);
 extern thread_local bool g_swallowButtonUp[2];  // [0] = left, [1] = right
 bool HandleDragRequest(MSG* msg);
 bool HandleScaleTimer(const MSG* msg);
+void CancelPendingScale();
 // After a drag: the left button the loop needed held, let go again.
 void ReleaseForcedLeftButton();
 // Alt, kept from a move loop that would take it for a snap modifier.

@@ -468,7 +468,7 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
         case WM_TIMER: {
             if (panel->pressed != WindowAction::None &&
                 (message == WM_MOUSEMOVE ? !(wp & MK_LBUTTON) :
-                 !(GetAsyncKeyState(VK_LBUTTON) & 0x8000))) {
+                 !(GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000))) {
                 CancelCaptionPanelPress(*panel);
                 if (!IsLiveCaptionPanel(*panel)) {
                     return 0;

@@ -275,7 +275,8 @@ bool HandleShortcutButtonUp(const MSG* msg) {
 // The modifier and the wheel: the window grows or shrinks around its center
 
 bool CanScale(HWND root) {
-    return IsFrameWindow(root) && !IsZoomed(root) && !IsIconic(root);
+    return IsFrameWindow(root) && (GetWindowLongPtrW(root, GWL_STYLE) & WS_THICKFRAME) &&
+           !IsZoomed(root) && !IsIconic(root);
 }
 
 // Where the steps so far have taken the window, unrounded. The window itself

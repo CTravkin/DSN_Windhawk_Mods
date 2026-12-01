@@ -16,8 +16,8 @@ This edition is based on [HiWord9's original mod](https://github.com/HiWord9/hyp
   whichever corner is closest to the cursor. With a setting turned on,
   **Win + Alt + left mouse button** does the same, which a touchpad can hold
   through a drag.
-* **Win + mouse wheel** — make a window larger or smaller, around its center or
-  the cursor; two fingers on a touchpad do it too.
+* **Win + mouse wheel** — scale a resizable window around its center or the
+  cursor. Two-finger scrolling works on a touchpad.
 * **Win + double click** — maximize a window, or restore it. The title bar is
   gone, so the double click that used to be on it now works anywhere on the
   window; the settings offer other things for it to do.
@@ -128,8 +128,8 @@ and assembled into that single file:
 | `Mod/Source/window_info.cpp` | which windows the mod may touch, plus window metrics |
 | `Mod/Source/frame_geometry.cpp` | non-client layout, top-edge hit testing, and caption detection |
 | `Mod/Source/caption_panel.cpp` | layout, painting, and input for the hover buttons |
-| `Mod/Source/decorations.cpp` | border color (and the fade between the two of them) and corner preference |
-| `Mod/Source/titlebar.cpp` | hiding/restoring a title bar and the per-window bookkeeping |
+| `Mod/Source/decorations.cpp` | border colors and the fade between them |
+| `Mod/Source/titlebar.cpp` | hiding and restoring the title bar and managing corner preferences |
 | `Mod/Source/hotkey.cpp` | the key bindings: the title-bar hotkey, and the window shortcut when it is a key |
 | `Mod/Source/keyboard.cpp` | the mod's keyboard thread: keeping the Start menu shut after a `Win` + gesture, and the key bindings ahead of Windows' own shortcuts |
 | `Mod/Source/mouse.cpp` | the low-level mouse hook on that thread: presses over WinUI and XAML content, the mouse wheel, and two fingers on a touchpad |

@@ -4,9 +4,14 @@
 
 UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
 
+struct CornerOverride {
+    DWM_WINDOW_CORNER_PREFERENCE original = DWMWCP_DEFAULT;
+    DWM_WINDOW_CORNER_PREFERENCE applied = DWMWCP_DEFAULT;
+};
+
 struct FramelessState {
     ULONGLONG id = 0;
-    bool dwmTouched = false;
+    CornerOverride corners;
     // The current automatic policy can restore this window if it stops matching.
     bool autoHidden = false;
     // Style bits removed from the window (KeepMenu mode), restored later.
@@ -290,18 +295,45 @@ static void RemoveEdgeChildren(HWND root) {
     }
 }
 
-void MarkDwmTouched(HWND hwnd) {
-    std::lock_guard<std::mutex> lock(g_windowsMutex);
-    auto it = g_windows.find(hwnd);
-    if (it != g_windows.end()) {
-        it->second.dwmTouched = true;
-    }
+static bool ReadWindowCorners(HWND hwnd, DWM_WINDOW_CORNER_PREFERENCE* corners) {
+    return SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                           corners, sizeof(*corners)));
 }
 
-bool IsDwmTouched(HWND hwnd) {
-    std::lock_guard<std::mutex> lock(g_windowsMutex);
-    auto it = g_windows.find(hwnd);
-    return it != g_windows.end() && it->second.dwmTouched;
+static bool WriteWindowCorners(HWND hwnd, DWM_WINDOW_CORNER_PREFERENCE corners) {
+    return SUCCEEDED(DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                           &corners, sizeof(corners)));
+}
+
+void ApplyCorners(HWND hwnd) {
+    const auto wanted = static_cast<DWM_WINDOW_CORNER_PREFERENCE>(g_settings.corners.load());
+    std::lock_guard lock(g_windowsMutex);
+    const auto it = g_windows.find(hwnd);
+    if (g_uninitializing || it == g_windows.end()) {
+        return;
+    }
+
+    auto& corners = it->second.corners;
+    if (wanted == DWMWCP_DEFAULT && corners.applied == DWMWCP_DEFAULT) {
+        return;
+    }
+    DWM_WINDOW_CORNER_PREFERENCE current{};
+    if (!ReadWindowCorners(hwnd, &current)) {
+        return;
+    }
+    if (current != corners.applied) {
+        corners = {};  // the application changed its preference
+    }
+    if (wanted == DWMWCP_DEFAULT) {
+        if (corners.applied != DWMWCP_DEFAULT && WriteWindowCorners(hwnd, corners.original)) {
+            corners = {};
+        }
+    } else if (current != wanted && WriteWindowCorners(hwnd, wanted)) {
+        if (corners.applied == DWMWCP_DEFAULT) {
+            corners.original = current;
+        }
+        corners.applied = wanted;
+    }
 }
 
 
@@ -439,9 +471,29 @@ struct TopEdgeSystemMenu {
     HWND hwnd;
     HMENU original;
     HMENU display;
+    bool skipNativeMenuInit = false;
+    bool skipNativePopupInit = false;
 };
 
 static thread_local TopEdgeSystemMenu* g_topEdgeMenu;
+
+// The frameless subclass pins the mod for the lifetime of this callback.
+static LRESULT CALLBACK TopEdgeMenuSubclassProc(HWND hwnd, UINT message,
+                                               WPARAM wp, LPARAM lp,
+                                               UINT_PTR id, DWORD_PTR) {
+    if (message == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, TopEdgeMenuSubclassProc, id);
+    } else if (auto* popup = g_topEdgeMenu; popup && popup->hwnd == hwnd &&
+               wp == reinterpret_cast<WPARAM>(popup->original)) {
+        // The app already initialized this menu. Leave all other native
+        // notifications in place, including initialization of its submenus.
+        if ((message == WM_INITMENU && std::exchange(popup->skipNativeMenuInit, false)) ||
+            (message == WM_INITMENUPOPUP && std::exchange(popup->skipNativePopupInit, false))) {
+            return 0;
+        }
+    }
+    return DefSubclassProc(hwnd, message, wp, lp);
+}
 
 static bool IsStandardSystemMenuItem(const MENUITEMINFOW& item) {
     if (item.fType == MFT_SEPARATOR) {
@@ -531,7 +583,9 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, ULONGLONG id) {
         return !g_uninitializing && FramelessWindowId(hwnd) == id &&
                GetSystemMenu(hwnd, FALSE) == original;
     };
-    if (CanCopySystemMenu(original)) {
+    const bool manualInit = CanCopySystemMenu(original) &&
+        SetWindowSubclass(hwnd, TopEdgeMenuSubclassProc, kSubclassId, 0);
+    if (manualInit) {
         // Let the application update its original menu before the snapshot.
         // Styling the detached popup leaves every native command untouched.
         SendMessageW(hwnd, WM_INITMENU, reinterpret_cast<WPARAM>(original), 0);
@@ -543,28 +597,32 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, ULONGLONG id) {
             copy = CopySystemMenuForTopEdge(hwnd, original);
         }
     }
-    if (!stillOwnsMenu()) {
-        if (copy) {
-            DestroyMenu(copy);
-        }
-        g_topEdgeMenu = nullptr;
-        return;
-    }
-    if (copy) {
-        popup.display = copy;
-    }
 
-    // Complex menus depend on their original handles, notifications and
-    // owner-drawn data. Show those in place and validate the returned command.
-    MENUINFO menuInfo{sizeof(menuInfo), MIM_STYLE};
-    const bool notifyByPosition = !copy && GetMenuInfo(original, &menuInfo) &&
-                                  (menuInfo.dwStyle & MNS_NOTIFYBYPOS);
-    const UINT alignment = GetSystemMetrics(SM_MENUDROPALIGNMENT)
-                               ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
-    const UINT command = TrackPopupMenuEx(
-        popup.display, (notifyByPosition ? 0 : TPM_RETURNCMD) |
-            (copy ? TPM_NONOTIFY : 0) | TPM_RIGHTBUTTON | alignment,
-        GET_X_LPARAM(click), GET_Y_LPARAM(click), hwnd, nullptr);
+    bool notifyByPosition = false;
+    UINT command = 0;
+    if (stillOwnsMenu()) {
+        if (copy) {
+            popup.display = copy;
+        } else if (manualInit) {
+            popup.skipNativeMenuInit = true;
+            popup.skipNativePopupInit = true;
+        }
+
+        // Complex menus depend on their original handles, notifications and
+        // owner-drawn data. Show those in place and validate the returned command.
+        MENUINFO menuInfo{sizeof(menuInfo), MIM_STYLE};
+        notifyByPosition = !copy && GetMenuInfo(original, &menuInfo) &&
+                           (menuInfo.dwStyle & MNS_NOTIFYBYPOS);
+        const UINT alignment = GetSystemMetrics(SM_MENUDROPALIGNMENT)
+                                   ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+        command = TrackPopupMenuEx(
+            popup.display, (notifyByPosition ? 0 : TPM_RETURNCMD) |
+                (copy ? TPM_NONOTIFY : 0) | TPM_RIGHTBUTTON | alignment,
+            GET_X_LPARAM(click), GET_Y_LPARAM(click), hwnd, nullptr);
+    }
+    if (manualInit) {
+        RemoveWindowSubclass(hwnd, TopEdgeMenuSubclassProc, kSubclassId);
+    }
     if (copy) {
         DestroyMenu(copy);
         if (stillOwnsMenu()) {
@@ -872,7 +930,8 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
     if (FramelessWindowId(hwnd) != id || g_uninitializing) {
         return false;
     }
-    ApplyDwmAttributes(hwnd);
+    RefreshBorderColor(hwnd);
+    ApplyCorners(hwnd);
     if (FramelessWindowId(hwnd) != id || g_uninitializing) {
         return false;
     }
@@ -915,8 +974,10 @@ void RestoreFrame(HWND hwnd) {
             return;
         }
     }
-    if (state.dwmTouched) {
-        RestoreDwmAttributes(hwnd);
+    DWM_WINDOW_CORNER_PREFERENCE currentCorners{};
+    if (state.corners.applied != DWMWCP_DEFAULT &&
+        ReadWindowCorners(hwnd, &currentCorners) && currentCorners == state.corners.applied) {
+        WriteWindowCorners(hwnd, state.corners.original);
     }
     RefreshBorderColor(hwnd);
     RefreshFrame(hwnd);

@@ -477,12 +477,16 @@ struct PendingScale {
 thread_local PendingScale g_pendingScale;
 thread_local DWORD g_lastScaleStep;
 
-void TakeScaleStep() {
-    PendingScale step = g_pendingScale;
-    if (step.timer) {
-        KillTimer(nullptr, step.timer);
+void CancelPendingScale() {
+    if (g_pendingScale.timer) {
+        KillTimer(nullptr, g_pendingScale.timer);
     }
     g_pendingScale = {};
+}
+
+void TakeScaleStep() {
+    PendingScale step = g_pendingScale;
+    CancelPendingScale();
     g_lastScaleStep = GetTickCount();
     if (step.root && step.delta && !g_uninitializing) {
         ScaleWindow(step.root, step.delta);

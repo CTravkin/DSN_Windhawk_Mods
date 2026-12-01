@@ -200,17 +200,60 @@ void ProcessRetrievedMessage(MSG* msg) {
 // the app by DM_POINTERHITTEST, sent too (mouse.cpp). Native caption drags
 // attach the shared snap handler on entry and start fading at the first move.
 struct ThreadHooks {
+    std::shared_ptr<void> owner;
     HHOOK getMessage = nullptr;
     HHOOK callWndProc = nullptr;
+    HWND teardownWindow = nullptr;
+    bool teardownPosted = false;
+    bool teardownSent = false;
+    bool preparingTeardown = false;
+    bool acknowledged = false;
 };
 
 std::mutex g_messageHooksMutex;
 std::unordered_map<DWORD, ThreadHooks> g_messageHooks;
+static bool g_untrackedCallbackThread;
 
 // Set once per thread, so the common case - a thread that has its hook
 // already - costs nothing. With "*" as the include pattern this runs for every
 // window every application ever creates.
 thread_local bool g_messageHookAttempted;
+
+static WPARAM CallbackTeardownMarker() {
+    return reinterpret_cast<WPARAM>(&g_messageHooks);
+}
+
+static void PrepareCallbackThreadTeardown(bool sent) {
+    const DWORD id = GetCurrentThreadId();
+    {
+        std::lock_guard lock(g_messageHooksMutex);
+        const auto it = g_messageHooks.find(id);
+        if (it == g_messageHooks.end()) {
+            return;
+        }
+        auto& hooks = it->second;
+        bool& requested = sent ? hooks.teardownSent : hooks.teardownPosted;
+        if (!requested) {
+            return;
+        }
+        requested = false;
+        if (hooks.teardownWindow || hooks.preparingTeardown ||
+            !CanTeardownOnCurrentThread()) {
+            return;
+        }
+        hooks.preparingTeardown = true;
+    }
+
+    CancelPendingScale();
+    // The system owns this window procedure. A sent message can prove the
+    // owner left our removed hooks even if the app has no windows.
+    HWND window = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0,
+                                 HWND_MESSAGE, nullptr, nullptr, nullptr);
+    std::lock_guard lock(g_messageHooksMutex);
+    auto& hooks = g_messageHooks.at(id);
+    hooks.preparingTeardown = false;
+    hooks.teardownWindow = window;
+}
 
 LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
     ModRef ref;  // the image must not go away under this procedure
@@ -221,7 +264,15 @@ LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
     // we must not consume it.
     if (code == HC_ACTION && (wParam & PM_REMOVE) && lParam) {
         auto* msg = reinterpret_cast<MSG*>(lParam);
-        if (!g_uninitializing) {
+        if (g_uninitializing) {
+            if (!msg->hwnd && msg->message == WM_NULL &&
+                msg->wParam == CallbackTeardownMarker()) {
+                msg->wParam = 0;
+                PrepareCallbackThreadTeardown(false);
+            } else if (msg->message == WM_TIMER && HandleScaleTimer(msg)) {
+                msg->message = WM_NULL;
+            }
+        } else {
             ProcessRetrievedMessage(msg);
         }
     }
@@ -237,8 +288,14 @@ bool CallWndProcHookWanted() {
 LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
     ModRef ref;  // the image must not go away under this procedure
 
-    if (code == HC_ACTION && lParam && !g_uninitializing) {
+    if (code == HC_ACTION && lParam) {
         auto* sent = reinterpret_cast<CWPSTRUCT*>(lParam);
+        if (g_uninitializing) {
+            if (sent->message == WM_NULL && sent->wParam == CallbackTeardownMarker()) {
+                PrepareCallbackThreadTeardown(true);
+            }
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        }
         switch (sent->message) {
             case WM_WINDOWPOSCHANGED:
                 if (sent->lParam &&
@@ -292,14 +349,54 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
-// Callers hold g_messageHooksMutex, which is also what keeps an installation
-// from slipping past the removal at uninit.
+// Holding the thread object prevents an old registration from being mistaken
+// for a fresh thread that happens to get the same ID.
+static ThreadHooks* RegisterCallbackThreadLocked(DWORD id) {
+    auto it = g_messageHooks.find(id);
+    if (it != g_messageHooks.end()) {
+        const DWORD wait = WaitForSingleObject(it->second.owner.get(), 0);
+        if (wait != WAIT_OBJECT_0) {
+            return wait == WAIT_TIMEOUT ? &it->second : nullptr;
+        }
+    }
+    std::erase_if(g_messageHooks, [](const auto& entry) {
+        return WaitForSingleObject(entry.second.owner.get(), 0) == WAIT_OBJECT_0;
+    });
+    HANDLE owner = OpenThread(SYNCHRONIZE | THREAD_QUERY_LIMITED_INFORMATION,
+                              FALSE, id);
+    if (!owner || GetProcessIdOfThread(owner) != GetCurrentProcessId() ||
+        WaitForSingleObject(owner, 0) != WAIT_TIMEOUT) {
+        if (owner) {
+            CloseHandle(owner);
+        }
+        return nullptr;
+    }
+    auto& hooks = g_messageHooks[id];
+    hooks.owner = std::shared_ptr<void>(owner, CloseHandle);
+    return &hooks;
+}
+
+bool RecordModCallbackThread() {
+    std::lock_guard lock(g_messageHooksMutex);
+    if (RegisterCallbackThreadLocked(GetCurrentThreadId())) {
+        return true;
+    }
+    g_untrackedCallbackThread = true;
+    return false;
+}
+
+// Callers hold g_messageHooksMutex. Publish the owner before allowing Windows
+// to enter either callback, including its first call before ModRef starts.
 void InstallMessageHookLocked(DWORD threadId) {
     if (g_uninitializing) {
         return;
     }
+    auto* registered = RegisterCallbackThreadLocked(threadId);
+    if (!registered) {
+        return;
+    }
     // A thread hook on a thread of this process wants no module handle.
-    ThreadHooks& hooks = g_messageHooks[threadId];
+    ThreadHooks& hooks = *registered;
     if (!hooks.getMessage) {
         hooks.getMessage =
             SetWindowsHookExW(WH_GETMESSAGE, GetMessageProc, nullptr, threadId);
@@ -324,26 +421,8 @@ void InstallMessageHookForThread() {
     }
     g_messageHookAttempted = true;
 
-    std::lock_guard<std::mutex> lock(g_messageHooksMutex);
-    // Windows reuses the IDs of threads that have ended, and File Explorer
-    // ends the thread of every folder window that closes. An entry for this
-    // ID can be one such thread's, whose hooks went with it - and taking it
-    // for this thread's left the window with no hook at all. So whatever is
-    // there is taken off and the hooks are put in afresh: taking off a dead
-    // thread's hook does nothing, and one this thread was given when the mod
-    // was loaded comes straight back.
-    DWORD threadId = GetCurrentThreadId();
-    auto it = g_messageHooks.find(threadId);
-    if (it != g_messageHooks.end()) {
-        if (it->second.getMessage) {
-            UnhookWindowsHookEx(it->second.getMessage);
-        }
-        if (it->second.callWndProc) {
-            UnhookWindowsHookEx(it->second.callWndProc);
-        }
-        g_messageHooks.erase(it);
-    }
-    InstallMessageHookLocked(threadId);
+    std::lock_guard lock(g_messageHooksMutex);
+    InstallMessageHookLocked(GetCurrentThreadId());
 }
 
 // Covers the threads that already had windows when the mod was loaded; threads
@@ -364,17 +443,171 @@ void InstallMessageHooks() {
     EnumWindows(InstallHookEnumProc, (LPARAM)GetCurrentProcessId());
 }
 
+static bool RemoveMessageHook(HHOOK& hook) {
+    if (hook && !UnhookWindowsHookEx(hook) &&
+        GetLastError() != ERROR_INVALID_HOOK_HANDLE) {
+        return false;
+    }
+    hook = nullptr;
+    return true;
+}
+
+static bool RemoveThreadMessageHooks(ThreadHooks& hooks) {
+    const bool removedSent = RemoveMessageHook(hooks.callWndProc);
+    const bool removedPosted = RemoveMessageHook(hooks.getMessage);
+    return removedSent && removedPosted;
+}
+
 void RemoveMessageHooks() {
-    std::lock_guard<std::mutex> lock(g_messageHooksMutex);
-    for (const auto& [threadId, hooks] : g_messageHooks) {
-        if (hooks.getMessage) {
-            UnhookWindowsHookEx(hooks.getMessage);
-        }
-        if (hooks.callWndProc) {
-            UnhookWindowsHookEx(hooks.callWndProc);
+    std::lock_guard lock(g_messageHooksMutex);
+    for (auto& [id, hooks] : g_messageHooks) {
+        RemoveThreadMessageHooks(hooks);
+    }
+    if (g_uninitializing) {
+        g_messageHooks.clear();
+    }
+}
+
+struct CallbackWindowSearch {
+    DWORD owner;
+    HWND window = nullptr;
+};
+
+static BOOL CALLBACK FindCallbackChildWindow(HWND hwnd, LPARAM param) {
+    auto& search = *reinterpret_cast<CallbackWindowSearch*>(param);
+    if (GetWindowThreadProcessId(hwnd, nullptr) != search.owner) {
+        return TRUE;
+    }
+    search.window = hwnd;
+    return FALSE;
+}
+
+static BOOL CALLBACK FindCallbackWindowTree(HWND hwnd, LPARAM param) {
+    if (FindCallbackChildWindow(hwnd, param)) {
+        EnumChildWindows(hwnd, FindCallbackChildWindow, param);
+    }
+    return !reinterpret_cast<CallbackWindowSearch*>(param)->window;
+}
+
+static HWND FindCallbackThreadWindow(DWORD id) {
+    CallbackWindowSearch search{id};
+    auto param = reinterpret_cast<LPARAM>(&search);
+    EnumThreadWindows(id, FindCallbackChildWindow, param);
+    if (!search.window) {
+        for (HWND candidate = nullptr;
+             (candidate = FindWindowExW(HWND_MESSAGE, candidate, nullptr, nullptr));) {
+            if (!FindCallbackWindowTree(candidate, param)) {
+                break;
+            }
         }
     }
-    g_messageHooks.clear();
+    if (!search.window) {
+        EnumWindows(FindCallbackWindowTree, param);
+    }
+    return search.window;
+}
+
+bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowledge) {
+    std::vector<std::pair<DWORD, std::shared_ptr<void>>> owners;
+    {
+        std::lock_guard lock(g_messageHooksMutex);
+        for (const auto& [id, hooks] : g_messageHooks) {
+            if (!hooks.acknowledged) {
+                owners.emplace_back(id, hooks.owner);
+            }
+        }
+    }
+
+    bool complete = readyToAcknowledge;
+    for (const auto& [id, owner] : owners) {
+        if (WaitForSingleObject(owner.get(), 0) == WAIT_OBJECT_0) {
+            continue;
+        }
+
+        HWND window = nullptr;
+        HWND sentProbe = nullptr;
+        {
+            std::lock_guard lock(g_messageHooksMutex);
+            const auto it = g_messageHooks.find(id);
+            if (it == g_messageHooks.end() || it->second.owner != owner) {
+                // This thread exited and a callback recorded its successor.
+                continue;
+            }
+            auto& hooks = it->second;
+            if (id == GetCurrentThreadId()) {
+                CancelPendingScale();
+                hooks.acknowledged = RemoveThreadMessageHooks(hooks) &&
+                                     readyToAcknowledge;
+                complete &= hooks.acknowledged;
+                continue;
+            }
+
+            if (!hooks.teardownWindow && !hooks.preparingTeardown) {
+                // ModRef also covers callbacks without a regular message
+                // hook. Give those owners the same queue rendezvous.
+                if (!hooks.getMessage) {
+                    hooks.getMessage = SetWindowsHookExW(WH_GETMESSAGE, GetMessageProc,
+                                                         nullptr, id);
+                }
+                const bool alreadyPosted = hooks.teardownPosted;
+                if (hooks.getMessage && !hooks.teardownPosted) {
+                    hooks.teardownPosted = PostThreadMessageW(id, WM_NULL,
+                                                              CallbackTeardownMarker(), 0);
+                }
+                if ((alreadyPosted || !hooks.teardownPosted) && !hooks.teardownSent &&
+                    GetTickCount() - start < budget) {
+                    // A filtered queue may skip thread messages, but a
+                    // sent probe can reach the owner through any of its HWNDs.
+                    sentProbe = FindCallbackThreadWindow(id);
+                    if (sentProbe && !hooks.callWndProc) {
+                        hooks.callWndProc = SetWindowsHookExW(WH_CALLWNDPROC, CallWndProc,
+                                                              nullptr, id);
+                    }
+                    hooks.teardownSent = sentProbe && hooks.callWndProc;
+                    if (!hooks.teardownSent) {
+                        sentProbe = nullptr;
+                    }
+                }
+            } else if (hooks.teardownWindow && RemoveThreadMessageHooks(hooks)) {
+                window = hooks.teardownWindow;
+            }
+        }
+
+        if (sentProbe && !SendNotifyMessageW(sentProbe, WM_NULL, CallbackTeardownMarker(), 0)) {
+            std::lock_guard lock(g_messageHooksMutex);
+            auto it = g_messageHooks.find(id);
+            if (it != g_messageHooks.end() && it->second.owner == owner) {
+                it->second.teardownSent = false;
+            }
+        }
+
+        const DWORD elapsed = GetTickCount() - start;
+        // No callback can still be in its epilogue when the owner handles a
+        // sent message after unhooking and the last ModRef decrement.
+        if (!readyToAcknowledge || !window || g_modRefCount != 0 || elapsed >= budget ||
+            GetWindowThreadProcessId(window, nullptr) != id ||
+            !SendMessageTimeoutW(window, WM_NULL, 0, 0,
+                                 SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
+                                 std::min<DWORD>(50, budget - elapsed), nullptr)) {
+            complete = false;
+            continue;
+        }
+
+        SendNotifyMessageW(window, WM_CLOSE, 0, 0);
+        std::lock_guard lock(g_messageHooksMutex);
+        auto it = g_messageHooks.find(id);
+        if (it != g_messageHooks.end() && it->second.owner == owner) {
+            it->second.acknowledged = true;
+        }
+    }
+
+    std::lock_guard lock(g_messageHooksMutex);
+    return complete && !g_untrackedCallbackThread && g_modRefCount == 0 &&
+           std::all_of(g_messageHooks.begin(), g_messageHooks.end(), [](const auto& entry) {
+               const auto& hooks = entry.second;
+               return hooks.acknowledged ||
+                      WaitForSingleObject(hooks.owner.get(), 0) == WAIT_OBJECT_0;
+           });
 }
 
 // Settings changes can add or remove the need to intercept sent messages.
@@ -384,11 +617,11 @@ void RefreshCallWndProcHooks() {
         return;
     }
     std::lock_guard<std::mutex> lock(g_messageHooksMutex);
+    if (g_uninitializing) {
+        return;
+    }
     for (auto& [threadId, hooks] : g_messageHooks) {
-        if (hooks.callWndProc) {
-            UnhookWindowsHookEx(hooks.callWndProc);
-            hooks.callWndProc = nullptr;
-        }
+        RemoveMessageHook(hooks.callWndProc);
     }
 }
 

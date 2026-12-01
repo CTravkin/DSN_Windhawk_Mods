@@ -7,17 +7,13 @@ std::mutex g_modLogMutex;
 std::atomic<int> g_modRefCount;
 static thread_local unsigned g_runningModCallbacks;
 static thread_local bool g_callbackThreadRecorded;
-static std::mutex g_callbackThreadsMutex;
-static std::unordered_set<DWORD> g_callbackThreads;
 static std::atomic<bool> g_deferredTeardown;
 static bool g_modPinnedForTeardown;
 
 ModRef::ModRef() {
     ++g_modRefCount;
     if (!g_callbackThreadRecorded) {
-        std::lock_guard lock(g_callbackThreadsMutex);
-        g_callbackThreads.insert(GetCurrentThreadId());
-        g_callbackThreadRecorded = true;
+        g_callbackThreadRecorded = RecordModCallbackThread();
     }
     duringShutdown = g_uninitializing;
     if (!duringShutdown) {
@@ -134,11 +130,15 @@ bool IsModTeardownRequest(LPARAM token) {
     // A sent message can arrive inside a modal loop or a reentrant window
     // procedure while an earlier callback on this thread is still mutating
     // the same window. Retry after that callback has returned.
-    return MatchesModTeardownToken(token) && g_runningModCallbacks == 0;
+    return MatchesModTeardownToken(token) && CanTeardownOnCurrentThread();
 }
 
 bool MatchesModTeardownToken(LPARAM token) {
     return token == TeardownToken() && g_uninitializing;
+}
+
+bool CanTeardownOnCurrentThread() {
+    return g_runningModCallbacks == 0;
 }
 
 static void SendWindowTeardown(const WindowTeardown& request, DWORD timeout) {
@@ -153,88 +153,28 @@ static void SendWindowTeardown(const WindowTeardown& request, DWORD timeout) {
                         timeout, nullptr);
 }
 
-static BOOL CALLBACK RememberCallbackThreadWindow(HWND hwnd, LPARAM output) {
-    *reinterpret_cast<HWND*>(output) = hwnd;
-    return FALSE;
-}
-
-static HWND FindCallbackThreadWindow(DWORD thread) {
-    HWND window = nullptr;
-    EnumThreadWindows(thread, RememberCallbackThreadWindow,
-                      reinterpret_cast<LPARAM>(&window));
-    if (window) {
-        return window;
-    }
-    for (HWND candidate = nullptr;
-         (candidate = FindWindowExW(HWND_MESSAGE, candidate, nullptr, nullptr));) {
-        if (GetWindowThreadProcessId(candidate, nullptr) == thread) {
-            return candidate;
-        }
-    }
-    return nullptr;
-}
-
-static bool AcknowledgeCallbackReturns(DWORD start, DWORD budget) {
-    std::vector<DWORD> threads;
-    {
-        std::lock_guard lock(g_callbackThreadsMutex);
-        threads.assign(g_callbackThreads.begin(), g_callbackThreads.end());
-    }
-    for (DWORD id : threads) {
-        if (id == GetCurrentThreadId()) {
-            continue;
-        }
-        HANDLE thread = OpenThread(SYNCHRONIZE | THREAD_QUERY_LIMITED_INFORMATION, FALSE, id);
-        if (!thread) {
-            if (GetLastError() == ERROR_INVALID_PARAMETER) {
-                continue;  // the thread exited
-            }
-            return false;
-        }
-        const DWORD process = GetProcessIdOfThread(thread);
-        if (WaitForSingleObject(thread, 0) == WAIT_OBJECT_0 ||
-            (process && process != GetCurrentProcessId())) {
-            CloseHandle(thread);
-            continue;
-        }
-        const HWND window = process ? FindCallbackThreadWindow(id) : nullptr;
-        const DWORD elapsed = GetTickCount() - start;
-        // The last ModRef decrement precedes the callback's return. An owner
-        // that processes this message after the count reached zero has left
-        // that epilogue. Without an acknowledgment, take the retained path.
-        const bool acknowledged = window && elapsed < budget &&
-            GetWindowThreadProcessId(window, nullptr) == id &&
-            SendMessageTimeoutW(window, WM_NULL, 0, 0,
-                                SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
-                                std::min<DWORD>(50, budget - elapsed), nullptr);
-        const bool exited = WaitForSingleObject(thread, 0) == WAIT_OBJECT_0;
-        CloseHandle(thread);
-        if (!acknowledged && !exited) {
-            return false;
-        }
-    }
-    return g_modRefCount == 0;
-}
-
 static void FinishWindowTeardown() {
     for (;;) {
         const auto pending = PendingWindowTeardowns();
         if (pending.empty()) {
             break;
         }
+        AcknowledgeCallbackReturns(GetTickCount(), 50, false);
         for (const WindowTeardown& request : pending) {
             SendWindowTeardown(request, 50);
         }
         Sleep(100);
     }
     RestoreAllUncovered();
-    while (g_modRefCount != 0) {
+    for (;;) {
+        const bool ready = ModThreadsStopped() && UnregisterCaptionPanelClass();
+        if (AcknowledgeCallbackReturns(GetTickCount(), 50, ready)) {
+            break;
+        }
         Sleep(100);
     }
+    RemoveMessageHooks();
     JoinModThreads();
-    while (!UnregisterCaptionPanelClass()) {
-        Sleep(100);
-    }
 }
 
 static DWORD WINAPI DeferredWindowTeardownThread(void*) {
@@ -309,8 +249,8 @@ void Wh_ModBeforeUninit() {
         g_uninitializing = true;
     }
 
-    // Take our hook procedures out before the DLL goes away.
-    RemoveMessageHooks();
+    // The message hooks now only service owner-thread cleanup. They are
+    // detached before the final acknowledgment in Wh_ModUninit.
     ShutdownKeyboardServer();
     ShutdownDesktopThread();
 
@@ -359,9 +299,10 @@ void Wh_ModUninit() {
     constexpr DWORD waitBudget = 200;
     const DWORD start = GetTickCount();
     do {
-        if (g_modRefCount == 0 && ModThreadsStopped() &&
-            PendingWindowTeardowns().empty() && !HasUncoveredWindows() &&
-            UnregisterCaptionPanelClass() && AcknowledgeCallbackReturns(start, waitBudget)) {
+        const bool ready = ModThreadsStopped() && PendingWindowTeardowns().empty() &&
+                           !HasUncoveredWindows() && UnregisterCaptionPanelClass();
+        if (AcknowledgeCallbackReturns(start, waitBudget, ready)) {
+            RemoveMessageHooks();
             JoinModThreads();
             return;
         }

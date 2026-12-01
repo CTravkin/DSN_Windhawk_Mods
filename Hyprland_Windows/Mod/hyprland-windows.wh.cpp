@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.6
+// @version         1.10.7
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 140
+// Build: 141
 
 // ==WindhawkModReadme==
 /*
@@ -26,8 +26,8 @@ Window handling the way Hyprland does it, on Windows.
   whichever corner is closest to the cursor. With a setting turned on,
   **Win + Alt + left mouse button** does the same, which a touchpad can hold
   through a drag.
-* **Win + mouse wheel** - make a window larger or smaller, around its center or
-  the cursor; two fingers on a touchpad do it too.
+* **Win + mouse wheel** - scale a resizable window around its center or the
+  cursor. Two-finger scrolling works on a touchpad.
 * **Win + double click** - maximize a window, or restore it. The title bar is
   gone, so the double click that used to be on it now works anywhere on the
   window; the settings offer other things for it to do.
@@ -165,7 +165,7 @@ feedback is welcome.
   - wheel: true
     $name: Resize with modifier + mouse wheel
     $description: >-
-      Hold the drag modifier and scroll over a window to resize it
+      Hold the drag modifier and scroll over a resizable window
   - wheelStep: 10
     $name: Wheel resize step
     $description: Resize step per wheel notch, as a percentage
@@ -461,6 +461,9 @@ bool StartModThread(LPTHREAD_START_ROUTINE proc,
 HANDLE CreateModReadyEvent(HANDLE* workerReady);
 bool MatchesModTeardownToken(LPARAM token);
 bool IsModTeardownRequest(LPARAM token);
+bool CanTeardownOnCurrentThread();
+bool RecordModCallbackThread();
+bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowledge);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Animation
@@ -661,8 +664,6 @@ void AnimateBorderColor(HWND hwnd, bool active);
 void CancelBorderFade(HWND hwnd);
 void FinishBorderFades();
 void ApplyCorners(HWND hwnd);
-void ApplyDwmAttributes(HWND hwnd);
-void RestoreDwmAttributes(HWND hwnd);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Hiding / restoring the title bar
@@ -694,8 +695,6 @@ bool CanAutomaticallyHide(HWND hwnd);
 bool HasManuallyShownWindows();
 void ForgetManuallyShownWindow(HWND hwnd);
 void TrackFramelessEdgeChild(HWND child);
-void MarkDwmTouched(HWND hwnd);
-bool IsDwmTouched(HWND hwnd);
 std::vector<HWND> SnapshotFramelessWindows();
 std::vector<HWND> SnapshotAutoHiddenWindows();
 void RefreshFrame(HWND hwnd);
@@ -819,6 +818,7 @@ void RequestDrag(HWND root, WPARAM kind, POINT pt);
 extern thread_local bool g_swallowButtonUp[2];  // [0] = left, [1] = right
 bool HandleDragRequest(MSG* msg);
 bool HandleScaleTimer(const MSG* msg);
+void CancelPendingScale();
 // After a drag: the left button the loop needed held, let go again.
 void ReleaseForcedLeftButton();
 // Alt, kept from a move loop that would take it for a snap modifier.
@@ -2214,7 +2214,7 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
         case WM_TIMER: {
             if (panel->pressed != WindowAction::None &&
                 (message == WM_MOUSEMOVE ? !(wp & MK_LBUTTON) :
-                 !(GetAsyncKeyState(VK_LBUTTON) & 0x8000))) {
+                 !(GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000))) {
                 CancelCaptionPanelPress(*panel);
                 if (!IsLiveCaptionPanel(*panel)) {
                     return 0;
@@ -2473,8 +2473,7 @@ void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
 ////////////////////////////////////////////////////////////////////////////////
 // Mod/Source/decorations.cpp
 ////////////////////////////////////////////////////////////////////////////////
-// DWM decorations (border color, corner preference) of frameless windows, and
-// the fade from one border color to the other when focus moves.
+// DWM border color and the fade between colors when focus moves.
 //
 // Anything set here has to be written back as the system default when the
 // setting is cleared, not merely skipped: the window keeps whatever was last
@@ -2785,35 +2784,6 @@ void FinishBorderFades() {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// Corners
-
-void ApplyCorners(HWND hwnd) {
-    int corners = g_settings.corners;
-    if (corners == DWMWCP_DEFAULT && !IsDwmTouched(hwnd)) {
-        return;
-    }
-    DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners,
-                          sizeof(corners));
-    if (corners != DWMWCP_DEFAULT) {
-        MarkDwmTouched(hwnd);
-    }
-}
-
-void ApplyDwmAttributes(HWND hwnd) {
-    RefreshBorderColor(hwnd);
-    ApplyCorners(hwnd);
-}
-
-// The corners go back with the title bar; the border color is decided by
-// whether the window is still one the colors apply to, which is not the same
-// question any more.
-void RestoreDwmAttributes(HWND hwnd) {
-    int corners = DWMWCP_DEFAULT;
-    DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners,
-                          sizeof(corners));
-}
-
-////////////////////////////////////////////////////////////////////////////////
 // Mod/Source/titlebar.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Hiding and restoring a window's title bar, and the per-window
@@ -2821,9 +2791,14 @@ void RestoreDwmAttributes(HWND hwnd) {
 
 UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
 
+struct CornerOverride {
+    DWM_WINDOW_CORNER_PREFERENCE original = DWMWCP_DEFAULT;
+    DWM_WINDOW_CORNER_PREFERENCE applied = DWMWCP_DEFAULT;
+};
+
 struct FramelessState {
     ULONGLONG id = 0;
-    bool dwmTouched = false;
+    CornerOverride corners;
     // The current automatic policy can restore this window if it stops matching.
     bool autoHidden = false;
     // Style bits removed from the window (KeepMenu mode), restored later.
@@ -3107,18 +3082,45 @@ static void RemoveEdgeChildren(HWND root) {
     }
 }
 
-void MarkDwmTouched(HWND hwnd) {
-    std::lock_guard<std::mutex> lock(g_windowsMutex);
-    auto it = g_windows.find(hwnd);
-    if (it != g_windows.end()) {
-        it->second.dwmTouched = true;
-    }
+static bool ReadWindowCorners(HWND hwnd, DWM_WINDOW_CORNER_PREFERENCE* corners) {
+    return SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                           corners, sizeof(*corners)));
 }
 
-bool IsDwmTouched(HWND hwnd) {
-    std::lock_guard<std::mutex> lock(g_windowsMutex);
-    auto it = g_windows.find(hwnd);
-    return it != g_windows.end() && it->second.dwmTouched;
+static bool WriteWindowCorners(HWND hwnd, DWM_WINDOW_CORNER_PREFERENCE corners) {
+    return SUCCEEDED(DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                           &corners, sizeof(corners)));
+}
+
+void ApplyCorners(HWND hwnd) {
+    const auto wanted = static_cast<DWM_WINDOW_CORNER_PREFERENCE>(g_settings.corners.load());
+    std::lock_guard lock(g_windowsMutex);
+    const auto it = g_windows.find(hwnd);
+    if (g_uninitializing || it == g_windows.end()) {
+        return;
+    }
+
+    auto& corners = it->second.corners;
+    if (wanted == DWMWCP_DEFAULT && corners.applied == DWMWCP_DEFAULT) {
+        return;
+    }
+    DWM_WINDOW_CORNER_PREFERENCE current{};
+    if (!ReadWindowCorners(hwnd, &current)) {
+        return;
+    }
+    if (current != corners.applied) {
+        corners = {};  // the application changed its preference
+    }
+    if (wanted == DWMWCP_DEFAULT) {
+        if (corners.applied != DWMWCP_DEFAULT && WriteWindowCorners(hwnd, corners.original)) {
+            corners = {};
+        }
+    } else if (current != wanted && WriteWindowCorners(hwnd, wanted)) {
+        if (corners.applied == DWMWCP_DEFAULT) {
+            corners.original = current;
+        }
+        corners.applied = wanted;
+    }
 }
 
 
@@ -3256,9 +3258,29 @@ struct TopEdgeSystemMenu {
     HWND hwnd;
     HMENU original;
     HMENU display;
+    bool skipNativeMenuInit = false;
+    bool skipNativePopupInit = false;
 };
 
 static thread_local TopEdgeSystemMenu* g_topEdgeMenu;
+
+// The frameless subclass pins the mod for the lifetime of this callback.
+static LRESULT CALLBACK TopEdgeMenuSubclassProc(HWND hwnd, UINT message,
+                                               WPARAM wp, LPARAM lp,
+                                               UINT_PTR id, DWORD_PTR) {
+    if (message == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, TopEdgeMenuSubclassProc, id);
+    } else if (auto* popup = g_topEdgeMenu; popup && popup->hwnd == hwnd &&
+               wp == reinterpret_cast<WPARAM>(popup->original)) {
+        // The app already initialized this menu. Leave all other native
+        // notifications in place, including initialization of its submenus.
+        if ((message == WM_INITMENU && std::exchange(popup->skipNativeMenuInit, false)) ||
+            (message == WM_INITMENUPOPUP && std::exchange(popup->skipNativePopupInit, false))) {
+            return 0;
+        }
+    }
+    return DefSubclassProc(hwnd, message, wp, lp);
+}
 
 static bool IsStandardSystemMenuItem(const MENUITEMINFOW& item) {
     if (item.fType == MFT_SEPARATOR) {
@@ -3348,7 +3370,9 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, ULONGLONG id) {
         return !g_uninitializing && FramelessWindowId(hwnd) == id &&
                GetSystemMenu(hwnd, FALSE) == original;
     };
-    if (CanCopySystemMenu(original)) {
+    const bool manualInit = CanCopySystemMenu(original) &&
+        SetWindowSubclass(hwnd, TopEdgeMenuSubclassProc, kSubclassId, 0);
+    if (manualInit) {
         // Let the application update its original menu before the snapshot.
         // Styling the detached popup leaves every native command untouched.
         SendMessageW(hwnd, WM_INITMENU, reinterpret_cast<WPARAM>(original), 0);
@@ -3360,28 +3384,32 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, ULONGLONG id) {
             copy = CopySystemMenuForTopEdge(hwnd, original);
         }
     }
-    if (!stillOwnsMenu()) {
-        if (copy) {
-            DestroyMenu(copy);
-        }
-        g_topEdgeMenu = nullptr;
-        return;
-    }
-    if (copy) {
-        popup.display = copy;
-    }
 
-    // Complex menus depend on their original handles, notifications and
-    // owner-drawn data. Show those in place and validate the returned command.
-    MENUINFO menuInfo{sizeof(menuInfo), MIM_STYLE};
-    const bool notifyByPosition = !copy && GetMenuInfo(original, &menuInfo) &&
-                                  (menuInfo.dwStyle & MNS_NOTIFYBYPOS);
-    const UINT alignment = GetSystemMetrics(SM_MENUDROPALIGNMENT)
-                               ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
-    const UINT command = TrackPopupMenuEx(
-        popup.display, (notifyByPosition ? 0 : TPM_RETURNCMD) |
-            (copy ? TPM_NONOTIFY : 0) | TPM_RIGHTBUTTON | alignment,
-        GET_X_LPARAM(click), GET_Y_LPARAM(click), hwnd, nullptr);
+    bool notifyByPosition = false;
+    UINT command = 0;
+    if (stillOwnsMenu()) {
+        if (copy) {
+            popup.display = copy;
+        } else if (manualInit) {
+            popup.skipNativeMenuInit = true;
+            popup.skipNativePopupInit = true;
+        }
+
+        // Complex menus depend on their original handles, notifications and
+        // owner-drawn data. Show those in place and validate the returned command.
+        MENUINFO menuInfo{sizeof(menuInfo), MIM_STYLE};
+        notifyByPosition = !copy && GetMenuInfo(original, &menuInfo) &&
+                           (menuInfo.dwStyle & MNS_NOTIFYBYPOS);
+        const UINT alignment = GetSystemMetrics(SM_MENUDROPALIGNMENT)
+                                   ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+        command = TrackPopupMenuEx(
+            popup.display, (notifyByPosition ? 0 : TPM_RETURNCMD) |
+                (copy ? TPM_NONOTIFY : 0) | TPM_RIGHTBUTTON | alignment,
+            GET_X_LPARAM(click), GET_Y_LPARAM(click), hwnd, nullptr);
+    }
+    if (manualInit) {
+        RemoveWindowSubclass(hwnd, TopEdgeMenuSubclassProc, kSubclassId);
+    }
     if (copy) {
         DestroyMenu(copy);
         if (stillOwnsMenu()) {
@@ -3689,7 +3717,8 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
     if (FramelessWindowId(hwnd) != id || g_uninitializing) {
         return false;
     }
-    ApplyDwmAttributes(hwnd);
+    RefreshBorderColor(hwnd);
+    ApplyCorners(hwnd);
     if (FramelessWindowId(hwnd) != id || g_uninitializing) {
         return false;
     }
@@ -3732,8 +3761,10 @@ void RestoreFrame(HWND hwnd) {
             return;
         }
     }
-    if (state.dwmTouched) {
-        RestoreDwmAttributes(hwnd);
+    DWM_WINDOW_CORNER_PREFERENCE currentCorners{};
+    if (state.corners.applied != DWMWCP_DEFAULT &&
+        ReadWindowCorners(hwnd, &currentCorners) && currentCorners == state.corners.applied) {
+        WriteWindowCorners(hwnd, state.corners.original);
     }
     RefreshBorderColor(hwnd);
     RefreshFrame(hwnd);
@@ -4193,17 +4224,21 @@ LRESULT CALLBACK LowLevelKeyboardProc(int code, WPARAM wParam, LPARAM lParam) {
             input[2].ki.wVk = (WORD)info->vkCode;
             input[2].ki.dwFlags = KEYEVENTF_KEYUP;
             input[2].ki.dwExtraInfo = kInjectedMarker;
-            SendInput(ARRAYSIZE(input), input, sizeof(INPUT));
-            // The shell's mask, armed on this process's word, never sees
-            // this release go by: it is told.
-            if (IsElevatedProcess()) {
-                HWND shell = FindKeyboardServer();
-                if (shell && shell != g_keyboardServer) {
-                    PostMessageW(shell, kMaskStandDown,
-                                 isWin ? kMaskForWin : kMaskForAlt, 0);
+            const UINT inserted = SendInput(ARRAYSIZE(input), input, sizeof(INPUT));
+            if (inserted == ARRAYSIZE(input)) {
+                // The shell's mask never sees the physical release on this path.
+                if (IsElevatedProcess()) {
+                    HWND shell = FindKeyboardServer();
+                    if (shell && shell != g_keyboardServer) {
+                        PostMessageW(shell, kMaskStandDown,
+                                     isWin ? kMaskForWin : kMaskForAlt, 0);
+                    }
                 }
+                return 1;
             }
-            return 1;  // swallow the physical key-up
+            if (inserted == 1) {
+                SendInput(1, &input[1], sizeof(INPUT));  // release the masking key
+            }
         }
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
@@ -5812,12 +5847,16 @@ struct PendingScale {
 thread_local PendingScale g_pendingScale;
 thread_local DWORD g_lastScaleStep;
 
-void TakeScaleStep() {
-    PendingScale step = g_pendingScale;
-    if (step.timer) {
-        KillTimer(nullptr, step.timer);
+void CancelPendingScale() {
+    if (g_pendingScale.timer) {
+        KillTimer(nullptr, g_pendingScale.timer);
     }
     g_pendingScale = {};
+}
+
+void TakeScaleStep() {
+    PendingScale step = g_pendingScale;
+    CancelPendingScale();
     g_lastScaleStep = GetTickCount();
     if (step.root && step.delta && !g_uninitializing) {
         ScaleWindow(step.root, step.delta);
@@ -6675,7 +6714,8 @@ bool HandleShortcutButtonUp(const MSG* msg) {
 // The modifier and the wheel: the window grows or shrinks around its center
 
 bool CanScale(HWND root) {
-    return IsFrameWindow(root) && !IsZoomed(root) && !IsIconic(root);
+    return IsFrameWindow(root) && (GetWindowLongPtrW(root, GWL_STYLE) & WS_THICKFRAME) &&
+           !IsZoomed(root) && !IsIconic(root);
 }
 
 // Where the steps so far have taken the window, unrounded. The window itself
@@ -8327,17 +8367,60 @@ void ProcessRetrievedMessage(MSG* msg) {
 // the app by DM_POINTERHITTEST, sent too (mouse.cpp). Native caption drags
 // attach the shared snap handler on entry and start fading at the first move.
 struct ThreadHooks {
+    std::shared_ptr<void> owner;
     HHOOK getMessage = nullptr;
     HHOOK callWndProc = nullptr;
+    HWND teardownWindow = nullptr;
+    bool teardownPosted = false;
+    bool teardownSent = false;
+    bool preparingTeardown = false;
+    bool acknowledged = false;
 };
 
 std::mutex g_messageHooksMutex;
 std::unordered_map<DWORD, ThreadHooks> g_messageHooks;
+static bool g_untrackedCallbackThread;
 
 // Set once per thread, so the common case - a thread that has its hook
 // already - costs nothing. With "*" as the include pattern this runs for every
 // window every application ever creates.
 thread_local bool g_messageHookAttempted;
+
+static WPARAM CallbackTeardownMarker() {
+    return reinterpret_cast<WPARAM>(&g_messageHooks);
+}
+
+static void PrepareCallbackThreadTeardown(bool sent) {
+    const DWORD id = GetCurrentThreadId();
+    {
+        std::lock_guard lock(g_messageHooksMutex);
+        const auto it = g_messageHooks.find(id);
+        if (it == g_messageHooks.end()) {
+            return;
+        }
+        auto& hooks = it->second;
+        bool& requested = sent ? hooks.teardownSent : hooks.teardownPosted;
+        if (!requested) {
+            return;
+        }
+        requested = false;
+        if (hooks.teardownWindow || hooks.preparingTeardown ||
+            !CanTeardownOnCurrentThread()) {
+            return;
+        }
+        hooks.preparingTeardown = true;
+    }
+
+    CancelPendingScale();
+    // The system owns this window procedure. A sent message can prove the
+    // owner left our removed hooks even if the app has no windows.
+    HWND window = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0,
+                                 HWND_MESSAGE, nullptr, nullptr, nullptr);
+    std::lock_guard lock(g_messageHooksMutex);
+    auto& hooks = g_messageHooks.at(id);
+    hooks.preparingTeardown = false;
+    hooks.teardownWindow = window;
+}
 
 LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
     ModRef ref;  // the image must not go away under this procedure
@@ -8348,7 +8431,15 @@ LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
     // we must not consume it.
     if (code == HC_ACTION && (wParam & PM_REMOVE) && lParam) {
         auto* msg = reinterpret_cast<MSG*>(lParam);
-        if (!g_uninitializing) {
+        if (g_uninitializing) {
+            if (!msg->hwnd && msg->message == WM_NULL &&
+                msg->wParam == CallbackTeardownMarker()) {
+                msg->wParam = 0;
+                PrepareCallbackThreadTeardown(false);
+            } else if (msg->message == WM_TIMER && HandleScaleTimer(msg)) {
+                msg->message = WM_NULL;
+            }
+        } else {
             ProcessRetrievedMessage(msg);
         }
     }
@@ -8364,8 +8455,14 @@ bool CallWndProcHookWanted() {
 LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
     ModRef ref;  // the image must not go away under this procedure
 
-    if (code == HC_ACTION && lParam && !g_uninitializing) {
+    if (code == HC_ACTION && lParam) {
         auto* sent = reinterpret_cast<CWPSTRUCT*>(lParam);
+        if (g_uninitializing) {
+            if (sent->message == WM_NULL && sent->wParam == CallbackTeardownMarker()) {
+                PrepareCallbackThreadTeardown(true);
+            }
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        }
         switch (sent->message) {
             case WM_WINDOWPOSCHANGED:
                 if (sent->lParam &&
@@ -8419,14 +8516,54 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
-// Callers hold g_messageHooksMutex, which is also what keeps an installation
-// from slipping past the removal at uninit.
+// Holding the thread object prevents an old registration from being mistaken
+// for a fresh thread that happens to get the same ID.
+static ThreadHooks* RegisterCallbackThreadLocked(DWORD id) {
+    auto it = g_messageHooks.find(id);
+    if (it != g_messageHooks.end()) {
+        const DWORD wait = WaitForSingleObject(it->second.owner.get(), 0);
+        if (wait != WAIT_OBJECT_0) {
+            return wait == WAIT_TIMEOUT ? &it->second : nullptr;
+        }
+    }
+    std::erase_if(g_messageHooks, [](const auto& entry) {
+        return WaitForSingleObject(entry.second.owner.get(), 0) == WAIT_OBJECT_0;
+    });
+    HANDLE owner = OpenThread(SYNCHRONIZE | THREAD_QUERY_LIMITED_INFORMATION,
+                              FALSE, id);
+    if (!owner || GetProcessIdOfThread(owner) != GetCurrentProcessId() ||
+        WaitForSingleObject(owner, 0) != WAIT_TIMEOUT) {
+        if (owner) {
+            CloseHandle(owner);
+        }
+        return nullptr;
+    }
+    auto& hooks = g_messageHooks[id];
+    hooks.owner = std::shared_ptr<void>(owner, CloseHandle);
+    return &hooks;
+}
+
+bool RecordModCallbackThread() {
+    std::lock_guard lock(g_messageHooksMutex);
+    if (RegisterCallbackThreadLocked(GetCurrentThreadId())) {
+        return true;
+    }
+    g_untrackedCallbackThread = true;
+    return false;
+}
+
+// Callers hold g_messageHooksMutex. Publish the owner before allowing Windows
+// to enter either callback, including its first call before ModRef starts.
 void InstallMessageHookLocked(DWORD threadId) {
     if (g_uninitializing) {
         return;
     }
+    auto* registered = RegisterCallbackThreadLocked(threadId);
+    if (!registered) {
+        return;
+    }
     // A thread hook on a thread of this process wants no module handle.
-    ThreadHooks& hooks = g_messageHooks[threadId];
+    ThreadHooks& hooks = *registered;
     if (!hooks.getMessage) {
         hooks.getMessage =
             SetWindowsHookExW(WH_GETMESSAGE, GetMessageProc, nullptr, threadId);
@@ -8451,26 +8588,8 @@ void InstallMessageHookForThread() {
     }
     g_messageHookAttempted = true;
 
-    std::lock_guard<std::mutex> lock(g_messageHooksMutex);
-    // Windows reuses the IDs of threads that have ended, and File Explorer
-    // ends the thread of every folder window that closes. An entry for this
-    // ID can be one such thread's, whose hooks went with it - and taking it
-    // for this thread's left the window with no hook at all. So whatever is
-    // there is taken off and the hooks are put in afresh: taking off a dead
-    // thread's hook does nothing, and one this thread was given when the mod
-    // was loaded comes straight back.
-    DWORD threadId = GetCurrentThreadId();
-    auto it = g_messageHooks.find(threadId);
-    if (it != g_messageHooks.end()) {
-        if (it->second.getMessage) {
-            UnhookWindowsHookEx(it->second.getMessage);
-        }
-        if (it->second.callWndProc) {
-            UnhookWindowsHookEx(it->second.callWndProc);
-        }
-        g_messageHooks.erase(it);
-    }
-    InstallMessageHookLocked(threadId);
+    std::lock_guard lock(g_messageHooksMutex);
+    InstallMessageHookLocked(GetCurrentThreadId());
 }
 
 // Covers the threads that already had windows when the mod was loaded; threads
@@ -8491,17 +8610,171 @@ void InstallMessageHooks() {
     EnumWindows(InstallHookEnumProc, (LPARAM)GetCurrentProcessId());
 }
 
+static bool RemoveMessageHook(HHOOK& hook) {
+    if (hook && !UnhookWindowsHookEx(hook) &&
+        GetLastError() != ERROR_INVALID_HOOK_HANDLE) {
+        return false;
+    }
+    hook = nullptr;
+    return true;
+}
+
+static bool RemoveThreadMessageHooks(ThreadHooks& hooks) {
+    const bool removedSent = RemoveMessageHook(hooks.callWndProc);
+    const bool removedPosted = RemoveMessageHook(hooks.getMessage);
+    return removedSent && removedPosted;
+}
+
 void RemoveMessageHooks() {
-    std::lock_guard<std::mutex> lock(g_messageHooksMutex);
-    for (const auto& [threadId, hooks] : g_messageHooks) {
-        if (hooks.getMessage) {
-            UnhookWindowsHookEx(hooks.getMessage);
-        }
-        if (hooks.callWndProc) {
-            UnhookWindowsHookEx(hooks.callWndProc);
+    std::lock_guard lock(g_messageHooksMutex);
+    for (auto& [id, hooks] : g_messageHooks) {
+        RemoveThreadMessageHooks(hooks);
+    }
+    if (g_uninitializing) {
+        g_messageHooks.clear();
+    }
+}
+
+struct CallbackWindowSearch {
+    DWORD owner;
+    HWND window = nullptr;
+};
+
+static BOOL CALLBACK FindCallbackChildWindow(HWND hwnd, LPARAM param) {
+    auto& search = *reinterpret_cast<CallbackWindowSearch*>(param);
+    if (GetWindowThreadProcessId(hwnd, nullptr) != search.owner) {
+        return TRUE;
+    }
+    search.window = hwnd;
+    return FALSE;
+}
+
+static BOOL CALLBACK FindCallbackWindowTree(HWND hwnd, LPARAM param) {
+    if (FindCallbackChildWindow(hwnd, param)) {
+        EnumChildWindows(hwnd, FindCallbackChildWindow, param);
+    }
+    return !reinterpret_cast<CallbackWindowSearch*>(param)->window;
+}
+
+static HWND FindCallbackThreadWindow(DWORD id) {
+    CallbackWindowSearch search{id};
+    auto param = reinterpret_cast<LPARAM>(&search);
+    EnumThreadWindows(id, FindCallbackChildWindow, param);
+    if (!search.window) {
+        for (HWND candidate = nullptr;
+             (candidate = FindWindowExW(HWND_MESSAGE, candidate, nullptr, nullptr));) {
+            if (!FindCallbackWindowTree(candidate, param)) {
+                break;
+            }
         }
     }
-    g_messageHooks.clear();
+    if (!search.window) {
+        EnumWindows(FindCallbackWindowTree, param);
+    }
+    return search.window;
+}
+
+bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowledge) {
+    std::vector<std::pair<DWORD, std::shared_ptr<void>>> owners;
+    {
+        std::lock_guard lock(g_messageHooksMutex);
+        for (const auto& [id, hooks] : g_messageHooks) {
+            if (!hooks.acknowledged) {
+                owners.emplace_back(id, hooks.owner);
+            }
+        }
+    }
+
+    bool complete = readyToAcknowledge;
+    for (const auto& [id, owner] : owners) {
+        if (WaitForSingleObject(owner.get(), 0) == WAIT_OBJECT_0) {
+            continue;
+        }
+
+        HWND window = nullptr;
+        HWND sentProbe = nullptr;
+        {
+            std::lock_guard lock(g_messageHooksMutex);
+            const auto it = g_messageHooks.find(id);
+            if (it == g_messageHooks.end() || it->second.owner != owner) {
+                // This thread exited and a callback recorded its successor.
+                continue;
+            }
+            auto& hooks = it->second;
+            if (id == GetCurrentThreadId()) {
+                CancelPendingScale();
+                hooks.acknowledged = RemoveThreadMessageHooks(hooks) &&
+                                     readyToAcknowledge;
+                complete &= hooks.acknowledged;
+                continue;
+            }
+
+            if (!hooks.teardownWindow && !hooks.preparingTeardown) {
+                // ModRef also covers callbacks without a regular message
+                // hook. Give those owners the same queue rendezvous.
+                if (!hooks.getMessage) {
+                    hooks.getMessage = SetWindowsHookExW(WH_GETMESSAGE, GetMessageProc,
+                                                         nullptr, id);
+                }
+                const bool alreadyPosted = hooks.teardownPosted;
+                if (hooks.getMessage && !hooks.teardownPosted) {
+                    hooks.teardownPosted = PostThreadMessageW(id, WM_NULL,
+                                                              CallbackTeardownMarker(), 0);
+                }
+                if ((alreadyPosted || !hooks.teardownPosted) && !hooks.teardownSent &&
+                    GetTickCount() - start < budget) {
+                    // A filtered queue may skip thread messages, but a
+                    // sent probe can reach the owner through any of its HWNDs.
+                    sentProbe = FindCallbackThreadWindow(id);
+                    if (sentProbe && !hooks.callWndProc) {
+                        hooks.callWndProc = SetWindowsHookExW(WH_CALLWNDPROC, CallWndProc,
+                                                              nullptr, id);
+                    }
+                    hooks.teardownSent = sentProbe && hooks.callWndProc;
+                    if (!hooks.teardownSent) {
+                        sentProbe = nullptr;
+                    }
+                }
+            } else if (hooks.teardownWindow && RemoveThreadMessageHooks(hooks)) {
+                window = hooks.teardownWindow;
+            }
+        }
+
+        if (sentProbe && !SendNotifyMessageW(sentProbe, WM_NULL, CallbackTeardownMarker(), 0)) {
+            std::lock_guard lock(g_messageHooksMutex);
+            auto it = g_messageHooks.find(id);
+            if (it != g_messageHooks.end() && it->second.owner == owner) {
+                it->second.teardownSent = false;
+            }
+        }
+
+        const DWORD elapsed = GetTickCount() - start;
+        // No callback can still be in its epilogue when the owner handles a
+        // sent message after unhooking and the last ModRef decrement.
+        if (!readyToAcknowledge || !window || g_modRefCount != 0 || elapsed >= budget ||
+            GetWindowThreadProcessId(window, nullptr) != id ||
+            !SendMessageTimeoutW(window, WM_NULL, 0, 0,
+                                 SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
+                                 std::min<DWORD>(50, budget - elapsed), nullptr)) {
+            complete = false;
+            continue;
+        }
+
+        SendNotifyMessageW(window, WM_CLOSE, 0, 0);
+        std::lock_guard lock(g_messageHooksMutex);
+        auto it = g_messageHooks.find(id);
+        if (it != g_messageHooks.end() && it->second.owner == owner) {
+            it->second.acknowledged = true;
+        }
+    }
+
+    std::lock_guard lock(g_messageHooksMutex);
+    return complete && !g_untrackedCallbackThread && g_modRefCount == 0 &&
+           std::all_of(g_messageHooks.begin(), g_messageHooks.end(), [](const auto& entry) {
+               const auto& hooks = entry.second;
+               return hooks.acknowledged ||
+                      WaitForSingleObject(hooks.owner.get(), 0) == WAIT_OBJECT_0;
+           });
 }
 
 // Settings changes can add or remove the need to intercept sent messages.
@@ -8511,11 +8784,11 @@ void RefreshCallWndProcHooks() {
         return;
     }
     std::lock_guard<std::mutex> lock(g_messageHooksMutex);
+    if (g_uninitializing) {
+        return;
+    }
     for (auto& [threadId, hooks] : g_messageHooks) {
-        if (hooks.callWndProc) {
-            UnhookWindowsHookEx(hooks.callWndProc);
-            hooks.callWndProc = nullptr;
-        }
+        RemoveMessageHook(hooks.callWndProc);
     }
 }
 
@@ -8606,17 +8879,13 @@ std::mutex g_modLogMutex;
 std::atomic<int> g_modRefCount;
 static thread_local unsigned g_runningModCallbacks;
 static thread_local bool g_callbackThreadRecorded;
-static std::mutex g_callbackThreadsMutex;
-static std::unordered_set<DWORD> g_callbackThreads;
 static std::atomic<bool> g_deferredTeardown;
 static bool g_modPinnedForTeardown;
 
 ModRef::ModRef() {
     ++g_modRefCount;
     if (!g_callbackThreadRecorded) {
-        std::lock_guard lock(g_callbackThreadsMutex);
-        g_callbackThreads.insert(GetCurrentThreadId());
-        g_callbackThreadRecorded = true;
+        g_callbackThreadRecorded = RecordModCallbackThread();
     }
     duringShutdown = g_uninitializing;
     if (!duringShutdown) {
@@ -8733,11 +9002,15 @@ bool IsModTeardownRequest(LPARAM token) {
     // A sent message can arrive inside a modal loop or a reentrant window
     // procedure while an earlier callback on this thread is still mutating
     // the same window. Retry after that callback has returned.
-    return MatchesModTeardownToken(token) && g_runningModCallbacks == 0;
+    return MatchesModTeardownToken(token) && CanTeardownOnCurrentThread();
 }
 
 bool MatchesModTeardownToken(LPARAM token) {
     return token == TeardownToken() && g_uninitializing;
+}
+
+bool CanTeardownOnCurrentThread() {
+    return g_runningModCallbacks == 0;
 }
 
 static void SendWindowTeardown(const WindowTeardown& request, DWORD timeout) {
@@ -8752,88 +9025,28 @@ static void SendWindowTeardown(const WindowTeardown& request, DWORD timeout) {
                         timeout, nullptr);
 }
 
-static BOOL CALLBACK RememberCallbackThreadWindow(HWND hwnd, LPARAM output) {
-    *reinterpret_cast<HWND*>(output) = hwnd;
-    return FALSE;
-}
-
-static HWND FindCallbackThreadWindow(DWORD thread) {
-    HWND window = nullptr;
-    EnumThreadWindows(thread, RememberCallbackThreadWindow,
-                      reinterpret_cast<LPARAM>(&window));
-    if (window) {
-        return window;
-    }
-    for (HWND candidate = nullptr;
-         (candidate = FindWindowExW(HWND_MESSAGE, candidate, nullptr, nullptr));) {
-        if (GetWindowThreadProcessId(candidate, nullptr) == thread) {
-            return candidate;
-        }
-    }
-    return nullptr;
-}
-
-static bool AcknowledgeCallbackReturns(DWORD start, DWORD budget) {
-    std::vector<DWORD> threads;
-    {
-        std::lock_guard lock(g_callbackThreadsMutex);
-        threads.assign(g_callbackThreads.begin(), g_callbackThreads.end());
-    }
-    for (DWORD id : threads) {
-        if (id == GetCurrentThreadId()) {
-            continue;
-        }
-        HANDLE thread = OpenThread(SYNCHRONIZE | THREAD_QUERY_LIMITED_INFORMATION, FALSE, id);
-        if (!thread) {
-            if (GetLastError() == ERROR_INVALID_PARAMETER) {
-                continue;  // the thread exited
-            }
-            return false;
-        }
-        const DWORD process = GetProcessIdOfThread(thread);
-        if (WaitForSingleObject(thread, 0) == WAIT_OBJECT_0 ||
-            (process && process != GetCurrentProcessId())) {
-            CloseHandle(thread);
-            continue;
-        }
-        const HWND window = process ? FindCallbackThreadWindow(id) : nullptr;
-        const DWORD elapsed = GetTickCount() - start;
-        // The last ModRef decrement precedes the callback's return. An owner
-        // that processes this message after the count reached zero has left
-        // that epilogue. Without an acknowledgment, take the retained path.
-        const bool acknowledged = window && elapsed < budget &&
-            GetWindowThreadProcessId(window, nullptr) == id &&
-            SendMessageTimeoutW(window, WM_NULL, 0, 0,
-                                SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
-                                std::min<DWORD>(50, budget - elapsed), nullptr);
-        const bool exited = WaitForSingleObject(thread, 0) == WAIT_OBJECT_0;
-        CloseHandle(thread);
-        if (!acknowledged && !exited) {
-            return false;
-        }
-    }
-    return g_modRefCount == 0;
-}
-
 static void FinishWindowTeardown() {
     for (;;) {
         const auto pending = PendingWindowTeardowns();
         if (pending.empty()) {
             break;
         }
+        AcknowledgeCallbackReturns(GetTickCount(), 50, false);
         for (const WindowTeardown& request : pending) {
             SendWindowTeardown(request, 50);
         }
         Sleep(100);
     }
     RestoreAllUncovered();
-    while (g_modRefCount != 0) {
+    for (;;) {
+        const bool ready = ModThreadsStopped() && UnregisterCaptionPanelClass();
+        if (AcknowledgeCallbackReturns(GetTickCount(), 50, ready)) {
+            break;
+        }
         Sleep(100);
     }
+    RemoveMessageHooks();
     JoinModThreads();
-    while (!UnregisterCaptionPanelClass()) {
-        Sleep(100);
-    }
 }
 
 static DWORD WINAPI DeferredWindowTeardownThread(void*) {
@@ -8908,8 +9121,8 @@ void Wh_ModBeforeUninit() {
         g_uninitializing = true;
     }
 
-    // Take our hook procedures out before the DLL goes away.
-    RemoveMessageHooks();
+    // The message hooks now only service owner-thread cleanup. They are
+    // detached before the final acknowledgment in Wh_ModUninit.
     ShutdownKeyboardServer();
     ShutdownDesktopThread();
 
@@ -8958,9 +9171,10 @@ void Wh_ModUninit() {
     constexpr DWORD waitBudget = 200;
     const DWORD start = GetTickCount();
     do {
-        if (g_modRefCount == 0 && ModThreadsStopped() &&
-            PendingWindowTeardowns().empty() && !HasUncoveredWindows() &&
-            UnregisterCaptionPanelClass() && AcknowledgeCallbackReturns(start, waitBudget)) {
+        const bool ready = ModThreadsStopped() && PendingWindowTeardowns().empty() &&
+                           !HasUncoveredWindows() && UnregisterCaptionPanelClass();
+        if (AcknowledgeCallbackReturns(start, waitBudget, ready)) {
+            RemoveMessageHooks();
             JoinModThreads();
             return;
         }

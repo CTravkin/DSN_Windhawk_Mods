@@ -17,12 +17,15 @@
 //   --shutdown      only delayed cleanup of a window on a busy UI thread
 //   --shutdown-active  same cleanup with the UI blocked inside the subclass chain
 //   --shutdown-responsive  verifies the acknowledged synchronous cleanup path
+//   --shutdown-windowless  verifies teardown and timer cleanup after the last window closes
 static int TestGetIntSetting(PCWSTR format, ...);
 static PCWSTR TestGetStringSetting(PCWSTR format, ...);
 static HWND TestGetForegroundWindow();
 static BOOL TestSystemParametersInfoW(UINT action, UINT param, PVOID data, UINT flags);
 static BOOL TestGetCursorPos(LPPOINT point);
 static SHORT TestGetAsyncKeyState(int key);
+static int TestGetSystemMetrics(int index);
+static UINT TestSendInput(UINT count, LPINPUT inputs, int size);
 
 #define Wh_GetIntSetting TestGetIntSetting
 #define Wh_GetStringSetting TestGetStringSetting
@@ -30,6 +33,8 @@ static SHORT TestGetAsyncKeyState(int key);
 #define SystemParametersInfoW TestSystemParametersInfoW
 #define GetCursorPos TestGetCursorPos
 #define GetAsyncKeyState TestGetAsyncKeyState
+#define GetSystemMetrics TestGetSystemMetrics
+#define SendInput TestSendInput
 #include "../build/hyprland-windows.wh.cpp"
 #undef Wh_GetIntSetting
 #undef Wh_GetStringSetting
@@ -37,6 +42,8 @@ static SHORT TestGetAsyncKeyState(int key);
 #undef SystemParametersInfoW
 #undef GetCursorPos
 #undef GetAsyncKeyState
+#undef GetSystemMetrics
+#undef SendInput
 
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -79,6 +86,9 @@ static thread_local bool g_testHighContrast;
 static thread_local const POINT* g_testDragCursor;
 static thread_local int g_testSnapKey;
 static thread_local bool g_testSnapKeyDown;
+static thread_local bool g_testSwapButtons;
+static thread_local bool g_testPhysicalPrimaryDown;
+static thread_local UINT g_testSendInputResult = static_cast<UINT>(-1);
 
 static HWND TestGetForegroundWindow() {
     return g_testForegroundWindow ? g_testForegroundWindow : GetForegroundWindow();
@@ -101,10 +111,24 @@ static BOOL TestGetCursorPos(LPPOINT point) {
 }
 
 static SHORT TestGetAsyncKeyState(int key) {
+    if (g_testSwapButtons && (key == VK_LBUTTON || key == VK_RBUTTON)) {
+        return key == VK_RBUTTON && g_testPhysicalPrimaryDown ? static_cast<SHORT>(0x8000) : 0;
+    }
     if (g_testDragCursor && key == g_testSnapKey) {
         return g_testSnapKeyDown ? static_cast<SHORT>(0x8000) : 0;
     }
     return GetAsyncKeyState(key);
+}
+
+static int TestGetSystemMetrics(int index) {
+    return index == SM_SWAPBUTTON && g_testSwapButtons ? TRUE : GetSystemMetrics(index);
+}
+
+static UINT TestSendInput(UINT count, LPINPUT inputs, int size) {
+    if (g_testSendInputResult != static_cast<UINT>(-1)) {
+        return g_testSendInputResult;
+    }
+    return SendInput(count, inputs, size);
 }
 
 static int TestGetIntSetting(PCWSTR format, ...) {
@@ -646,7 +670,47 @@ static LRESULT CALLBACK AppCaptionButtonsForTest(HWND hwnd, UINT msg, WPARAM wp,
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
+static void TestCaptionPrimaryButtonTimer() {
+    HWND owner = CreateTestWindow(L"Hypr primary button timer", false, 120, 120);
+    if (!owner || !MakeFrameless(owner, false)) {
+        CHECK(false, "create the primary button timer test owner");
+        if (owner) DestroyWindow(owner);
+        return;
+    }
+
+    const HINSTANCE module = RegisterCaptionPanelClass();
+    HWND window = module ? CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+        kCaptionPanelClass, L"", WS_POPUP, 0, 0, 1, 1, owner, nullptr, module, nullptr) : nullptr;
+    if (window) {
+        const auto panel = std::make_shared<CaptionPanel>(owner, window, nullptr,
+            FramelessWindowId(owner), CaptionPanelLayout{});
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(
+            new std::shared_ptr<CaptionPanel>(panel)));
+        g_captionPanel = panel.get();
+        panel->pressed = WindowAction::Close;
+        panel->updating = true;  // leave layout and painting outside this input test
+        const POINT cursor{};
+        const POINT* previousCursor = std::exchange(g_testDragCursor, &cursor);
+        g_testSwapButtons = g_testPhysicalPrimaryDown = true;
+        SendMessageW(window, WM_TIMER, kCaptionPanelTimer, 0);
+        CHECK(panel->pressed == WindowAction::Close,
+              "panel retains a press while the swapped primary button is held");
+        g_testPhysicalPrimaryDown = false;
+        SendMessageW(window, WM_TIMER, kCaptionPanelTimer, 0);
+        CHECK(panel->pressed == WindowAction::None,
+              "panel clears the press when the swapped primary button is released");
+        g_testSwapButtons = false;
+        g_testDragCursor = previousCursor;
+        DestroyWindow(window);
+    } else {
+        CHECK(false, "create a caption panel for the swapped primary button test");
+    }
+    RestoreFrame(owner);
+    DestroyWindow(owner);
+}
+
 static void TestCaptionPanel() {
+    TestCaptionPrimaryButtonTimer();
     printf("\n== caption buttons on hover ==\n");
     constexpr PCWSTR widthKey = L"titleBar.captionPanelOptions.revealWidth";
     g_testIntSettings[widthKey] = 56;
@@ -1223,10 +1287,14 @@ struct CaptionCommands {
     bool menuState = false;
     bool expectMinimize = true;
     bool disableNativeSizeWhileOpen = false;
+    bool addCustomItemOnInit = false;
+    int menuInit = 0;
+    int popupInit = 0;
     RECT menuRect{};
 };
 
 constexpr UINT_PTR kCaptionMenuTestTimer = 0x100;
+constexpr UINT kDynamicSystemMenuTestItem = 0x1234;
 
 static LRESULT CALLBACK ObserveCaptionCommands(HWND hwnd, UINT message,
                                                WPARAM wp, LPARAM lp,
@@ -1248,9 +1316,19 @@ static LRESULT CALLBACK ObserveCaptionCommands(HWND hwnd, UINT message,
         }
         return 0;
     }
-    if (message == WM_INITMENUPOPUP &&
-        reinterpret_cast<HMENU>(wp) == GetSystemMenu(hwnd, FALSE)) {
-        commands.menu = true;
+    if (message == WM_INITMENU || message == WM_INITMENUPOPUP) {
+        const HMENU menu = GetSystemMenu(hwnd, FALSE);
+        if (reinterpret_cast<HMENU>(wp) == menu) {
+            if (message == WM_INITMENU) {
+                ++commands.menuInit;
+            } else {
+                commands.menu = true;
+                ++commands.popupInit;
+                if (commands.addCustomItemOnInit) {
+                    AppendMenuW(menu, MF_STRING, kDynamicSystemMenuTestItem, L"Dynamic item");
+                }
+            }
+        }
     }
     if (message == WM_ENTERIDLE && wp == MSGF_MENU &&
         GetWindowRect(reinterpret_cast<HWND>(lp), &commands.menuRect)) {
@@ -1388,6 +1466,15 @@ static void TestTopEdgeDrag() {
                       (GetMenuState(systemMenu, SC_MINIMIZE, MF_BYCOMMAND) & MF_GRAYED),
                   "the top-edge menu respects a disabled command and retains the application's setting");
             EnableMenuItem(systemMenu, SC_MINIMIZE, MF_BYCOMMAND | MF_ENABLED);
+
+            const int itemCount = GetMenuItemCount(systemMenu);
+            commands = {};
+            commands.addCustomItemOnInit = true;
+            openMenu(point);
+            CHECK(commands.menuInit == 1 && commands.popupInit == 1 &&
+                      GetMenuItemCount(systemMenu) == itemCount + 1,
+                  "a system menu that becomes custom receives one cycle of initialization");
+            DeleteMenu(systemMenu, kDynamicSystemMenuTestItem, MF_BYCOMMAND);
 
             g_testIntSettings[L"titleBar.topEdgeDragOptions.height"] = 8;
             g_testIntSettings[L"titleBar.topEdgeDragOptions.systemMenu"] = 0;
@@ -1617,6 +1704,70 @@ static void TestChildInTopEdge() {
     }
     DestroyWindow(hwnd);
     LoadSettings();
+}
+
+static void TestReviewedWindowOwnership() {
+    printf("\n== application window and input ownership ==\n");
+    HWND hwnd = CreateTestWindow(L"Hypr window ownership", false, 220, 220);
+    if (!hwnd) {
+        CHECK(false, "create the window ownership fixture");
+        return;
+    }
+
+    SetWindowLongPtrW(hwnd, GWL_STYLE, GetWindowLongPtrW(hwnd, GWL_STYLE) & ~WS_THICKFRAME);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    RECT before{}, after{};
+    GetWindowRect(hwnd, &before);
+    const int savedStep = g_settings.wheelStep.exchange(10);
+    ScaleWindow(hwnd, WHEEL_DELTA);
+    g_settings.wheelStep = savedStep;
+    GetWindowRect(hwnd, &after);
+    CHECK(IsFrameWindow(hwnd) && !CanScale(hwnd) && EqualRect(&before, &after),
+          "the wheel keeps a fixed window's bounds and leaves its input alone");
+
+    const DWM_WINDOW_CORNER_PREFERENCE original = DWMWCP_ROUNDSMALL;
+    const DWM_WINDOW_CORNER_PREFERENCE appUpdate = DWMWCP_ROUND;
+    const auto setCorners = [hwnd](DWM_WINDOW_CORNER_PREFERENCE corners) {
+        return SUCCEEDED(DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                               &corners, sizeof(corners)));
+    };
+    const auto hasCorners = [hwnd](DWM_WINDOW_CORNER_PREFERENCE expected) {
+        DWM_WINDOW_CORNER_PREFERENCE actual{};
+        return SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                               &actual, sizeof(actual))) && actual == expected;
+    };
+    const int savedCorners = g_settings.corners.exchange(DWMWCP_DONOTROUND);
+    CHECK(setCorners(original) && MakeFrameless(hwnd, false) && hasCorners(DWMWCP_DONOTROUND),
+          "the mod can override the application's original corners");
+    RestoreFrame(hwnd);
+    CHECK(hasCorners(original), "revealing the title bar restores the original corners");
+
+    CHECK(setCorners(original) && MakeFrameless(hwnd, false) && setCorners(appUpdate),
+          "the application can update its corners after the mod's write");
+    RestoreFrame(hwnd);
+    CHECK(hasCorners(appUpdate), "restoring the frame keeps a later application update");
+
+    CHECK(setCorners(original) && MakeFrameless(hwnd, false),
+          "prepare a hidden title bar with mod-owned corners");
+    g_settings.corners = DWMWCP_DEFAULT;
+    ApplyCorners(hwnd);
+    CHECK(hasCorners(original), "clearing the setting restores the original corners immediately");
+    RestoreFrame(hwnd);
+    g_settings.corners = savedCorners;
+    DestroyWindow(hwnd);
+
+    KBDLLHOOKSTRUCT altUp{};
+    altUp.vkCode = VK_LMENU;
+    for (UINT inserted : {0U, 1U, 2U, 3U}) {
+        g_winMaskArmed = g_maskAlt = true;
+        g_testSendInputResult = inserted;
+        const LRESULT result = LowLevelKeyboardProc(HC_ACTION, WM_SYSKEYUP,
+                                                    reinterpret_cast<LPARAM>(&altUp));
+        CHECK(result == (inserted == 3 ? 1 : 0) && !g_winMaskArmed && !g_maskAlt,
+              "mask consumes physical key-up only if all three events reach the input (%u)", inserted);
+    }
+    g_testSendInputResult = static_cast<UINT>(-1);
 }
 
 static LRESULT CALLBACK TestChildMenuHit(HWND hwnd, UINT message, WPARAM wp, LPARAM lp,
@@ -3429,7 +3580,9 @@ static void TestWinMask() {
     g_winMaskArmed = g_maskAlt = true;
     KBDLLHOOKSTRUCT altUp{};
     altUp.vkCode = VK_LMENU;
+    g_testSendInputResult = 3;
     passed = LowLevelKeyboardProc(HC_ACTION, WM_SYSKEYUP, (LPARAM)&altUp);
+    g_testSendInputResult = static_cast<UINT>(-1);
     CHECK(passed == 1 && !g_winMaskArmed && !g_maskAlt,
           "an Alt release is masked when the mask is for Alt");
     g_winMaskArmed = g_maskWin = true;
@@ -5189,7 +5342,64 @@ static LRESULT CALLBACK BlockInsideWindowHandler(HWND hwnd, UINT message, WPARAM
     return DefSubclassProc(hwnd, message, wp, lp);
 }
 
-enum class ShutdownTestMode { Busy, InsideCallback, Responsive };
+enum class ShutdownTestMode { Busy, InsideCallback, Responsive, Windowless };
+
+static void TestWindowlessTeardown() {
+    printf("\n== teardown after the owner's last window closes ==\n");
+    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE pump = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!ready || !pump) {
+        CHECK(false, "create the windowless teardown synchronization events");
+        if (ready) CloseHandle(ready);
+        if (pump) CloseHandle(pump);
+        return;
+    }
+
+    DWORD ownerId = 0;
+    UINT_PTR timer = 0;
+    unsigned escapedTimers = 0;
+    std::atomic<bool> runLoop{};
+    std::thread owner([&] {
+        HWND hwnd = CreateTestWindow(L"Hypr windowless teardown test", false, 120, 120);
+        if (hwnd) {
+            ownerId = GetCurrentThreadId();
+            InstallMessageHookForThread();
+            g_lastScaleStep = GetTickCount();
+            MSG scale{hwnd, g_msgDrag, kDragScale, WHEEL_DELTA};
+            HandleDragRequest(&scale);
+            timer = g_pendingScale.timer;
+            DestroyWindow(hwnd);
+        }
+        SetEvent(ready);
+        WaitForSingleObject(pump, INFINITE);
+        if (runLoop) {
+            MSG message{};
+            while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+                if (!message.hwnd && message.message == WM_TIMER && message.wParam == timer) {
+                    ++escapedTimers;
+                }
+                DispatchMessageW(&message);
+            }
+        }
+    });
+
+    const bool readyInTime = WaitForSingleObject(ready, 4000) == WAIT_OBJECT_0;
+    CHECK(readyInTime && timer, "the owner scheduled a wheel timer before closing its last window");
+    if (readyInTime && timer) {
+        Wh_ModBeforeUninit();
+        runLoop = true;
+        SetEvent(pump);
+        Wh_ModUninit();
+        CHECK(!g_deferredTeardown, "a responsive windowless owner can acknowledge teardown");
+        Sleep(120);
+    }
+    SetEvent(pump);
+    if (runLoop) PostThreadMessageW(ownerId, WM_QUIT, 0, 0);
+    owner.join();
+    CHECK(escapedTimers == 0, "the wheel timer leaves no messages after teardown");
+    CloseHandle(pump);
+    CloseHandle(ready);
+}
 
 static void TestWindowTeardown(ShutdownTestMode mode) {
     printf("\n== teardown with a busy window thread ==\n");
@@ -5293,6 +5503,10 @@ int main(int argc, char** argv) {
             onlyShutdown = true;
             shutdownMode = ShutdownTestMode::Responsive;
         }
+        if (!strcmp(argv[i], "--shutdown-windowless")) {
+            onlyShutdown = true;
+            shutdownMode = ShutdownTestMode::Windowless;
+        }
         if (!strcmp(argv[i], "--new-desktop")) g_makeDesktop = true;
     }
     if (!dpiUnaware) {
@@ -5318,10 +5532,13 @@ int main(int argc, char** argv) {
 
     if (onlyDesktops || onlyGestures || onlyTopEdge || onlyTitleBarFade ||
         onlyCaptionPanel || onlyAutoHide || onlyReview || onlyShutdown) {
-        if (onlyShutdown) {
+        if (onlyShutdown && shutdownMode == ShutdownTestMode::Windowless) {
+            TestWindowlessTeardown();
+        } else if (onlyShutdown) {
             TestWindowTeardown(shutdownMode);
         } else if (onlyReview) {
             TestReviewedWindowBehavior();
+            TestReviewedWindowOwnership();
             TestSnapGeometry();
         } else if (onlyAutoHide) {
             TestProgramListMatching();
@@ -5356,6 +5573,7 @@ int main(int argc, char** argv) {
     TestAutoHide();
     TestBorderFade();
     TestBorderScope();
+    TestReviewedWindowOwnership();
     TestWinMask();
     TestKeyBindings(noInput);
     TestDesktops(noInput);

@@ -218,17 +218,21 @@ LRESULT CALLBACK LowLevelKeyboardProc(int code, WPARAM wParam, LPARAM lParam) {
             input[2].ki.wVk = (WORD)info->vkCode;
             input[2].ki.dwFlags = KEYEVENTF_KEYUP;
             input[2].ki.dwExtraInfo = kInjectedMarker;
-            SendInput(ARRAYSIZE(input), input, sizeof(INPUT));
-            // The shell's mask, armed on this process's word, never sees
-            // this release go by: it is told.
-            if (IsElevatedProcess()) {
-                HWND shell = FindKeyboardServer();
-                if (shell && shell != g_keyboardServer) {
-                    PostMessageW(shell, kMaskStandDown,
-                                 isWin ? kMaskForWin : kMaskForAlt, 0);
+            const UINT inserted = SendInput(ARRAYSIZE(input), input, sizeof(INPUT));
+            if (inserted == ARRAYSIZE(input)) {
+                // The shell's mask never sees the physical release on this path.
+                if (IsElevatedProcess()) {
+                    HWND shell = FindKeyboardServer();
+                    if (shell && shell != g_keyboardServer) {
+                        PostMessageW(shell, kMaskStandDown,
+                                     isWin ? kMaskForWin : kMaskForAlt, 0);
+                    }
                 }
+                return 1;
             }
-            return 1;  // swallow the physical key-up
+            if (inserted == 1) {
+                SendInput(1, &input[1], sizeof(INPUT));  // release the masking key
+            }
         }
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
