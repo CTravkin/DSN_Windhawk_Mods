@@ -151,6 +151,8 @@ struct Settings {
     std::atomic<bool> topEdgeDragDoubleClick{true};
     std::atomic<bool> topEdgeDragTranslucency{false};
     std::atomic<bool> captionPanelEnabled{false};
+    std::atomic<int> captionPanelRevealHeight{8};
+    std::atomic<int> captionPanelRevealWidth{0};
     std::atomic<int> captionPanelTransparency{0};
     std::atomic<int> captionPanelFadeIn{60};
     std::atomic<int> captionPanelFadeOut{120};
@@ -288,6 +290,8 @@ void RefreshFrame(HWND hwnd);
 bool MakeFrameless(HWND hwnd, bool autoHidden);
 void RestoreFrame(HWND hwnd);
 bool IsCaptionPanelWindow(HWND hwnd);
+HWND CaptionPanelAtPoint(HWND owner, POINT point);
+bool HandleCaptionPanelMouseButton(const MSG& msg);
 void OnCaptionPanelMouseMove(HWND hwnd, POINT point);
 void DismissCaptionPanel(HWND owner);
 void UnregisterCaptionPanelClass();

@@ -1,10 +1,8 @@
 // An owned, non-activating popup for the active frameless window.
 #include "common.h"
 
-#include <uxtheme.h>
-#include <vsstyle.h>
-
 static constexpr WCHAR kCaptionPanelClass[] = L"HyprlandWindowsCaptionPanel_" WH_MOD_ID;
+static constexpr WCHAR kCaptionPanelProperty[] = L"HyprlandWindowsCaptionWindow_" WH_MOD_ID;
 static constexpr UINT_PTR kCaptionPanelTimer = 1;
 static constexpr UINT kCaptionPanelInterval = 16;
 static constexpr WindowAction kCaptionPanelActions[] = {
@@ -13,8 +11,64 @@ static constexpr WindowAction kCaptionPanelActions[] = {
 
 struct CaptionPanelLayout {
     RECT bounds{};
+    RECT reveal{};
     UINT dpi = USER_DEFAULT_SCREEN_DPI;
     int buttonWidth = 0;
+};
+
+struct CaptionPanelSurface {
+    HDC dc = nullptr;
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ stockBitmap = nullptr;
+    DWORD* pixels = nullptr;
+    SIZE size{};
+
+    ~CaptionPanelSurface() {
+        if (bitmap) {
+            SelectObject(dc, stockBitmap);
+            DeleteObject(bitmap);
+        }
+        if (dc) {
+            DeleteDC(dc);
+        }
+    }
+
+    bool Resize(SIZE requested) {
+        if (size.cx == requested.cx && size.cy == requested.cy && bitmap) {
+            return true;
+        }
+        if (!dc) {
+            dc = CreateCompatibleDC(nullptr);
+        }
+        if (!dc) {
+            return false;
+        }
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = requested.cx;
+        info.bmiHeader.biHeight = -requested.cy;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        void* bits = nullptr;
+        HBITMAP next = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (!next) {
+            return false;
+        }
+        HGDIOBJ previous = SelectObject(dc, next);
+        if (!previous || previous == HGDI_ERROR) {
+            DeleteObject(next);
+            return false;
+        }
+        if (bitmap) {
+            DeleteObject(bitmap);
+        } else {
+            stockBitmap = previous;
+        }
+        bitmap = next;
+        pixels = static_cast<DWORD*>(bits);
+        size = requested;
+        return true;
+    }
 };
 
 struct CaptionPanelFade {
@@ -48,19 +102,37 @@ struct CaptionPanel {
     int hot = -1;
     int pressed = -1;
     bool zoomed = false;
+    bool dirty = true;
+    CaptionPanelSurface surface;
 };
 
 static thread_local CaptionPanel* g_captionPanel;
 static std::mutex g_captionPanelClassMutex;
 static HINSTANCE g_captionPanelModule;
 
+static int CaptionRevealDistance(int configured, int fallback, int available, UINT dpi) {
+    if (configured == 0) {
+        return fallback;
+    }
+    const int scaled = MulDiv(configured, dpi, USER_DEFAULT_SCREEN_DPI);
+    return scaled < 0 ? available : std::clamp(scaled, 1, available);
+}
+
 static CaptionPanelLayout MakeCaptionPanelLayout(RECT frame, UINT dpi) {
+    if (IsRectEmpty(&frame)) {
+        return {};
+    }
     const int width = std::min<int>(MulDiv(46, dpi, USER_DEFAULT_SCREEN_DPI),
                                     (frame.right - frame.left) / 3);
     const int height = std::min<int>(
         GetSystemMetricsForDpi(SM_CYSIZE, dpi), frame.bottom - frame.top);
-    return {{frame.right - 3 * width, frame.top, frame.right,
-             frame.top + height}, dpi, width};
+    const int revealWidth = CaptionRevealDistance(g_settings.captionPanelRevealWidth,
+        3 * width, frame.right - frame.left, dpi);
+    const int revealHeight = CaptionRevealDistance(g_settings.captionPanelRevealHeight,
+        height, frame.bottom - frame.top, dpi);
+    return {{frame.right - 3 * width, frame.top, frame.right, frame.top + height},
+            {frame.right - revealWidth, frame.top, frame.right, frame.top + revealHeight},
+            dpi, width};
 }
 
 static CaptionPanelLayout GetCaptionPanelLayout(HWND owner) {
@@ -125,7 +197,7 @@ static HFONT CaptionPanelFont(HDC dc, UINT dpi) {
     return nullptr;
 }
 
-static void PaintCaptionPanel(CaptionPanel& panel, HDC dc) {
+static bool PaintCaptionPanel(CaptionPanel& panel) {
     HIGHCONTRASTW contrast{sizeof(contrast)};
     const bool highContrast =
         SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
@@ -134,14 +206,9 @@ static void PaintCaptionPanel(CaptionPanel& panel, HDC dc) {
     const bool dark = !highContrast && SUCCEEDED(DwmGetWindowAttribute(
         panel.owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &immersiveDark,
         sizeof(immersiveDark))) && immersiveDark;
-    COLORREF background = dark ? RGB(32, 32, 32) : GetSysColor(COLOR_WINDOW);
     COLORREF foreground = dark ? RGB(255, 255, 255) : GetSysColor(COLOR_WINDOWTEXT);
     if (!highContrast) {
         COLORREF value;
-        if (SUCCEEDED(DwmGetWindowAttribute(panel.owner, DWMWA_CAPTION_COLOR,
-                                            &value, sizeof(value))) && value <= 0xFFFFFF) {
-            background = value;
-        }
         if (SUCCEEDED(DwmGetWindowAttribute(panel.owner, DWMWA_TEXT_COLOR,
                                             &value, sizeof(value))) && value <= 0xFFFFFF) {
             foreground = value;
@@ -150,58 +217,57 @@ static void PaintCaptionPanel(CaptionPanel& panel, HDC dc) {
     const COLORREF disabledColor =
         dark ? RGB(145, 145, 145) : GetSysColor(COLOR_GRAYTEXT);
 
-    RECT client{};
-    GetClientRect(panel.window, &client);
+    auto& surface = panel.surface;
+    HDC dc = surface.dc;
     HFONT font = CaptionPanelFont(dc, panel.layout.dpi);
-    const auto previous = font ? SelectObject(dc, font) : nullptr;
-    HTHEME theme = !font ? OpenThemeData(panel.window, L"WINDOW") : nullptr;
+    if (!font) {
+        return false;
+    }
+    const auto previous = SelectObject(dc, font);
+    const RECT client{0, 0, surface.size.cx, surface.size.cy};
+    FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
     SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(255, 255, 255));
     const bool zoomed = IsZoomed(panel.owner);
     const WCHAR glyphs[] = {L'\uE921', zoomed ? L'\uE923' : L'\uE922', L'\uE8BB'};
-    const int parts[] = {WP_MINBUTTON, zoomed ? WP_RESTOREBUTTON : WP_MAXBUTTON,
-                         WP_CLOSEBUTTON};
-    const int classic[] = {DFCS_CAPTIONMIN,
-                           zoomed ? DFCS_CAPTIONRESTORE : DFCS_CAPTIONMAX,
-                           DFCS_CAPTIONCLOSE};
+    COLORREF colors[ARRAYSIZE(glyphs)]{};
     for (int button = 0; button < (int)ARRAYSIZE(glyphs); ++button) {
         RECT tile{button * panel.layout.buttonWidth, 0,
                   (button + 1) * panel.layout.buttonWidth, client.bottom};
         const bool enabled = CaptionPanelButtonEnabled(panel.owner, button);
         const bool hot = enabled && panel.hot == button;
         const bool pressed = hot && panel.pressed == button;
-        COLORREF fill = background;
         COLORREF ink = enabled ? foreground : disabledColor;
         if (hot && highContrast) {
-            fill = GetSysColor(COLOR_HIGHLIGHT);
-            ink = GetSysColor(COLOR_HIGHLIGHTTEXT);
+            ink = GetSysColor(COLOR_HOTLIGHT);
         } else if (hot && button == 2) {
-            fill = pressed ? RGB(196, 43, 28) : RGB(232, 17, 35);
-            ink = RGB(255, 255, 255);
+            ink = pressed ? RGB(196, 43, 28) : RGB(232, 17, 35);
         } else if (hot) {
-            fill = dark ? (pressed ? RGB(68, 68, 68) : RGB(52, 52, 52))
-                        : (pressed ? RGB(216, 216, 216) : RGB(232, 232, 232));
+            ink = dark ? (pressed ? RGB(184, 184, 184) : RGB(218, 218, 218))
+                       : (pressed ? RGB(95, 95, 95) : RGB(65, 65, 65));
         }
-        HBRUSH brush = CreateSolidBrush(fill);
-        FillRect(dc, &tile, brush);
-        DeleteObject(brush);
-        if (font) {
-            SetTextColor(dc, ink);
-            DrawTextW(dc, glyphs + button, 1, &tile,
-                      DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
-        } else if (!theme || FAILED(DrawThemeBackground(
-                       theme, dc, parts[button], !enabled ? 4 : pressed ? 3 : hot ? 2 : 1,
-                       &tile, nullptr))) {
-            DrawFrameControl(dc, &tile, DFC_CAPTION, classic[button] |
-                (!enabled ? DFCS_INACTIVE : pressed ? DFCS_PUSHED : 0));
+        colors[button] = ink;
+        DrawTextW(dc, glyphs + button, 1, &tile,
+                  DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+    }
+    SelectObject(dc, previous);
+    DeleteObject(font);
+    GdiFlush();
+
+    // GDI draws the system font into a grayscale mask. Use it for coverage
+    // and write premultiplied colors so the areas around the glyphs stay clear.
+    for (LONG y = 0; y < surface.size.cy; ++y) {
+        for (LONG x = 0; x < surface.size.cx; ++x) {
+            DWORD& pixel = surface.pixels[y * surface.size.cx + x];
+            const DWORD coverage = pixel & 0xFF;
+            const COLORREF ink = colors[x / panel.layout.buttonWidth];
+            pixel = (coverage << 24) |
+                    ((GetRValue(ink) * coverage / 255) << 16) |
+                    ((GetGValue(ink) * coverage / 255) << 8) |
+                    (GetBValue(ink) * coverage / 255);
         }
     }
-    if (font) {
-        SelectObject(dc, previous);
-        DeleteObject(font);
-    }
-    if (theme) {
-        CloseThemeData(theme);
-    }
+    return true;
 }
 
 static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
@@ -214,7 +280,7 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
         DestroyWindow(panel.window);
         return;
     }
-    const bool over = PtInRect(&layout.bounds, point) &&
+    const bool over = (PtInRect(&layout.bounds, point) || PtInRect(&layout.reveal, point)) &&
                       CaptionPanelOwnsPoint(panel.owner, panel.window, point);
     const BYTE target = over
         ? MulDiv(255, 100 - g_settings.captionPanelTransparency, 100)
@@ -226,20 +292,9 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
         DestroyWindow(panel.window);
         return;
     }
-    if (alpha != panel.alpha) {
-        SetLayeredWindowAttributes(panel.window, 0, alpha, LWA_ALPHA);
-        panel.alpha = alpha;
-    }
-
     const bool resized = !EqualRect(&layout.bounds, &panel.layout.bounds) ||
                          layout.dpi != panel.layout.dpi;
     panel.layout = layout;
-    if (resized || (alpha != 0 && !IsWindowVisible(panel.window))) {
-        const RECT& r = layout.bounds;
-        SetWindowPos(panel.window, nullptr, r.left, r.top, r.right - r.left,
-                     r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE |
-                     (alpha != 0 ? SWP_SHOWWINDOW : 0));
-    }
     const int hot = over ? CaptionPanelButtonAt(layout, point) : -1;
     const bool zoomed = IsZoomed(panel.owner);
     if (resized || hot != panel.hot || zoomed != panel.zoomed) {
@@ -248,7 +303,29 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
         if (!over) {
             panel.pressed = -1;
         }
-        InvalidateRect(panel.window, nullptr, FALSE);
+        panel.dirty = true;
+    }
+    if (alpha == 0 || (!panel.dirty && alpha == panel.alpha)) {
+        return;
+    }
+    const RECT& r = layout.bounds;
+    SIZE size{r.right - r.left, r.bottom - r.top};
+    if (panel.dirty && (!panel.surface.Resize(size) || !PaintCaptionPanel(panel))) {
+        DestroyWindow(panel.window);
+        return;
+    }
+    POINT position{r.left, r.top};
+    POINT source{};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, alpha, AC_SRC_ALPHA};
+    if (!UpdateLayeredWindow(panel.window, nullptr, &position, &size,
+                             panel.surface.dc, &source, 0, &blend, ULW_ALPHA)) {
+        DestroyWindow(panel.window);
+        return;
+    }
+    panel.alpha = alpha;
+    panel.dirty = false;
+    if (!IsWindowVisible(panel.window)) {
+        ShowWindow(panel.window, SW_SHOWNOACTIVATE);
     }
 }
 
@@ -275,7 +352,7 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
         }
         case WM_CANCELMODE:
             panel->pressed = -1;
-            InvalidateRect(window, nullptr, FALSE);
+            panel->dirty = true;
             return 0;
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP: {
@@ -291,25 +368,24 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
                     RequestWindowAction(panel->owner, kCaptionPanelActions[button]);
                 }
             }
-            InvalidateRect(window, nullptr, FALSE);
+            panel->dirty = true;
             return 0;
         }
-        case WM_PAINT: {
-            PAINTSTRUCT paint{};
-            HDC dc = BeginPaint(window, &paint);
-            PaintCaptionPanel(*panel, dc);
-            EndPaint(window, &paint);
+        case WM_PAINT:
+            ValidateRect(window, nullptr);
             return 0;
-        }
         case WM_THEMECHANGED:
         case WM_SETTINGCHANGE:
         case WM_SYSCOLORCHANGE:
-            InvalidateRect(window, nullptr, FALSE);
+            panel->dirty = true;
             break;
         case WM_NCDESTROY:
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
             if (g_captionPanel == panel) {
                 g_captionPanel = nullptr;
+            }
+            if (GetPropW(panel->owner, kCaptionPanelProperty) == window) {
+                RemovePropW(panel->owner, kCaptionPanelProperty);
             }
             delete panel;
             break;
@@ -353,6 +429,50 @@ bool IsCaptionPanelWindow(HWND hwnd) {
     return g_captionPanel && g_captionPanel->window == hwnd;
 }
 
+HWND CaptionPanelAtPoint(HWND owner, POINT point) {
+    HWND panel = static_cast<HWND>(GetPropW(owner, kCaptionPanelProperty));
+    RECT bounds{};
+    if (!panel || !CaptionPanelEligible(owner) || !IsWindowVisible(panel) ||
+        !GetWindowRect(panel, &bounds) || !PtInRect(&bounds, point) ||
+        !CaptionPanelOwnsPoint(owner, panel, point)) {
+        return nullptr;
+    }
+    return panel;
+}
+
+bool HandleCaptionPanelMouseButton(const MSG& msg) {
+    bool down;
+    switch (msg.message) {
+        case WM_LBUTTONDOWN:
+        case WM_NCLBUTTONDOWN:
+        case WM_LBUTTONDBLCLK:
+        case WM_NCLBUTTONDBLCLK:
+            down = true;
+            break;
+        case WM_LBUTTONUP:
+        case WM_NCLBUTTONUP:
+            down = false;
+            break;
+        default:
+            return false;
+    }
+    // Zero-alpha pixels intentionally remain transparent. The owner's
+    // message hook forwards presses there so the full button is usable.
+    HWND panel = CaptionPanelAtPoint(GetAncestor(msg.hwnd, GA_ROOT), msg.pt);
+    POINT client = msg.pt;
+    if (!panel || !ScreenToClient(panel, &client)) {
+        return false;
+    }
+    const LPARAM point = MAKELPARAM(client.x, client.y);
+    const UINT message = down ? WM_LBUTTONDOWN : WM_LBUTTONUP;
+    const WPARAM keys = down ? MK_LBUTTON : 0;
+    if (GetWindowThreadProcessId(panel, nullptr) == GetCurrentThreadId()) {
+        SendMessageW(panel, message, keys, point);
+        return true;
+    }
+    return PostMessageW(panel, message, keys, point);
+}
+
 void DismissCaptionPanel(HWND owner) {
     if (g_captionPanel && g_captionPanel->owner == owner) {
         DestroyWindow(g_captionPanel->window);
@@ -369,13 +489,11 @@ void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
         }
         DismissCaptionPanel(g_captionPanel->owner);
     }
-    // The close button's area activates the panel. When it is displayed,
-    // hovering over any of the three buttons keeps it open.
     if (!CaptionPanelEligible(owner)) {
         return;
     }
     const auto layout = GetCaptionPanelLayout(owner);
-    if (CaptionPanelButtonAt(layout, point) != 2 ||
+    if (IsRectEmpty(&layout.bounds) || !PtInRect(&layout.reveal, point) ||
         !CaptionPanelOwnsPoint(owner, nullptr, point)) {
         return;
     }
@@ -397,8 +515,8 @@ void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
     if (!window) {
         return;
     }
-    if (!SetLayeredWindowAttributes(window, 0, 0, LWA_ALPHA) ||
-        !SetTimer(window, kCaptionPanelTimer, kCaptionPanelInterval, nullptr)) {
+    if (!SetTimer(window, kCaptionPanelTimer, kCaptionPanelInterval, nullptr) ||
+        !SetPropW(owner, kCaptionPanelProperty, window)) {
         DestroyWindow(window);
         return;
     }

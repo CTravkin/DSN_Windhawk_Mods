@@ -321,6 +321,13 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
         }
 
         case WM_SETCURSOR: {
+            if (g_settings.captionPanelEnabled && HIWORD(lParam) != 0) {
+                POINT point{};
+                if (GetCursorPos(&point) && CaptionPanelAtPoint(hwnd, point)) {
+                    SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+                    return TRUE;
+                }
+            }
             if (g_settings.topEdgeDrag && g_settings.topEdgeDragCursor &&
                 reinterpret_cast<HWND>(wParam) == hwnd &&
                 LOWORD(lParam) == HTCAPTION && HIWORD(lParam) != 0) {

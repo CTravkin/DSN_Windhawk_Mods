@@ -2,15 +2,15 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.7.0
+// @version         1.8.0
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
 // @include         *
-// @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid -luxtheme
+// @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 123
+// Build: 124
 
 // ==WindhawkModReadme==
 /*
@@ -64,9 +64,10 @@ strip below it. Right-click opens the system menu and double-click maximizes
 or restores the window by default. Both actions and drag translucency can be
 configured below the switch.
 
-**Show window buttons on hover** brings up minimize, maximize or restore, and
-close when the pointer enters the upper-right corner of the active window
-with a hidden title bar. The panel has its own transparency and fade times.
+**Show window buttons on hover** reveals the system icons in the upper-right
+corner of the active window with a hidden title bar. The reveal area starts at
+the top and right edges and can be sized separately from the buttons. The
+icons have their own transparency and fade times.
 
 Give windows a border color - your own, or `accent` to follow the Windows
 accent color - and it fades from one color to the other as focus moves, the
@@ -325,9 +326,15 @@ feedback is welcome.
     $name: Show window buttons on hover
     $description: Show minimize, maximize or restore, and close in the upper-right corner of the active window with a hidden title bar
   - captionPanelOptions:
+    - revealHeight: 8
+      $name: Reveal area height
+      $description: Distance from the top edge in pixels at 100% scaling, with 0 using the height of the buttons
+    - revealWidth: ""
+      $name: Reveal area width
+      $description: Distance from the right edge in pixels at 100% scaling, with blank or 0 using the width of the buttons
     - transparency: 0
       $name: Panel transparency
-      $description: Transparency of the panel and its buttons, with 100% hiding the panel
+      $description: Transparency of the button icons, with 100% hiding the panel
     - fadeIn: 60
       $name: Fade-in time
       $description: Time to show the buttons in milliseconds, with 0 for an instant transition

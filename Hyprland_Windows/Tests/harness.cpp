@@ -539,33 +539,30 @@ static void TestParsers() {
 ////////////////////////////////////////////////////////////////////////////////
 // Geometry / rendering tests
 
-static COLORREF RenderCaptionPanelPreview(CaptionPanel& panel, const char* name) {
-    RECT bounds{};
-    GetClientRect(panel.window, &bounds);
-    BITMAPINFO image{};
-    image.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    image.bmiHeader.biWidth = bounds.right;
-    image.bmiHeader.biHeight = -bounds.bottom;
-    image.bmiHeader.biPlanes = 1;
-    image.bmiHeader.biBitCount = 32;
-    HDC dc = CreateCompatibleDC(nullptr);
-    void* pixels = nullptr;
-    HBITMAP bitmap = dc ? CreateDIBSection(
-        dc, &image, DIB_RGB_COLORS, &pixels, nullptr, 0) : nullptr;
-    COLORREF background = CLR_INVALID;
-    if (bitmap) {
-        HGDIOBJ previous = SelectObject(dc, bitmap);
-        PaintCaptionPanel(panel, dc);
-        GdiFlush();
-        background = GetPixel(dc, 2, 2);
-        SaveBmp((g_outDir + name).c_str(), bounds.right, bounds.bottom, pixels);
-        SelectObject(dc, previous);
-        DeleteObject(bitmap);
+static COLORREF RenderCaptionPanelPreview(CaptionPanel& panel, const char* name,
+                                          BYTE backdrop) {
+    if (!PaintCaptionPanel(panel)) {
+        return CLR_INVALID;
     }
-    if (dc) {
-        DeleteDC(dc);
+    panel.dirty = true;
+    const auto& surface = panel.surface;
+    std::vector<DWORD> image(surface.size.cx * surface.size.cy);
+    DWORD sample = 0;
+    for (size_t i = 0; i < image.size(); ++i) {
+        const DWORD pixel = surface.pixels[i];
+        const DWORD alpha = pixel >> 24;
+        const DWORD base = backdrop * (255 - alpha) / 255;
+        image[i] = (pixel & 0xFFFFFF) + base * 0x010101;
+        if (i % surface.size.cx < (size_t)panel.layout.buttonWidth &&
+            alpha > (sample >> 24)) {
+            sample = pixel;
+        }
     }
-    return background;
+    SaveBmp((g_outDir + name).c_str(), surface.size.cx, surface.size.cy, image.data());
+    const DWORD alpha = sample >> 24;
+    return alpha ? RGB(((sample >> 16) & 255) * 255 / alpha,
+                       ((sample >> 8) & 255) * 255 / alpha,
+                       (sample & 255) * 255 / alpha) : CLR_INVALID;
 }
 
 static void TestCaptionPanel() {
@@ -581,6 +578,8 @@ static void TestCaptionPanel() {
               fade.AlphaAt(250) == 255, "re-entering during fade-out continues smoothly");
     fade.SetTarget(0, 250, 0);
     CHECK(fade.AlphaAt(250) == 0, "zero duration changes opacity immediately");
+    g_settings.captionPanelRevealHeight = 8;
+    g_settings.captionPanelRevealWidth = 0;
     const RECT frame{-600, -320, 0, 240};
     const auto layout96 = MakeCaptionPanelLayout(frame, 96);
     const auto layout144 = MakeCaptionPanelLayout(frame, 144);
@@ -589,6 +588,22 @@ static void TestCaptionPanel() {
               layout144.bounds.top == frame.top &&
               layout144.bounds.bottom > layout96.bounds.bottom,
           "DPI changes button size and keeps the panel anchored on a negative-coordinate monitor");
+    CHECK(layout96.reveal.bottom - frame.top == 8 &&
+              layout96.reveal.left == layout96.bounds.left &&
+              layout144.reveal.bottom - frame.top == 12,
+          "the default reveal area is 8 px high and as wide as the buttons");
+    g_settings.captionPanelRevealHeight = 0;
+    g_settings.captionPanelRevealWidth = 0;
+    const auto automatic = MakeCaptionPanelLayout(frame, 96);
+    CHECK(EqualRect(&automatic.reveal, &automatic.bounds),
+          "zero on both axes uses the full button area");
+    g_settings.captionPanelRevealWidth = 40;
+    const auto narrow = MakeCaptionPanelLayout(frame, 144);
+    CHECK(narrow.reveal.right - narrow.reveal.left == 60 &&
+              narrow.reveal.bottom == narrow.bounds.bottom,
+          "an explicit width scales independently from the automatic height");
+    g_settings.captionPanelRevealHeight = 8;
+    g_settings.captionPanelRevealWidth = 0;
 
     HWND owner = CreateTestWindow(L"Hypr caption buttons", false, 120, 120);
     if (!owner) {
@@ -602,7 +617,7 @@ static void TestCaptionPanel() {
     auto pointer = [owner](int button) {
         const auto layout = GetCaptionPanelLayout(owner);
         return POINT{layout.bounds.left + button * layout.buttonWidth + layout.buttonWidth / 2,
-                     (layout.bounds.top + layout.bounds.bottom) / 2};
+                     layout.bounds.top + 2};
     };
     auto hover = [&](int button) {
         MSG mouse{};
@@ -611,12 +626,17 @@ static void TestCaptionPanel() {
         mouse.pt = pointer(button);
         ProcessRetrievedMessage(&mouse);
     };
-    auto click = [](int button) {
-        HWND panel = g_captionPanel->window;
-        LPARAM point = MAKELPARAM(button * g_captionPanel->layout.buttonWidth +
-                                       g_captionPanel->layout.buttonWidth / 2, 5);
-        SendMessageW(panel, WM_LBUTTONDOWN, MK_LBUTTON, point);
-        SendMessageW(panel, WM_LBUTTONUP, 0, point);
+    auto click = [&](int button) {
+        MSG mouse{};
+        mouse.hwnd = owner;
+        mouse.pt = pointer(button);
+        mouse.message = WM_NCLBUTTONDOWN;
+        ProcessRetrievedMessage(&mouse);
+        bool handled = mouse.message == WM_NULL;
+        mouse.message = WM_NCLBUTTONUP;
+        ProcessRetrievedMessage(&mouse);
+        CHECK(handled && mouse.message == WM_NULL,
+              "the owner routes the button's transparent click area to the panel");
         Pump(80);
     };
 
@@ -646,41 +666,45 @@ static void TestCaptionPanel() {
     } else {
         CHECK(false, "create an overlapping test window");
     }
+    const auto reveal = GetCaptionPanelLayout(owner).reveal;
+    OnCaptionPanelMouseMove(owner, {corner.x, reveal.bottom});
+    CHECK(!g_captionPanel, "a pointer below the 8 px reveal strip does not open the panel");
     hover(0);
-    CHECK(!g_captionPanel, "hovering outside the upper-right corner does not activate the panel");
-    hover(2);
     CHECK(g_captionPanel && IsWindowVisible(g_captionPanel->window),
-          "hovering over the upper-right corner opens the panel");
+          "the default reveal strip also opens the panel over the minimize button");
     if (g_captionPanel) {
         HWND panel = g_captionPanel->window;
-        BYTE alpha = 0;
-        DWORD flags = 0;
-        CHECK(GetLayeredWindowAttributes(panel, nullptr, &alpha, &flags) &&
-                  alpha == 153 && (flags & LWA_ALPHA),
-              "transparency applies to the entire panel");
+        const auto& surface = g_captionPanel->surface;
+        CHECK(g_captionPanel->alpha == 153, "transparency applies to the rendered icons");
+        CHECK(surface.pixels && surface.pixels[0] == 0 &&
+                  surface.pixels[surface.size.cx - 1] == 0 &&
+                  surface.pixels[surface.size.cx * (surface.size.cy - 1)] == 0,
+              "the pixels around the icons are fully transparent");
         CHECK(GetWindow(panel, GW_OWNER) == owner &&
                   (GetWindowLongPtrW(panel, GWL_EXSTYLE) &
                    (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)) ==
                       (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW),
               "owned panel stays out of Alt+Tab and the taskbar");
         CHECK(SendMessageW(panel, WM_MOUSEACTIVATE, (WPARAM)owner, 0) == MA_NOACTIVATE &&
-                  WindowFromPoint(pointer(2)) == panel,
-              "hover panel accepts input while its owner keeps focus");
+                  WindowFromPoint(pointer(2)) == owner &&
+                  CaptionPanelAtPoint(owner, pointer(2)) == panel,
+              "blank pixels hit the underlying window and the panel does not take focus");
+        hover(2);
         BOOL dark = FALSE;
         DwmSetWindowAttribute(owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-        const auto lightBackground = RenderCaptionPanelPreview(*g_captionPanel, "caption-panel-light.bmp");
+        const auto lightInk = RenderCaptionPanelPreview(*g_captionPanel, "caption-panel-light.bmp", 243);
         dark = TRUE;
         const HRESULT darkResult = DwmSetWindowAttribute(
             owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-        const auto darkBackground = RenderCaptionPanelPreview(*g_captionPanel, "caption-panel-dark.bmp");
-        CHECK(SUCCEEDED(darkResult) && lightBackground != CLR_INVALID &&
-                  darkBackground != CLR_INVALID && lightBackground != darkBackground,
-              "the panel paints distinct light and dark captions");
+        const auto darkInk = RenderCaptionPanelPreview(*g_captionPanel, "caption-panel-dark.bmp", 32);
+        CHECK(SUCCEEDED(darkResult) && lightInk != CLR_INVALID &&
+                  darkInk != CLR_INVALID && lightInk != darkInk,
+              "the glyphs use distinct light and dark foreground colors");
         g_testHighContrast = true;
-        const auto contrastBackground =
-            RenderCaptionPanelPreview(*g_captionPanel, "caption-panel-contrast.bmp");
+        const auto contrastInk = RenderCaptionPanelPreview(
+            *g_captionPanel, "caption-panel-contrast.bmp", 243);
         g_testHighContrast = false;
-        CHECK(contrastBackground == GetSysColor(COLOR_WINDOW),
+        CHECK(contrastInk == GetSysColor(COLOR_WINDOWTEXT),
               "high contrast uses system colors ahead of the per-window dark theme");
         hover(0);
         CHECK(IsWindow(panel) && g_captionPanel->hot == 0,
@@ -743,7 +767,7 @@ static void TestCaptionPanel() {
         MakeFrameless(unloadOwner, false);
         const auto layout = GetCaptionPanelLayout(unloadOwner);
         const POINT at{layout.bounds.right - layout.buttonWidth / 2,
-                       (layout.bounds.top + layout.bounds.bottom) / 2};
+                       layout.bounds.top + 2};
         OnCaptionPanelMouseMove(unloadOwner, at);
         if (g_captionPanel) {
             HWND panel = g_captionPanel->window;

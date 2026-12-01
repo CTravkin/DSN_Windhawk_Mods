@@ -372,6 +372,14 @@ void LoadSettings() {
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.translucency") != 0;
     g_settings.captionPanelTransparency = std::clamp(
         Wh_GetIntSetting(L"titleBar.captionPanelOptions.transparency"), 0, 100);
+    g_settings.captionPanelRevealHeight = std::max(
+        0, Wh_GetIntSetting(L"titleBar.captionPanelOptions.revealHeight"));
+    WindhawkUtils::StringSetting revealWidth(
+        Wh_GetStringSetting(L"titleBar.captionPanelOptions.revealWidth"));
+    const std::wstring width = NormalizeSettingString(revealWidth);
+    wchar_t* end = nullptr;
+    const long distance = wcstol(width.c_str(), &end, 10);
+    g_settings.captionPanelRevealWidth = *end || distance < 0 ? 0 : distance;
     g_settings.captionPanelFadeIn = std::clamp(
         Wh_GetIntSetting(L"titleBar.captionPanelOptions.fadeIn"), 0, 2000);
     g_settings.captionPanelFadeOut = std::clamp(
