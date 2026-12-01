@@ -51,34 +51,46 @@ constexpr UINT_PTR kSnapSubclassId = 0x48597073;  // 'Hyps'
 ////////////////////////////////////////////////////////////////////////////////
 // Geometry
 
-// How far the visible frame sits inside the window rectangle, which for a
-// window with a resize border is several pixels on three sides.
-//
-// DWM is the only one who knows, and it answers in physical pixels whatever
-// the process has been told about DPI - measured, see test/dpi_probe.cpp -
-// while GetWindowRect, GetCursorPos and the work areas are all virtualized
-// for a DPI-unaware process. In one of those, on a scaled monitor, the two
-// are not the same coordinates at all: the inset came out as 211 pixels in
-// the probe rather than 9. An inset that is not a small step inward is that
-// disagreement showing, and then it is better to work in window rectangles
-// than in wrong ones - windows line up a hair apart instead of exactly,
-// which is what the system's own snapping does anyway.
-constexpr int kMaxFrameInset = 32;
-
-RECT FrameInsetOf(HWND hwnd) {
-    RECT window{}, frame{};
-    if (!GetWindowRect(hwnd, &window) ||
-        FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &frame,
-                                     sizeof(frame)))) {
+// Compare DWM's physical bounds with a physical GetWindowRect. Scale the
+// resulting offsets using the caller's bounds for this window, so the frame
+// stays in the same screen coordinates as the caller's cursor and hit tests.
+RECT FrameInsetInWindowCoordinates(HWND hwnd, const RECT& window) {
+    RECT physicalWindow = window;
+    if (GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()) !=
+        DPI_AWARENESS_PER_MONITOR_AWARE) {
+        const auto previous = SetThreadDpiAwarenessContext(
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE);
+        if (!previous) {
+            return RECT{};
+        }
+        const bool gotWindow = GetWindowRect(hwnd, &physicalWindow);
+        SetThreadDpiAwarenessContext(previous);
+        if (!gotWindow) {
+            return RECT{};
+        }
+    }
+    const LONG physicalWidth = physicalWindow.right - physicalWindow.left;
+    const LONG physicalHeight = physicalWindow.bottom - physicalWindow.top;
+    RECT frame{};
+    if (physicalWidth <= 0 || physicalHeight <= 0 ||
+        FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS,
+                                     &frame, sizeof(frame))) ||
+        frame.left >= frame.right || frame.top >= frame.bottom) {
         return RECT{};
     }
-    RECT inset{frame.left - window.left, frame.top - window.top,
-               frame.right - window.right, frame.bottom - window.bottom};
-    bool sane = inset.left >= 0 && inset.left <= kMaxFrameInset &&
-                inset.top >= 0 && inset.top <= kMaxFrameInset &&
-                inset.right <= 0 && inset.right >= -kMaxFrameInset &&
-                inset.bottom <= 0 && inset.bottom >= -kMaxFrameInset;
-    return sane ? inset : RECT{};
+    const LONG width = window.right - window.left;
+    const LONG height = window.bottom - window.top;
+    return RECT{MulDiv(frame.left - physicalWindow.left, width, physicalWidth),
+                MulDiv(frame.top - physicalWindow.top, height, physicalHeight),
+                MulDiv(frame.right - physicalWindow.right, width, physicalWidth),
+                MulDiv(frame.bottom - physicalWindow.bottom, height, physicalHeight)};
+}
+
+RECT FrameInsetOf(HWND hwnd) {
+    RECT window{};
+    return GetWindowRect(hwnd, &window)
+               ? FrameInsetInWindowCoordinates(hwnd, window)
+               : RECT{};
 }
 
 RECT WindowToFrame(const RECT& rc, const RECT& inset) {
@@ -97,7 +109,7 @@ RECT VisibleFrameOf(HWND hwnd) {
     if (!GetWindowRect(hwnd, &window)) {
         return RECT{};
     }
-    return WindowToFrame(window, FrameInsetOf(hwnd));
+    return WindowToFrame(window, FrameInsetInWindowCoordinates(hwnd, window));
 }
 
 bool RangesOverlap(int aLow, int aHigh, int bLow, int bHigh) {
@@ -134,8 +146,8 @@ void CollectLines(const SnapState& state,
     int monitorGap = g_settings.snapMonitorGap;
     SnapMode mode = g_settings.snap;
     int reach = windowGap + limit;
-    int acrossLow = (horizontal ? frame.top : frame.left) - reach;
-    int acrossHigh = (horizontal ? frame.bottom : frame.right) + reach;
+    int acrossLow = horizontal ? frame.top : frame.left;
+    int acrossHigh = horizontal ? frame.bottom : frame.right;
 
     if (mode == SnapMode::Both || mode == SnapMode::Windows) {
         for (const RECT& other : state.windows) {
@@ -143,7 +155,7 @@ void CollectLines(const SnapState& state,
             int theirHigh = horizontal ? other.right : other.bottom;
             int theirAcrossLow = horizontal ? other.top : other.left;
             int theirAcrossHigh = horizontal ? other.bottom : other.right;
-            if (!RangesOverlap(acrossLow, acrossHigh, theirAcrossLow,
+            if (!RangesOverlap(acrossLow - reach, acrossHigh + reach, theirAcrossLow,
                                theirAcrossHigh)) {
                 continue;
             }
@@ -156,6 +168,12 @@ void CollectLines(const SnapState& state,
 
     if (mode == SnapMode::Both || mode == SnapMode::Monitor) {
         for (const RECT& work : state.monitors) {
+            int workAcrossLow = horizontal ? work.top : work.left;
+            int workAcrossHigh = horizontal ? work.bottom : work.right;
+            if (!RangesOverlap(acrossLow, acrossHigh, workAcrossLow,
+                               workAcrossHigh)) {
+                continue;
+            }
             int workLow = horizontal ? work.left : work.top;
             int workHigh = horizontal ? work.right : work.bottom;
             forLow->push_back(workLow + monitorGap);
@@ -503,6 +521,15 @@ LRESULT CALLBACK SnapSubclassProc(HWND hwnd,
                                   DWORD_PTR dwRefData) {
     ModRef ref;  // the image must not go away under this procedure
 
+    if (uMsg == g_msgDrag && wParam == kDragUnsnap &&
+        (lParam == 0 || IsModTeardownRequest(lParam))) {
+        EndDragSnap(hwnd);
+        return 0;
+    }
+    if (g_uninitializing && uMsg != WM_NCDESTROY) {
+        return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+    }
+
     switch (uMsg) {
         case WM_MOVING:
         case WM_SIZING: {
@@ -552,15 +579,17 @@ LRESULT CALLBACK SnapSubclassProc(HWND hwnd,
         case WM_DPICHANGED: {
             // The invisible border is measured in pixels, and the window has
             // just changed how big a pixel is.
+            const LRESULT result = DefSubclassProc(hwnd, uMsg, wParam, lParam);
+            const RECT inset = FrameInsetOf(hwnd);
             std::lock_guard<std::mutex> lock(g_snapMutex);
             auto it = g_snaps.find(hwnd);
             if (it != g_snaps.end()) {
-                it->second.inset = FrameInsetOf(hwnd);
+                it->second.inset = inset;
                 // And the loop's own size for the new scale is the one to go
                 // on with.
                 it->second.scaledWidth = it->second.scaledHeight = 0;
             }
-            break;
+            return result;
         }
 
         case WM_EXITSIZEMOVE:
@@ -568,14 +597,6 @@ LRESULT CALLBACK SnapSubclassProc(HWND hwnd,
             EndDragSnap(hwnd);
             break;
 
-        default:
-            if (uMsg == g_msgDrag && wParam == kDragUnsnap) {
-                // Sent rather than posted: the teardown taking the subclass
-                // off before the image goes away.
-                EndDragSnap(hwnd);
-                return 0;
-            }
-            break;
     }
 
     return DefSubclassProc(hwnd, uMsg, wParam, lParam);
@@ -609,7 +630,7 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
     SnapState state;
     state.kind = kind;
     state.source = source;
-    state.inset = FrameInsetOf(root);
+    state.inset = FrameInsetInWindowCoordinates(root, window);
     state.startFrame = WindowToFrame(window, state.inset);
 
     state.grabOffset = POINT{pt.x - window.left, pt.y - window.top};
@@ -619,16 +640,14 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
         CollectNeighbours(root, &state);
     }
 
-    {
-        std::lock_guard<std::mutex> lock(g_snapMutex);
-        if (!g_snaps.emplace(root, std::move(state)).second) {
-            return;  // a drag of this window is somehow still going on
-        }
+    std::lock_guard admission(g_registrationMutex);
+    std::lock_guard lock(g_snapMutex);
+    if (g_uninitializing || !g_snaps.emplace(root, std::move(state)).second) {
+        return;
     }
 
     if (!SetWindowSubclass(root, SnapSubclassProc, kSnapSubclassId, 0)) {
-        Wh_Log(L"SetWindowSubclass failed for %p", root);
-        std::lock_guard<std::mutex> lock(g_snapMutex);
+        ModLog(L"SetWindowSubclass failed for %p", root);
         g_snaps.erase(root);
     }
 }
@@ -636,12 +655,10 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
 // On the window's own thread: at the end of the drag, when the window dies,
 // or when the teardown asks for it.
 void EndDragSnap(HWND hwnd) {
-    bool had = false;
-    {
-        std::lock_guard<std::mutex> lock(g_snapMutex);
-        had = g_snaps.erase(hwnd) != 0;
-    }
-    if (had) {
+    std::lock_guard lock(g_snapMutex);
+    const auto it = g_snaps.find(hwnd);
+    if (it != g_snaps.end()) {
         RemoveWindowSubclass(hwnd, SnapSubclassProc, kSnapSubclassId);
+        g_snaps.erase(it);
     }
 }

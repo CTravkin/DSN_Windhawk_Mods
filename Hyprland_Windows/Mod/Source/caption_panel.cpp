@@ -6,16 +6,17 @@ static constexpr WCHAR kCaptionPanelClass[] = L"HyprlandWindowsCaptionPanel_" WH
 static constexpr DWORD kNoRedirectionBitmap = 0x00200000L;
 static constexpr UINT_PTR kCaptionPanelTimer = 1;
 static constexpr UINT kCaptionPanelInterval = 16;
-static constexpr DWORD kCaptionButtonCheckInterval = 100;
 static constexpr WindowAction kCaptionPanelActions[] = {
     WindowAction::Minimize, WindowAction::ToggleMaximize, WindowAction::Close,
 };
+static constexpr unsigned kAllCaptionPanelButtons = (1u << ARRAYSIZE(kCaptionPanelActions)) - 1;
 
 struct CaptionPanelLayout {
     RECT bounds{};
     RECT reveal{};
     UINT dpi = USER_DEFAULT_SCREEN_DPI;
     int buttonWidth = 0;
+    unsigned buttons = 0;
 };
 
 struct CaptionPanelSurface {
@@ -95,22 +96,30 @@ struct CaptionPanelFade {
     }
 };
 
-struct CaptionPanel {
+struct CaptionPanel : std::enable_shared_from_this<CaptionPanel> {
+    CaptionPanel(HWND owner, HWND window, HWND visual, ULONGLONG ownerId,
+                 CaptionPanelLayout layout)
+        : owner(owner), window(window), visual(visual), ownerId(ownerId), layout(layout) {}
+
     HWND owner = nullptr;
     HWND window = nullptr;
     HWND visual = nullptr;
+    ULONGLONG ownerId = 0;
     CaptionPanelLayout layout;
     CaptionPanelFade fade;
-    DWORD lastButtonCheck = 0;
     BYTE alpha = 0;
     int hot = -1;
-    int pressed = -1;
+    WindowAction pressed = WindowAction::None;
+    bool captured = false;
     bool zoomed = false;
     bool dirty = true;
+    bool updating = false;
     CaptionPanelSurface surface;
 };
 
 static thread_local CaptionPanel* g_captionPanel;
+static thread_local bool g_creatingCaptionPanel;
+static thread_local bool g_destroyingCaptionPanel;
 static std::mutex g_captionPanelClassMutex;
 static HINSTANCE g_captionPanelModule;
 
@@ -122,90 +131,43 @@ static int CaptionRevealDistance(int configured, int fallback, int available, UI
     return scaled < 0 ? available : std::clamp(scaled, 1, available);
 }
 
-static CaptionPanelLayout MakeCaptionPanelLayout(RECT frame, UINT dpi) {
-    if (IsRectEmpty(&frame)) {
+static CaptionPanelLayout MakeCaptionPanelLayout(RECT frame, UINT dpi,
+                                                 unsigned buttons = kAllCaptionPanelButtons) {
+    const int count = std::bitset<ARRAYSIZE(kCaptionPanelActions)>(buttons).count();
+    if (!count || IsRectEmpty(&frame)) {
         return {};
     }
     const int width = std::min<int>(GetSystemMetricsForDpi(SM_CXSIZE, dpi),
-                                    (frame.right - frame.left) / 3);
+                                    (frame.right - frame.left) / count);
     const int height = std::min<int>(
         GetSystemMetricsForDpi(SM_CYSIZE, dpi), frame.bottom - frame.top);
+    if (width <= 0 || height <= 0) {
+        return {};
+    }
     const int revealWidth = CaptionRevealDistance(g_settings.captionPanelRevealWidth,
-        3 * width, frame.right - frame.left, dpi);
+        count * width, frame.right - frame.left, dpi);
     const int revealHeight = CaptionRevealDistance(g_settings.captionPanelRevealHeight,
         height, frame.bottom - frame.top, dpi);
-    return {{frame.right - 3 * width, frame.top, frame.right, frame.top + height},
+    return {{frame.right - count * width, frame.top, frame.right, frame.top + height},
             {frame.right - revealWidth, frame.top, frame.right, frame.top + revealHeight},
-            dpi, width};
+            dpi, width, buttons};
 }
 
 static CaptionPanelLayout GetCaptionPanelLayout(HWND owner) {
-    RECT frame = VisibleFrameOf(owner);
-    if (IsZoomed(owner)) {
-        MONITORINFO monitor{sizeof(monitor)};
-        if (GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST),
-                            &monitor)) {
-            IntersectRect(&frame, &frame, &monitor.rcWork);
+    const RECT frame = CaptionFrameOf(owner);
+    unsigned buttons = 0;
+    for (size_t i = 0; i < ARRAYSIZE(kCaptionPanelActions); ++i) {
+        if (CanTakeAction(owner, kCaptionPanelActions[i])) {
+            buttons |= 1u << i;
         }
     }
-    return MakeCaptionPanelLayout(frame, WindowDpi(owner));
+    return MakeCaptionPanelLayout(frame, WindowDpi(owner), buttons);
 }
 
 static bool CaptionPanelEligible(HWND owner) {
     return !g_uninitializing && g_settings.captionPanelEnabled && owner &&
            IsWindowVisible(owner) && IsWindowEnabled(owner) &&
            !IsIconic(owner) && IsFrameless(owner) && IsNativeCaptionHidden(owner);
-}
-
-static bool IsCaptionButtonAt(HWND hwnd, POINT screen) {
-    const DWORD thread = GetCurrentThreadId();
-    const LPARAM position = MAKELPARAM(screen.x, screen.y);
-    // Child chrome can return a button hit even when the frame reports a
-    // regular caption or client area. Stay on the owner's UI thread.
-    while (hwnd && GetWindowThreadProcessId(hwnd, nullptr) == thread) {
-        const LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0, position);
-        if (hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE || hit == HTHELP) {
-            return true;
-        }
-        POINT client = screen;
-        MapWindowPoints(nullptr, hwnd, &client, 1);
-        const HWND child = ChildWindowFromPointEx(hwnd, client,
-                                                 CWP_SKIPDISABLED | CWP_SKIPINVISIBLE);
-        if (child == hwnd) {
-            break;
-        }
-        hwnd = child;
-    }
-    return false;
-}
-
-static bool HasAppCaptionButtons(HWND owner, CaptionPanelLayout layout) {
-    // An app that draws its own caption can keep returning its button hits
-    // after the native frame has gone. Ask it directly, even behind our popup.
-    static thread_local bool probing;
-    if (std::exchange(probing, true)) {
-        return true;
-    }
-    const LONG middle = layout.bounds.top + (layout.bounds.bottom - layout.bounds.top) / 2;
-    // The reveal strip can be above the app's buttons even when their hit
-    // targets still overlap the lower part of the panel.
-    const LONG bottom = layout.bounds.bottom - 1;
-    bool found = false;
-    for (int i = 0; i < (int)ARRAYSIZE(kCaptionPanelActions); ++i) {
-        const LONG x = layout.bounds.right - 1 - layout.buttonWidth / 2 -
-                       i * layout.buttonWidth;
-        if (IsCaptionButtonAt(owner, {x, bottom}) ||
-            (middle != bottom && IsCaptionButtonAt(owner, {x, middle}))) {
-            found = true;
-            break;
-        }
-    }
-    probing = false;
-    return found;
-}
-
-bool HasAppCaptionButtons(HWND owner) {
-    return HasAppCaptionButtons(owner, GetCaptionPanelLayout(owner));
 }
 
 static bool CaptionPanelOwnsPoint(HWND owner, HWND panel, POINT point) {
@@ -219,15 +181,16 @@ static int CaptionPanelButtonAt(const CaptionPanelLayout& layout, POINT point) {
                : -1;
 }
 
-static bool CaptionPanelButtonEnabled(HWND owner, int button) {
-    if (button < 0 || button >= (int)ARRAYSIZE(kCaptionPanelActions)) {
-        return false;
+static WindowAction CaptionPanelActionAt(const CaptionPanelLayout& layout, int slot) {
+    if (slot < 0) {
+        return WindowAction::None;
     }
-    if (button == 1 && !IsZoomed(owner) &&
-        !(GetWindowLongPtrW(owner, GWL_STYLE) & WS_MAXIMIZEBOX)) {
-        return false;
+    for (size_t i = 0; i < ARRAYSIZE(kCaptionPanelActions); ++i) {
+        if ((layout.buttons & (1u << i)) && slot-- == 0) {
+            return kCaptionPanelActions[i];
+        }
     }
-    return CanTakeAction(owner, kCaptionPanelActions[button]);
+    return WindowAction::None;
 }
 
 static HFONT CaptionPanelFont(HDC dc, int height) {
@@ -259,23 +222,21 @@ struct CaptionPanelInk {
 struct CaptionPanelPalette {
     CaptionPanelInk normal;
     CaptionPanelInk hover;
-    CaptionPanelInk disabled;
 };
 
-// WinUI Common_themeresources_any.xaml: TextFillColorTertiary, Primary, Disabled.
+// WinUI Common_themeresources_any.xaml: TextFillColorTertiary and Primary.
 static constexpr CaptionPanelPalette kCaptionPanelLight = {
-    {RGB(0, 0, 0), 0x72}, {RGB(0, 0, 0), 0xE4}, {RGB(0, 0, 0), 0x5C},
+    {RGB(0, 0, 0), 0x72}, {RGB(0, 0, 0), 0xE4},
 };
 static constexpr CaptionPanelPalette kCaptionPanelDark = {
-    {RGB(255, 255, 255), 0x87}, {RGB(255, 255, 255), 0xFF}, {RGB(255, 255, 255), 0x5D},
+    {RGB(255, 255, 255), 0x87}, {RGB(255, 255, 255), 0xFF},
 };
 
 static CaptionPanelPalette GetCaptionPanelPalette(HWND owner) {
     HIGHCONTRASTW contrast{sizeof(contrast)};
     if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
         (contrast.dwFlags & HCF_HIGHCONTRASTON)) {
-        return {{GetSysColor(COLOR_WINDOWTEXT), 255}, {GetSysColor(COLOR_HOTLIGHT), 255},
-                {GetSysColor(COLOR_GRAYTEXT), 255}};
+        return {{GetSysColor(COLOR_WINDOWTEXT), 255}, {GetSysColor(COLOR_HOTLIGHT), 255}};
     }
     BOOL supportsDark = FALSE;
     DwmGetWindowAttribute(owner, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -304,14 +265,17 @@ static bool PaintCaptionPanel(CaptionPanel& panel, const CaptionPanelPalette& pa
     const bool zoomed = IsZoomed(panel.owner);
     const WCHAR glyphs[] = {L'\uE921', zoomed ? L'\uE923' : L'\uE922', L'\uE8BB'};
     CaptionPanelInk colors[ARRAYSIZE(glyphs)]{};
-    for (int button = 0; button < (int)ARRAYSIZE(glyphs); ++button) {
-        RECT tile{button * panel.layout.buttonWidth, 0,
-                  (button + 1) * panel.layout.buttonWidth, client.bottom};
-        const bool enabled = CaptionPanelButtonEnabled(panel.owner, button);
-        colors[button] = enabled ? (panel.hot == button ? palette.hover : palette.normal)
-                                 : palette.disabled;
-        DrawTextW(dc, glyphs + button, 1, &tile,
+    int slot = 0;
+    for (size_t i = 0; i < ARRAYSIZE(glyphs); ++i) {
+        if (!(panel.layout.buttons & (1u << i))) {
+            continue;
+        }
+        RECT tile{slot * panel.layout.buttonWidth, 0,
+                  (slot + 1) * panel.layout.buttonWidth, client.bottom};
+        colors[slot] = panel.hot == slot ? palette.hover : palette.normal;
+        DrawTextW(dc, glyphs + i, 1, &tile,
                   DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+        ++slot;
     }
     SelectObject(dc, previous);
     DeleteObject(font);
@@ -333,6 +297,34 @@ static bool PaintCaptionPanel(CaptionPanel& panel, const CaptionPanelPalette& pa
     return true;
 }
 
+static bool IsLiveCaptionPanel(const CaptionPanel& panel) {
+    return g_captionPanel == &panel && !g_uninitializing &&
+           FramelessWindowId(panel.owner) == panel.ownerId;
+}
+
+struct CaptionPanelOperation {
+    explicit CaptionPanelOperation(bool& active) : active(active), previous(active) {
+        active = true;
+    }
+    ~CaptionPanelOperation() { active = previous; }
+    bool& active;
+    bool previous;
+};
+
+static void CancelCaptionPanelPress(CaptionPanel& panel) {
+    panel.pressed = WindowAction::None;
+    if (std::exchange(panel.captured, false) && GetCapture() == panel.window) {
+        ReleaseCapture();
+    }
+}
+
+void CancelCaptionPanelPressFromOtherWindow() {
+    if (g_captionPanel && g_captionPanel->pressed != WindowAction::None) {
+        const auto panel = g_captionPanel->shared_from_this();
+        CancelCaptionPanelPress(*panel);
+    }
+}
+
 static bool PlaceCaptionPanel(const CaptionPanel& panel) {
     // Keep the glyphs and click area beside their owner in the z-order so
     // an overlapping window also covers the corresponding part of the panel.
@@ -352,10 +344,17 @@ static bool PlaceCaptionPanel(const CaptionPanel& panel) {
     constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
                            SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
     return SetWindowPos(panel.window, above, 0, 0, 0, 0, flags) &&
-           SetWindowPos(panel.visual, above, 0, 0, 0, 0, flags);
+           IsLiveCaptionPanel(panel) &&
+           SetWindowPos(panel.visual, above, 0, 0, 0, 0, flags) &&
+           IsLiveCaptionPanel(panel);
 }
 
 static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
+    const auto lifetime = panel.shared_from_this();
+    if (panel.updating || !IsLiveCaptionPanel(panel)) {
+        return;
+    }
+    const CaptionPanelOperation updating(panel.updating);
     if (!CaptionPanelEligible(panel.owner)) {
         DestroyWindow(panel.window);
         return;
@@ -365,26 +364,27 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
         DestroyWindow(panel.window);
         return;
     }
-    if (now - panel.lastButtonCheck >= kCaptionButtonCheckInterval) {
-        const HWND window = panel.window;
-        panel.lastButtonCheck = now;
-        const bool hasAppButtons = HasAppCaptionButtons(panel.owner, layout);
-        if (g_captionPanel != &panel || panel.window != window) {
-            return;
-        }
-        if (hasAppButtons) {
-            DestroyWindow(window);
-            return;
-        }
+    const bool hasAppButtons = HasAppCaptionButtons(panel.owner, now);
+    if (!IsLiveCaptionPanel(panel)) {
+        return;
+    }
+    if (hasAppButtons) {
+        DestroyWindow(panel.window);
+        return;
     }
     // The z-order can change after the panel opens. Put it beside its owner
     // before treating a hit on the panel as a hit on that owner.
     if (IsWindowVisible(panel.window) && !PlaceCaptionPanel(panel)) {
-        DestroyWindow(panel.window);
+        if (IsLiveCaptionPanel(panel)) {
+            DestroyWindow(panel.window);
+        }
         return;
     }
     const bool over = (PtInRect(&layout.bounds, point) || PtInRect(&layout.reveal, point)) &&
                       CaptionPanelOwnsPoint(panel.owner, panel.window, point);
+    if (!IsLiveCaptionPanel(panel)) {
+        return;
+    }
     const BYTE target = over ? 255 : 0;
     panel.fade.SetTarget(target, now, target ? g_settings.captionPanelFadeIn.load()
                                             : g_settings.captionPanelFadeOut.load());
@@ -395,15 +395,21 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     }
     const bool resized = !EqualRect(&layout.bounds, &panel.layout.bounds) ||
                          layout.dpi != panel.layout.dpi;
-    panel.layout = layout;
+    const bool changed = resized || layout.buttons != panel.layout.buttons;
     const int hot = over ? CaptionPanelButtonAt(layout, point) : -1;
     const bool zoomed = IsZoomed(panel.owner);
-    if (resized || hot != panel.hot || zoomed != panel.zoomed) {
+    if (panel.pressed != WindowAction::None &&
+        (changed || zoomed != panel.zoomed ||
+         (!panel.captured && CaptionPanelActionAt(layout, hot) != panel.pressed))) {
+        CancelCaptionPanelPress(panel);
+        if (!IsLiveCaptionPanel(panel)) {
+            return;
+        }
+    }
+    panel.layout = layout;
+    if (changed || hot != panel.hot || zoomed != panel.zoomed) {
         panel.hot = hot;
         panel.zoomed = zoomed;
-        if (!over) {
-            panel.pressed = -1;
-        }
         panel.dirty = true;
     }
     if (alpha == 0 || (!panel.dirty && alpha == panel.alpha)) {
@@ -421,24 +427,33 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     BLENDFUNCTION blend{AC_SRC_OVER, 0, alpha, AC_SRC_ALPHA};
     if (!UpdateLayeredWindow(panel.visual, nullptr, &position, &size,
                              panel.surface.dc, &source, 0, &blend, ULW_ALPHA) ||
+        !IsLiveCaptionPanel(panel) ||
         (resized && !SetWindowPos(panel.window, nullptr, position.x, position.y,
                                  size.cx, size.cy, SWP_NOACTIVATE | SWP_NOZORDER))) {
-        DestroyWindow(panel.window);
+        if (IsLiveCaptionPanel(panel)) {
+            DestroyWindow(panel.window);
+        }
+        return;
+    }
+    if (!IsLiveCaptionPanel(panel)) {
         return;
     }
     panel.alpha = alpha;
     panel.dirty = false;
-    if (!IsWindowVisible(panel.window) && !PlaceCaptionPanel(panel)) {
+    if (!IsWindowVisible(panel.window) && !PlaceCaptionPanel(panel) &&
+        IsLiveCaptionPanel(panel)) {
         DestroyWindow(panel.window);
     }
 }
 
 static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     ModRef ref;
-    auto* panel = reinterpret_cast<CaptionPanel*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (!panel) {
+    auto* data = reinterpret_cast<std::shared_ptr<CaptionPanel>*>(
+        GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (!data || (g_uninitializing && message != WM_NCDESTROY)) {
         return DefWindowProcW(window, message, wp, lp);
     }
+    const auto panel = *data;
     switch (message) {
         case WM_NCHITTEST:
             return HTCLIENT;
@@ -451,6 +466,14 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
             return 1;
         case WM_MOUSEMOVE:
         case WM_TIMER: {
+            if (panel->pressed != WindowAction::None &&
+                (message == WM_MOUSEMOVE ? !(wp & MK_LBUTTON) :
+                 !(GetAsyncKeyState(VK_LBUTTON) & 0x8000))) {
+                CancelCaptionPanelPress(*panel);
+                if (!IsLiveCaptionPanel(*panel)) {
+                    return 0;
+                }
+            }
             POINT point{};
             if (GetCursorPos(&point)) {
                 UpdateCaptionPanel(*panel, point, GetTickCount());
@@ -460,24 +483,68 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
             return 0;
         }
         case WM_CANCELMODE:
-            panel->pressed = -1;
+        case WM_CAPTURECHANGED:
+            CancelCaptionPanelPress(*panel);
+            return 0;
+        case WM_MOUSELEAVE:
+            if (!panel->captured) {
+                CancelCaptionPanelPress(*panel);
+            }
             return 0;
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP: {
             POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-            ClientToScreen(window, &point);
-            const int button = CaptionPanelButtonAt(panel->layout, point);
+            if (!ClientToScreen(window, &point)) {
+                CancelCaptionPanelPress(*panel);
+                return 0;
+            }
+            const auto action = CaptionPanelActionAt(panel->layout,
+                CaptionPanelButtonAt(panel->layout, point));
             if (message == WM_LBUTTONDOWN) {
-                panel->pressed = button;
+                CancelCaptionPanelPress(*panel);
+                if (action == WindowAction::None || !IsLiveCaptionPanel(*panel) ||
+                    !CanTakeAction(panel->owner, action)) {
+                    return 0;
+                }
+                // An inactive popup can't capture the outside of its bounds.
+                // Keep it non-activating and cancel on leave instead.
+                if (GetForegroundWindow() == panel->owner) {
+                    SetCapture(window);
+                    if (!IsLiveCaptionPanel(*panel)) {
+                        if (GetCapture() == window) {
+                            ReleaseCapture();
+                        }
+                        return 0;
+                    }
+                    panel->captured = GetCapture() == window;
+                }
+                TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window, 0};
+                if (panel->captured || TrackMouseEvent(&tracking)) {
+                    panel->pressed = action;
+                }
             } else {
-                const int pressed = std::exchange(panel->pressed, -1);
-                if (pressed == button && CaptionPanelEligible(panel->owner) &&
-                    CaptionPanelButtonEnabled(panel->owner, button) &&
-                    !HasAppCaptionButtons(panel->owner, panel->layout) &&
-                    g_captionPanel == panel && panel->window == window &&
-                    PlaceCaptionPanel(*panel) &&
-                    CaptionPanelOwnsPoint(panel->owner, window, point)) {
-                    RequestWindowAction(panel->owner, kCaptionPanelActions[button]);
+                const auto pressed = panel->pressed;
+                const bool captureIntact = !panel->captured || GetCapture() == window;
+                CancelCaptionPanelPress(*panel);
+                if (!captureIntact || action == WindowAction::None || pressed != action ||
+                    !IsLiveCaptionPanel(*panel) || !CaptionPanelEligible(panel->owner)) {
+                    return 0;
+                }
+                const auto currentLayout = GetCaptionPanelLayout(panel->owner);
+                if (!EqualRect(&currentLayout.bounds, &panel->layout.bounds) ||
+                    currentLayout.buttons != panel->layout.buttons ||
+                    currentLayout.dpi != panel->layout.dpi ||
+                    IsZoomed(panel->owner) != panel->zoomed) {
+                    UpdateCaptionPanel(*panel, point, GetTickCount());
+                    return 0;
+                }
+                if (!HasAppCaptionButtons(panel->owner, GetTickCount(), true) &&
+                    IsLiveCaptionPanel(*panel) && PlaceCaptionPanel(*panel) &&
+                    CaptionPanelOwnsPoint(panel->owner, window, point) &&
+                    IsLiveCaptionPanel(*panel) &&
+                    CaptionPanelActionAt(panel->layout, CaptionPanelButtonAt(panel->layout, point)) == action &&
+                    CanTakeAction(panel->owner, action)) {
+                    RequestWindowAction(panel->owner, action);
                 }
             }
             return 0;
@@ -490,13 +557,16 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
         case WM_SYSCOLORCHANGE:
             panel->dirty = true;
             break;
-        case WM_NCDESTROY:
+        case WM_NCDESTROY: {
+            const CaptionPanelOperation destroying(g_destroyingCaptionPanel);
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
-            if (g_captionPanel == panel) {
+            if (g_captionPanel == panel.get()) {
                 g_captionPanel = nullptr;
             }
-            delete panel;
-            break;
+            CancelCaptionPanelPress(*panel);
+            delete data;
+            return DefWindowProcW(window, message, wp, lp);
+        }
     }
     return DefWindowProcW(window, message, wp, lp);
 }
@@ -525,12 +595,13 @@ static HINSTANCE RegisterCaptionPanelClass() {
     return g_captionPanelModule;
 }
 
-void UnregisterCaptionPanelClass() {
+bool UnregisterCaptionPanelClass() {
     std::lock_guard lock(g_captionPanelClassMutex);
-    if (g_captionPanelModule &&
-        UnregisterClassW(kCaptionPanelClass, g_captionPanelModule)) {
-        g_captionPanelModule = nullptr;
+    if (g_captionPanelModule && !UnregisterClassW(kCaptionPanelClass, g_captionPanelModule)) {
+        return false;
     }
+    g_captionPanelModule = nullptr;
+    return true;
 }
 
 bool IsCaptionPanelWindow(HWND hwnd) {
@@ -543,31 +614,63 @@ void DismissCaptionPanel(HWND owner) {
     }
 }
 
+struct CaptionPanelDpiContext {
+    DPI_AWARENESS_CONTEXT previous = nullptr;
+
+    explicit CaptionPanelDpiContext(HWND owner) {
+        const auto context = GetWindowDpiAwarenessContext(owner);
+        if (context && !AreDpiAwarenessContextsEqual(context, GetThreadDpiAwarenessContext())) {
+            previous = SetThreadDpiAwarenessContext(context);
+        }
+    }
+
+    ~CaptionPanelDpiContext() {
+        if (previous) {
+            SetThreadDpiAwarenessContext(previous);
+        }
+    }
+};
+
 void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
+    if (g_uninitializing || g_creatingCaptionPanel || g_destroyingCaptionPanel ||
+        IsProbingAppCaptionButtons()) {
+        return;
+    }
     const HWND owner = GetAncestor(hwnd, GA_ROOT);
     const DWORD now = GetTickCount();
-    if (g_captionPanel) {
-        if (g_captionPanel->owner == owner) {
-            UpdateCaptionPanel(*g_captionPanel, point, now);
-            return;
-        }
+    if (g_captionPanel && g_captionPanel->owner != owner) {
         DismissCaptionPanel(g_captionPanel->owner);
+    }
+    if (CaptionPanelEligible(owner) &&
+        GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
+        // A child can receive the hover on a different UI thread. Keep the
+        // popups on the owner's thread so the frame can destroy them synchronously.
+        const auto layout = GetCaptionPanelLayout(owner);
+        if (PtInRect(&layout.reveal, point)) {
+            PostMessageW(owner, g_msgFrameless, kActionCaptionHover, 0);
+        }
+        return;
+    }
+    const CaptionPanelDpiContext dpi(owner);
+    if (dpi.previous && !GetCursorPos(&point)) {
+        return;
+    }
+    if (g_captionPanel && g_captionPanel->owner == owner) {
+        UpdateCaptionPanel(*g_captionPanel, point, now);
+        return;
     }
     if (!CaptionPanelEligible(owner)) {
         return;
     }
+    const CaptionPanelOperation creating(g_creatingCaptionPanel);
+    const ULONGLONG id = FramelessWindowId(owner);
     const auto layout = GetCaptionPanelLayout(owner);
-    if (IsRectEmpty(&layout.bounds) || !PtInRect(&layout.reveal, point) ||
+    if (!id || IsRectEmpty(&layout.bounds) || !PtInRect(&layout.reveal, point) ||
         !CaptionPanelOwnsPoint(owner, nullptr, point)) {
         return;
     }
-    // A child can receive the hover on a different UI thread. Keep the
-    // popups on the owner's thread so the frame can destroy them synchronously.
-    if (GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
-        PostMessageW(owner, g_msgFrameless, kActionCaptionHover, 0);
-        return;
-    }
-    if (HasAppCaptionButtons(owner, layout) || g_captionPanel || !IsWindow(owner)) {
+    if (HasAppCaptionButtons(owner, now) || g_captionPanel ||
+        !CaptionPanelEligible(owner) || FramelessWindowId(owner) != id) {
         return;
     }
     const HINSTANCE module = RegisterCaptionPanelClass();
@@ -584,6 +687,12 @@ void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
     if (!window) {
         return;
     }
+    if (g_uninitializing || FramelessWindowId(owner) != id) {
+        if (IsWindow(window)) {
+            DestroyWindow(window);
+        }
+        return;
+    }
     const HWND visual = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TRANSPARENT | popupStyle, kCaptionPanelClass,
         L"", WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top,
@@ -592,8 +701,25 @@ void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
         DestroyWindow(window);
         return;
     }
-    g_captionPanel = new CaptionPanel{owner, window, visual, layout};
-    g_captionPanel->lastButtonCheck = now;
-    SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(g_captionPanel));
-    UpdateCaptionPanel(*g_captionPanel, point, now);
+    const auto panel = std::make_shared<CaptionPanel>(owner, window, visual, id, layout);
+    auto handle = std::make_unique<std::shared_ptr<CaptionPanel>>(panel);
+    {
+        std::lock_guard admission(g_registrationMutex);
+        if (!g_uninitializing && FramelessWindowId(owner) == id &&
+            IsWindow(window) && IsWindow(visual)) {
+            SetLastError(ERROR_SUCCESS);
+            SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(handle.get()));
+            if (GetLastError() == ERROR_SUCCESS) {
+                g_captionPanel = panel.get();
+                handle.release();
+            }
+        }
+    }
+    if (!g_captionPanel) {
+        if (IsWindow(window)) {
+            DestroyWindow(window);
+        }
+        return;
+    }
+    UpdateCaptionPanel(*panel, point, now);
 }

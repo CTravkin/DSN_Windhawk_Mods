@@ -49,8 +49,22 @@ static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
 // Called for every message an application removes from its queue. Returns
 // with the message replaced by WM_NULL if it was consumed by the mod.
 void ProcessRetrievedMessage(MSG* msg) {
+    TrackModifierDoubleClickInput(msg);
     if (IsCaptionPanelWindow(msg->hwnd)) {
+        if (msg->message == WM_LBUTTONDOWN || msg->message == WM_LBUTTONDBLCLK) {
+            ResetModifierDoubleClick();
+        }
         return;
+    }
+    switch (msg->message) {
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONUP:
+        case WM_LBUTTONDBLCLK:
+        case WM_NCLBUTTONDOWN:
+        case WM_NCLBUTTONUP:
+        case WM_NCLBUTTONDBLCLK:
+            CancelCaptionPanelPressFromOtherWindow();
+            break;
     }
     ReleaseForcedLeftButton();
     RestoreHiddenAlt();
@@ -97,8 +111,12 @@ void ProcessRetrievedMessage(MSG* msg) {
         case WM_LBUTTONDBLCLK:
         case WM_NCLBUTTONDOWN:
         case WM_NCLBUTTONDBLCLK:
-            consumed =
-                HandleShortcutButton(msg) || HandleModifierButtonDown(msg, false);
+            consumed = HandleShortcutButton(msg);
+            if (consumed) {
+                ResetModifierDoubleClick();
+            } else {
+                consumed = HandleModifierButtonDown(msg, false);
+            }
             break;
 
         case WM_RBUTTONDOWN:
@@ -205,11 +223,6 @@ LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
         auto* msg = reinterpret_cast<MSG*>(lParam);
         if (!g_uninitializing) {
             ProcessRetrievedMessage(msg);
-        } else if (msg->message == g_msgDrag && msg->wParam == kDragUnfade) {
-            // The one request still taken during the teardown, which makes
-            // it itself: a dragged window put back the way it was.
-            EndDragFade(msg->hwnd);
-            msg->message = WM_NULL;
         }
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
@@ -291,7 +304,7 @@ void InstallMessageHookLocked(DWORD threadId) {
         hooks.getMessage =
             SetWindowsHookExW(WH_GETMESSAGE, GetMessageProc, nullptr, threadId);
         if (!hooks.getMessage) {
-            Wh_Log(L"WH_GETMESSAGE hook failed for thread %u (%u)", threadId,
+            ModLog(L"WH_GETMESSAGE hook failed for thread %u (%u)", threadId,
                    GetLastError());
         }
     }
@@ -299,7 +312,7 @@ void InstallMessageHookLocked(DWORD threadId) {
         hooks.callWndProc =
             SetWindowsHookExW(WH_CALLWNDPROC, CallWndProc, nullptr, threadId);
         if (!hooks.callWndProc) {
-            Wh_Log(L"WH_CALLWNDPROC hook failed for thread %u (%u)", threadId,
+            ModLog(L"WH_CALLWNDPROC hook failed for thread %u (%u)", threadId,
                    GetLastError());
         }
     }
@@ -422,10 +435,13 @@ HWND WINAPI CreateWindowExW_Hook(DWORD dwExStyle,
                                  HMENU hMenu,
                                  HINSTANCE hInstance,
                                  LPVOID lpParam) {
+    ModRef ref;
     HWND hwnd = CreateWindowExW_Original(dwExStyle, lpClassName, lpWindowName,
                                          dwStyle, X, Y, nWidth, nHeight,
                                          hWndParent, hMenu, hInstance, lpParam);
-    OnWindowCreated(hwnd, dwStyle);
+    if (!g_uninitializing) {
+        OnWindowCreated(hwnd, dwStyle);
+    }
     return hwnd;
 }
 
@@ -442,9 +458,12 @@ HWND WINAPI CreateWindowExA_Hook(DWORD dwExStyle,
                                  HMENU hMenu,
                                  HINSTANCE hInstance,
                                  LPVOID lpParam) {
+    ModRef ref;
     HWND hwnd = CreateWindowExA_Original(dwExStyle, lpClassName, lpWindowName,
                                          dwStyle, X, Y, nWidth, nHeight,
                                          hWndParent, hMenu, hInstance, lpParam);
-    OnWindowCreated(hwnd, dwStyle);
+    if (!g_uninitializing) {
+        OnWindowCreated(hwnd, dwStyle);
+    }
     return hwnd;
 }

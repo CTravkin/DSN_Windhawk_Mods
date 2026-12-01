@@ -2,9 +2,9 @@
 // they all read, and a declaration for every function or global that crosses a
 // file boundary.
 //
-// Each src/*.cpp includes only this header, which keeps every module a valid
+// Each Mod/Source/*.cpp includes only this header, which keeps every module a valid
 // translation unit on its own (so an IDE resolves references and can check a
-// single file), while `tools/bundle.py` concatenates them into the one
+// single file), while Tools/bundle.py concatenates them into the one
 // mod.wh.cpp file Windhawk wants.
 #pragma once
 
@@ -38,6 +38,17 @@
 // subclass checks it (holding the same lock the teardown takes) so that
 // nothing of ours is put back in place behind the teardown's back.
 extern std::atomic<bool> g_uninitializing;
+extern std::mutex g_registrationMutex;
+extern std::mutex g_modLogMutex;
+
+// Deferred callbacks can outlive the Windhawk engine context that owns Wh_Log.
+#define ModLog(...)                                \
+    do {                                           \
+        std::lock_guard logLock(g_modLogMutex);      \
+        if (!g_uninitializing) {                   \
+            Wh_Log(__VA_ARGS__);                   \
+        }                                          \
+    } while (false)
 
 // How many hook procedures and worker threads of ours are running right now.
 // UnhookWindowsHookEx does not wait for a hook procedure that is executing on
@@ -46,10 +57,13 @@ extern std::atomic<bool> g_uninitializing;
 extern std::atomic<int> g_modRefCount;
 
 struct ModRef {
-    ModRef() { g_modRefCount++; }
-    ~ModRef() { g_modRefCount--; }
+    ModRef();
+    ~ModRef();
     ModRef(const ModRef&) = delete;
     ModRef& operator=(const ModRef&) = delete;
+
+private:
+    bool duringShutdown;
 };
 
 // Starts a worker thread that holds a reference, which the thread drops as
@@ -57,6 +71,9 @@ struct ModRef {
 bool StartModThread(LPTHREAD_START_ROUTINE proc,
                     void* param,
                     DWORD* threadId = nullptr);
+HANDLE CreateModReadyEvent(HANDLE* workerReady);
+bool MatchesModTeardownToken(LPARAM token);
+bool IsModTeardownRequest(LPARAM token);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Animation
@@ -225,6 +242,7 @@ int ResizeHandleHeight(HWND hwnd);
 
 int MaximizedTopInset(HWND hwnd, const RECT& proposed);
 bool IsNativeCaptionHidden(HWND hwnd);
+RECT CaptionFrameOf(HWND hwnd);
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam);
 LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu);
 enum class CaptionSource { None, Window, Mod };
@@ -275,16 +293,16 @@ enum FramelessAction : WPARAM {
     kActionAutoHide = 3,
     kActionCaptionHover = 4,
     kActionRestoreAutoHidden = 5,
+    kActionRefreshMenu = 6,
 };
 
 extern UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
 
 constexpr UINT_PTR kSubclassId = 0x48597072;  // 'Hypr'
-
-// dwRefData flag for the subclass: the frame layout was left to the system.
-constexpr DWORD_PTR kRefKeepMenu = 1;
+inline constexpr PCWSTR kManagedFrameProperty = L"HyprlandWindows.ManagedFrame_" WH_MOD_ID;
 
 bool IsFrameless(HWND hwnd);
+ULONGLONG FramelessWindowId(HWND hwnd);
 bool CanAutomaticallyHide(HWND hwnd);
 bool HasManuallyShownWindows();
 void ForgetManuallyShownWindow(HWND hwnd);
@@ -296,11 +314,16 @@ std::vector<HWND> SnapshotAutoHiddenWindows();
 void RefreshFrame(HWND hwnd);
 bool MakeFrameless(HWND hwnd, bool autoHidden);
 void RestoreFrame(HWND hwnd);
+void ReconcileFramelessMenuMode(HWND hwnd);
 bool IsCaptionPanelWindow(HWND hwnd);
-bool HasAppCaptionButtons(HWND owner);
+void CancelCaptionPanelPressFromOtherWindow();
+bool HasAppCaptionButtons(HWND owner, DWORD now = GetTickCount(), bool refresh = false);
+bool ProbeAppCaptionButtons(HWND owner);
+bool IsProbingAppCaptionButtons();
+bool IsAppCaptionButtonHit(LRESULT hit);
 void OnCaptionPanelMouseMove(HWND hwnd, POINT point);
 void DismissCaptionPanel(HWND owner);
-void UnregisterCaptionPanelClass();
+bool UnregisterCaptionPanelClass();
 void HandleFramelessRequest(HWND hwnd, WPARAM action);
 void RequestFrameless(HWND hwnd, WPARAM action);
 void AutoHideExistingWindows();
@@ -310,6 +333,8 @@ void RestoreAutoHiddenWindows();
 // Hotkey
 
 bool HandleHotkey(const MSG* msg);
+void TrackModifierDoubleClickInput(const MSG* msg);
+void ResetModifierDoubleClick();
 
 ////////////////////////////////////////////////////////////////////////////////
 // Win + mouse: Start-menu suppression and the drags themselves
@@ -391,6 +416,7 @@ void UncoverAndPress(HWND root, const MSG* msg);
 void RestoreUncoveredAfterReplay();
 void RestoreUncovered(bool allThreads = false);
 void RestoreAllUncovered();
+bool HasUncoveredWindows();
 bool IsThreadInMoveSizeLoop(DWORD threadId);
 bool IsInMoveSizeLoop();
 int PhysicalButtonVk(bool right);
@@ -435,6 +461,7 @@ int DoubleClickTimeMs();
 bool IsDoubleClickAt(HWND root, POINT pt, DWORD tick);
 bool TakeWindowAction(MSG* msg, WindowAction action);
 bool CanTakeAction(HWND root, WindowAction action);
+bool IsSystemCommandEnabled(HWND hwnd, UINT command);
 bool CanTakeActionUnderCursor(HWND root, WindowAction action);
 bool CanScale(HWND root);
 void ScaleWindow(HWND root, int wheelDelta);
@@ -462,7 +489,7 @@ BYTE DragAlphaFor(BYTE baseAlpha, int opacityPercent);
 BYTE FadeAlphaAt(BYTE from, BYTE to, int durationMs, int elapsedMs);
 void BeginDragFade(HWND root, WPARAM kind);
 void EndDragFade(HWND hwnd);
-void UnfadeDraggedWindows();
+std::vector<HWND> SnapshotFadedWindows();
 
 ////////////////////////////////////////////////////////////////////////////////
 // The hooked APIs

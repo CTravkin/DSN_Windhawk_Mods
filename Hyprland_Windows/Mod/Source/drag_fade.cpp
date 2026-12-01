@@ -8,8 +8,8 @@
 // WM_STYLECHANGED, and a cross-thread send waits for however long the
 // application takes to answer, which a thread the unload waits for must not
 // risk. So the style goes on in the drag request, which already runs on the
-// window's own thread, and comes back off on that same thread, through a
-// kDragUnfade request the worker posts once it is done.
+// window's own thread, and comes back off on that same thread, through the
+// kDragUnfade request the worker sends to the fade subclass once it is done.
 #include "common.h"
 
 // What a window looked like before the drag, so it can be put back exactly.
@@ -18,10 +18,31 @@ struct DragFade {
     BYTE baseAlpha = 255;
     COLORREF baseKey = 0;
     DWORD baseFlags = 0;
+    UINT_PTR generation = 0;
 };
 
 std::mutex g_fadeMutex;
 std::unordered_map<HWND, DragFade> g_fades;  // windows being dragged right now
+UINT_PTR g_dragFadeGeneration;              // guarded by g_fadeMutex
+constexpr UINT_PTR kDragFadeSubclassId = 0x48596664;  // 'Hyfd'
+constexpr WCHAR kDragFadeProperty[] = L"HyprlandWindowsDragFade_" WH_MOD_ID;
+
+LRESULT CALLBACK DragFadeSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                      LPARAM lParam, UINT_PTR id, DWORD_PTR data) {
+    ModRef ref;
+    if (message == g_msgDrag && wParam == kDragUnfade &&
+        (static_cast<UINT_PTR>(lParam) == data || IsModTeardownRequest(lParam))) {
+        EndDragFade(hwnd);
+        return 0;
+    }
+    if (message == WM_NCDESTROY) {
+        std::lock_guard lock(g_fadeMutex);
+        RemoveWindowSubclass(hwnd, DragFadeSubclassProc, id);
+        g_fades.erase(hwnd);
+        RemovePropW(hwnd, kDragFadeProperty);
+    }
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
 
 // Everything a fade needs. The worker owns its copy, so nothing it reads can
 // change or go away underneath it.
@@ -52,6 +73,11 @@ BYTE FadeAlphaAt(BYTE from, BYTE to, int durationMs, int elapsedMs) {
 }
 
 void SetFadeAlpha(const DragFadeWork& work, BYTE alpha) {
+    std::lock_guard lock(g_fadeMutex);
+    const auto it = g_fades.find(work.root);
+    if (it == g_fades.end() || it->second.generation != work.fade.generation) {
+        return;
+    }
     SetLayeredWindowAttributes(work.root, work.fade.baseKey, alpha,
                                work.fade.baseFlags | LWA_ALPHA);
 }
@@ -114,42 +140,24 @@ void RunDragFade(DragFadeWork& work) {
     FadeOver(work, alpha, work.fade.baseAlpha,
              g_uninitializing ? 0 : work.fadeOut, false);
 
-    // Only the window's own thread may take WS_EX_LAYERED back off. During the
-    // unload the teardown asks it to (UnfadeDraggedWindows), and the window's
-    // entry stays for that. Otherwise, when the request cannot be handed over,
-    // the window keeps a layered style at full opacity, which nothing can see.
-    bool handed = !g_uninitializing && IsWindow(work.root) &&
-                  PostMessageW(work.root, g_msgDrag, kDragUnfade, 0);
-    if (!handed && (!g_uninitializing || !IsWindow(work.root))) {
-        std::lock_guard<std::mutex> lock(g_fadeMutex);
-        g_fades.erase(work.root);
+    // The owner takes its style back even if no message hook was installed.
+    // The generation keeps a late request from touching a reused HWND.
+    DWORD pid = 0;
+    if (!g_uninitializing && GetWindowThreadProcessId(work.root, &pid) == work.threadId &&
+        pid == GetCurrentProcessId()) {
+        SendNotifyMessageW(work.root, g_msgDrag, kDragUnfade,
+                           static_cast<LPARAM>(work.fade.generation));
     }
 }
 
-// The windows being dragged when the mod unloads have WS_EX_LAYERED of ours
-// on them, which only their own threads may take off. Asked here through the
-// request their message hook picks up, before that hook goes, and waited for
-// a little: a thread that does not answer leaves its window layered.
-void UnfadeDraggedWindows() {
+std::vector<HWND> SnapshotFadedWindows() {
+    std::lock_guard lock(g_fadeMutex);
     std::vector<HWND> windows;
-    {
-        std::lock_guard<std::mutex> lock(g_fadeMutex);
-        for (const auto& [hwnd, fade] : g_fades) {
-            windows.push_back(hwnd);
-        }
+    windows.reserve(g_fades.size());
+    for (const auto& [hwnd, fade] : g_fades) {
+        windows.push_back(hwnd);
     }
-    for (HWND hwnd : windows) {
-        PostMessageW(hwnd, g_msgDrag, kDragUnfade, 0);
-    }
-    for (int waited = 0; !windows.empty() && waited < 2000; waited += 20) {
-        {
-            std::lock_guard<std::mutex> lock(g_fadeMutex);
-            if (g_fades.empty()) {
-                return;
-            }
-        }
-        Sleep(20);
-    }
+    return windows;
 }
 
 DWORD WINAPI DragFadeThread(LPVOID param) {
@@ -203,12 +211,28 @@ void BeginDragFade(HWND root, WPARAM kind) {
     }
 
     {
-        std::lock_guard<std::mutex> lock(g_fadeMutex);
+        std::lock_guard admission(g_registrationMutex);
+        std::lock_guard lock(g_fadeMutex);
         // An earlier drag of this window is still fading back. It owns the
         // window's state until it is done, so this drag goes without.
-        if (!g_fades.emplace(root, fade).second) {
+        if (g_uninitializing || g_fades.contains(root) ||
+            GetPropW(root, kDragFadeProperty)) {
             return;
         }
+        // The high bits identify this image's address range. Another mod
+        // version may have its own fade by the time a queued request arrives.
+        constexpr UINT_PTR generationMask = 0xffff;
+        fade.generation = (reinterpret_cast<UINT_PTR>(&g_fades) & ~generationMask) |
+                          (++g_dragFadeGeneration & generationMask);
+        if (!SetPropW(root, kDragFadeProperty, reinterpret_cast<HANDLE>(fade.generation))) {
+            return;
+        }
+        if (!SetWindowSubclass(root, DragFadeSubclassProc, kDragFadeSubclassId,
+                               fade.generation)) {
+            RemovePropW(root, kDragFadeProperty);
+            return;
+        }
+        g_fades.emplace(root, fade);
     }
 
     auto* work = new DragFadeWork{root,
@@ -242,6 +266,7 @@ void EndDragFade(HWND hwnd) {
             return;
         }
         fade = it->second;
+        RemoveWindowSubclass(hwnd, DragFadeSubclassProc, kDragFadeSubclassId);
         g_fades.erase(it);
     }
 
@@ -252,5 +277,8 @@ void EndDragFade(HWND hwnd) {
     } else {
         SetLayeredWindowAttributes(hwnd, fade.baseKey, fade.baseAlpha,
                                    fade.baseFlags);
+    }
+    if (GetPropW(hwnd, kDragFadeProperty) == reinterpret_cast<HANDLE>(fade.generation)) {
+        RemovePropW(hwnd, kDragFadeProperty);
     }
 }

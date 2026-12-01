@@ -3,6 +3,17 @@
 
 thread_local std::bitset<256> g_takenWindowKeys;
 
+static WindowShortcut FindKeyboardWindowShortcut(UINT vk, bool now) {
+    if (IsMouseButtonVk(vk)) {
+        return {};
+    }
+    Hotkey titleBar = g_settings.hotkey;
+    if (MatchesShortcut(titleBar, vk, now)) {
+        return {titleBar, WindowAction::ToggleTitleBar};
+    }
+    return FindWindowShortcut(vk, now);
+}
+
 bool HandleHotkey(const MSG* msg) {
     UINT vk = (UINT)msg->wParam;
     if (vk >= g_takenWindowKeys.size()) {
@@ -17,28 +28,20 @@ bool HandleHotkey(const MSG* msg) {
         return g_takenWindowKeys.test(vk);  // auto-repeat
     }
     g_takenWindowKeys.reset(vk);
-
-    HWND target =
-        msg->hwnd ? GetAncestor(msg->hwnd, GA_ROOT) : GetForegroundWindow();
-
-    Hotkey titleBar = g_settings.hotkey;
-    if (MatchesShortcut(titleBar, vk)) {
-        Wh_Log(L"Hotkey: toggling %p", target);
-        RequestFrameless(target, kActionToggle);
-        return true;
-    }
-
-    if (g_uninitializing || IsMouseButtonVk(vk)) {
+    if (g_uninitializing) {
         return false;
     }
-    WindowAction action = FindWindowShortcut(vk).action;
-    if (action != WindowAction::None && CanTakeAction(target, action)) {
-        Wh_Log(L"Shortcut key on %p", target);
-        RequestWindowAction(target, action);
-        g_takenWindowKeys.set(vk);
-        return true;
+    const WindowShortcut shortcut = FindKeyboardWindowShortcut(vk, false);
+    HWND target = GetAncestor(msg->hwnd ? msg->hwnd : GetForegroundWindow(), GA_ROOT);
+    if (!CanTakeAction(target, shortcut.action)) {
+        return false;
     }
-    return false;
+
+    ModLog(L"Shortcut key on %p", target);
+    ArmWinMask(shortcut.hotkey.win, shortcut.hotkey.alt);
+    g_takenWindowKeys.set(vk);
+    RequestWindowAction(target, shortcut.action);
+    return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -67,13 +70,8 @@ bool HandleBindingKey(UINT vk, bool down) {
         return true;  // auto-repeat of a key that was taken
     }
 
-    Hotkey titleBar = g_settings.hotkey;
-    bool toggle = MatchesShortcut(titleBar, vk, true);
-    WindowShortcut shortcut;
-    if (!toggle && !IsMouseButtonVk(vk)) {
-        shortcut = FindWindowShortcut(vk, true);
-    }
-    if (!toggle && shortcut.action == WindowAction::None) {
+    const WindowShortcut shortcut = FindKeyboardWindowShortcut(vk, true);
+    if (g_uninitializing || shortcut.action == WindowAction::None) {
         return false;
     }
     // Taken even with nothing to act on - the desktop, the taskbar: a binding
@@ -84,15 +82,11 @@ bool HandleBindingKey(UINT vk, bool down) {
     // Win or Alt would otherwise count as tapped on their own when they come
     // up, the key between them having been taken: Start would open, or the
     // window's menu.
-    Hotkey used = toggle ? titleBar : shortcut.hotkey;
-    if (used.win || used.alt) {
+    if (shortcut.hotkey.win || shortcut.hotkey.alt) {
         MaskModifierTap();
     }
-    if (toggle) {
-        Wh_Log(L"Hotkey: toggling %p (keyboard hook)", target);
-        RequestFrameless(target, kActionToggle);
-    } else if (CanTakeAction(target, shortcut.action)) {
-        Wh_Log(L"Shortcut key on %p (keyboard hook)", target);
+    if (CanTakeAction(target, shortcut.action)) {
+        ModLog(L"Shortcut key on %p (keyboard hook)", target);
         RequestWindowAction(target, shortcut.action);
     }
     return true;

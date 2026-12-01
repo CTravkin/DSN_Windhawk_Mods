@@ -44,8 +44,9 @@ Enable **Use translucency and magnetic edges on the title bar** to apply the
 same settings when moving a window by its title bar.
 
 Hide title bars automatically for all eligible windows or for selected apps.
-Both app lists accept executable names and full paths, with exclusions taking
-priority. Paint and the Snipping Tool are excluded by default. Restoring a
+Both app lists accept up to 256 entries by executable name or full path and
+skip blank rows. Exclusions take priority. Paint and the Snipping Tool are
+excluded by default. Restoring a
 title bar with a shortcut keeps it visible for that window.
 
 Turn on **Drag from the top edge** to move a window with a hidden title bar
@@ -57,7 +58,8 @@ switch, along with using the same translucency and magnetic edge settings.
 
 **Show window buttons on hover** reveals the system icons in the upper-right
 corner of a window with a hidden title bar, including inactive windows. The
-reveal area starts at the top and right edges and can be sized separately
+panel hides unavailable buttons and aligns the remaining buttons to the right.
+The reveal area starts at the top and right edges and can be sized separately
 from the buttons. The fade-in and fade-out times are adjustable.
 
 Give windows a border color — your own, or `accent` to follow the Windows
@@ -120,33 +122,34 @@ and assembled into that single file:
 
 | path | what it is |
 | --- | --- |
-| `src/metadata.wh` | the Windhawk header: `@id`, `@name`, the mod's own readme and its settings |
-| `src/common.h` | shared headers, the settings, and everything that crosses a file boundary |
-| `src/settings.cpp` | reading and parsing the settings |
-| `src/window_info.cpp` | which windows the mod may touch, plus window metrics |
-| `src/frame_geometry.cpp` | non-client layout of a window with a hidden title bar |
-| `src/decorations.cpp` | border color (and the fade between the two of them) and corner preference |
-| `src/titlebar.cpp` | hiding/restoring a title bar and the per-window bookkeeping |
-| `src/hotkey.cpp` | the key bindings: the title-bar hotkey, and the window shortcut when it is a key |
-| `src/keyboard.cpp` | the mod's keyboard thread: keeping the Start menu shut after a `Win` + gesture, and the key bindings ahead of Windows' own shortcuts |
-| `src/mouse.cpp` | the low-level mouse hook on that thread: presses over WinUI and XAML content, the mouse wheel, and two fingers on a touchpad |
-| `src/desktops.cpp` | `Win`+`Tab` through the virtual desktops |
-| `src/drag.cpp` | `Win` + mouse move and resize |
-| `src/drag_fade.cpp` | fading a window to translucent while it is dragged |
-| `src/actions.cpp` | mouse gestures with the modifier held, and what they do |
-| `src/snap.cpp` | magnetic edges while dragging, and the aspect ratio while resizing |
-| `src/hooks.cpp` | the hooked APIs (messages, window creation) |
-| `src/mod.cpp` | the Windhawk lifecycle entry points |
-| `tools/bundle.py` | assembles all of the above into `build/hyprland-windows.wh.cpp` |
+| `Mod/Source/metadata.wh` | the Windhawk header: `@id`, `@name`, the mod's own readme and its settings |
+| `Mod/Source/common.h` | shared headers, the settings, and everything that crosses a file boundary |
+| `Mod/Source/settings.cpp` | reading and parsing the settings |
+| `Mod/Source/window_info.cpp` | which windows the mod may touch, plus window metrics |
+| `Mod/Source/frame_geometry.cpp` | non-client layout, top-edge hit testing, and caption detection |
+| `Mod/Source/caption_panel.cpp` | layout, painting, and input for the hover buttons |
+| `Mod/Source/decorations.cpp` | border color (and the fade between the two of them) and corner preference |
+| `Mod/Source/titlebar.cpp` | hiding/restoring a title bar and the per-window bookkeeping |
+| `Mod/Source/hotkey.cpp` | the key bindings: the title-bar hotkey, and the window shortcut when it is a key |
+| `Mod/Source/keyboard.cpp` | the mod's keyboard thread: keeping the Start menu shut after a `Win` + gesture, and the key bindings ahead of Windows' own shortcuts |
+| `Mod/Source/mouse.cpp` | the low-level mouse hook on that thread: presses over WinUI and XAML content, the mouse wheel, and two fingers on a touchpad |
+| `Mod/Source/desktops.cpp` | `Win`+`Tab` through the virtual desktops |
+| `Mod/Source/drag.cpp` | `Win` + mouse move and resize |
+| `Mod/Source/drag_fade.cpp` | fading a window to translucent while it is dragged |
+| `Mod/Source/actions.cpp` | mouse gestures with the modifier held, and what they do |
+| `Mod/Source/snap.cpp` | magnetic edges while dragging, and the aspect ratio while resizing |
+| `Mod/Source/hooks.cpp` | the hooked APIs (messages, window creation) |
+| `Mod/Source/mod.cpp` | the Windhawk lifecycle entry points |
+| `Tools/bundle.py` | assembles all of the above into `build/hyprland-windows.wh.cpp` |
 
-Every module includes only `src/common.h`, so each one is a valid translation
+Every module includes only `Mod/Source/common.h`, so each one is a valid translation
 unit on its own — `.\build.ps1 -Check` compiles each file separately to prove
 it. `build/` is generated and not committed.
 
 Assembling the single file needs nothing but Python 3:
 
 ```powershell
-python tools\bundle.py          # -> build\hyprland-windows.wh.cpp
+python Tools\bundle.py          # -> build\hyprland-windows.wh.cpp
 ```
 
 `build.ps1` wraps that and builds the tests around it, which additionally needs
@@ -156,7 +159,7 @@ Windhawk installed for its bundled clang:
 .\build.ps1            # bundle + harness
 .\build.ps1 -Bundle    # only build\hyprland-windows.wh.cpp
 .\build.ps1 -Harness   # bundle + test\harness.exe
-.\build.ps1 -Check     # syntax-check every src\*.cpp on its own
+.\build.ps1 -Check     # syntax-check every Mod\Source\*.cpp on its own
 .\build.ps1 -Shell     # bundle + test\desktops_in_shell.exe/.dll
 ```
 
@@ -173,6 +176,7 @@ input.
 .\test\harness.exe                 # everything (moves the mouse for a few seconds)
 .\test\harness.exe --no-input      # skip the mouse-input tests
 .\test\harness.exe --dpi-unaware   # run as a DPI-unaware process
+.\test\harness.exe --review        # window and caption regressions
 .\test\harness.exe --desktops      # only the Win+Tab tests
 .\test\harness.exe --new-desktop   # also make a desktop, and take it away again
 ```
@@ -190,7 +194,7 @@ windows as well.
 .\test\desktops_in_shell.exe type 6         # keys typed right after a switch
 ```
 
-The other `test\*_probe.cpp` files are standalone experiments that document
+The other `Tests\*_probe.cpp` files are standalone experiments that document
 platform behaviour the mod relies on.
 
 ## License

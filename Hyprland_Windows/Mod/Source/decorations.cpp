@@ -92,11 +92,6 @@ COLORREF CurrentBorderColor(HWND hwnd) {
     return it == g_colored.end() ? kColorUntouched : it->second;
 }
 
-void ForgetBorderColor(HWND hwnd) {
-    std::lock_guard<std::mutex> lock(g_coloredMutex);
-    g_colored.erase(hwnd);
-}
-
 std::vector<HWND> SnapshotColoredWindows() {
     std::lock_guard<std::mutex> lock(g_coloredMutex);
     std::vector<HWND> result;
@@ -109,11 +104,11 @@ std::vector<HWND> SnapshotColoredWindows() {
 
 void WriteBorderColor(HWND hwnd, COLORREF color) {
     DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &color, sizeof(color));
+    std::lock_guard<std::mutex> lock(g_coloredMutex);
     if (color == (COLORREF)DWMWA_COLOR_DEFAULT) {
-        ForgetBorderColor(hwnd);  // the border is the system's own again
+        g_colored.erase(hwnd);  // the border is the system's own again
         return;
     }
-    std::lock_guard<std::mutex> lock(g_coloredMutex);
     g_colored[hwnd] = color;
 }
 
@@ -126,51 +121,41 @@ void WriteBorderColor(HWND hwnd, COLORREF color) {
 // than restarted: focus that comes back mid-fade turns the color around from
 // where it is instead of jumping to the far end first.
 //
-// DwmSetWindowAttribute sends the window nothing, so it is safe to call from
-// this thread. g_borderMutex is never held while it is called, and never while
-// the window bookkeeping's own lock is taken.
+// DwmSetWindowAttribute sends the window nothing. Hold g_borderMutex across
+// each write and its state update, so cancellation, retargeting and restoration
+// see the last write. g_coloredMutex is always acquired inside g_borderMutex
+// when both are needed.
 
 struct BorderFade {
     COLORREF from;
     COLORREF to;
     DWORD startTick;
     int durationMs;
-    // Which fade of this window's this is: a retarget gets a new one, so a
-    // batch of writes that was in flight at the time knows not to end it.
-    unsigned long long seq;
 };
 
 std::mutex g_borderMutex;
 std::unordered_map<HWND, BorderFade> g_borderFades;
 bool g_borderThreadRunning;        // guarded by g_borderMutex
-unsigned long long g_borderSeq;    // guarded by g_borderMutex
-// Set while the thread is handing a batch of colors to DWM, which it does
-// outside the lock - the window bookkeeping has a lock of its own, and the
-// two are never held at once.
-std::atomic<bool> g_borderWriting;
 
 constexpr DWORD kBorderStepMs = 16;    // ~60 Hz
-constexpr int kBorderFinishWaitMs = 300;
-constexpr int kBorderWriteWaitMs = 20;
 
 // Stops the fade and waits for any color already on its way to the window, so
 // that whatever the caller writes next is what stays on it.
 void CancelBorderFade(HWND hwnd) {
-    {
-        std::lock_guard<std::mutex> lock(g_borderMutex);
-        g_borderFades.erase(hwnd);
-    }
-    for (int waited = 0; waited < kBorderWriteWaitMs && g_borderWriting;
-         waited++) {
-        Sleep(1);
-    }
+    std::lock_guard<std::mutex> lock(g_borderMutex);
+    g_borderFades.erase(hwnd);
+}
+
+void ForgetBorderColor(HWND hwnd) {
+    std::lock_guard borderLock(g_borderMutex);
+    g_borderFades.erase(hwnd);
+    std::lock_guard colorLock(g_coloredMutex);
+    g_colored.erase(hwnd);
 }
 
 DWORD WINAPI BorderFadeThread(LPVOID param) {
     bool more = true;
     while (more) {
-        std::vector<std::pair<HWND, COLORREF>> writes;
-        std::vector<std::pair<HWND, unsigned long long>> finished;
         {
             std::lock_guard<std::mutex> lock(g_borderMutex);
             if (g_uninitializing) {
@@ -180,34 +165,18 @@ DWORD WINAPI BorderFadeThread(LPVOID param) {
                 g_borderFades.clear();
             }
             DWORD now = GetTickCount();
-            for (const auto& [hwnd, fade] : g_borderFades) {
+            for (auto it = g_borderFades.begin(); it != g_borderFades.end();) {
+                const auto& [hwnd, fade] = *it;
                 double t = AnimationProgress((int)(now - fade.startTick),
                                              fade.durationMs);
                 bool alive = IsWindow(hwnd);
                 if (alive) {
-                    writes.emplace_back(hwnd, BlendColor(fade.from, fade.to, t));
+                    WriteBorderColor(hwnd, BlendColor(fade.from, fade.to, t));
                 }
                 if (!alive || t >= 1.0) {
-                    finished.emplace_back(hwnd, fade.seq);
-                }
-            }
-        }
-
-        g_borderWriting = true;
-        for (const auto& [hwnd, color] : writes) {
-            WriteBorderColor(hwnd, color);
-        }
-        g_borderWriting = false;
-
-        // Only now is a finished fade over. Taking it out any earlier would
-        // say the window is done while its last color is still on its way,
-        // which is exactly what the teardown and the restore wait for.
-        {
-            std::lock_guard<std::mutex> lock(g_borderMutex);
-            for (const auto& [hwnd, seq] : finished) {
-                auto it = g_borderFades.find(hwnd);
-                if (it != g_borderFades.end() && it->second.seq == seq) {
-                    g_borderFades.erase(it);
+                    it = g_borderFades.erase(it);
+                } else {
+                    ++it;
                 }
             }
             more = !g_borderFades.empty();
@@ -223,10 +192,9 @@ DWORD WINAPI BorderFadeThread(LPVOID param) {
     return 0;
 }
 
-void ApplyBorderColor(HWND hwnd, bool active) {
-    CancelBorderFade(hwnd);
-
-    COLORREF target = BorderColorFor(active);
+// Caller holds g_borderMutex.
+void ApplyBorderColorLocked(HWND hwnd, COLORREF target) {
+    g_borderFades.erase(hwnd);
     if (target == (COLORREF)DWMWA_COLOR_DEFAULT &&
         CurrentBorderColor(hwnd) == kColorUntouched) {
         return;  // nothing to set, and nothing of ours to undo
@@ -234,19 +202,24 @@ void ApplyBorderColor(HWND hwnd, bool active) {
     WriteBorderColor(hwnd, target);
 }
 
+void ApplyBorderColor(HWND hwnd, bool active) {
+    const COLORREF target = BorderColorFor(active);
+    std::lock_guard lock(g_borderMutex);
+    if (!g_uninitializing) {
+        ApplyBorderColorLocked(hwnd, target);
+    }
+}
+
 // Hands the border back to the system, if the mod had it at all.
 void RestoreBorderColor(HWND hwnd) {
-    CancelBorderFade(hwnd);
-    if (CurrentBorderColor(hwnd) == kColorUntouched) {
-        return;
-    }
-    WriteBorderColor(hwnd, (COLORREF)DWMWA_COLOR_DEFAULT);
+    std::lock_guard lock(g_borderMutex);
+    ApplyBorderColorLocked(hwnd, (COLORREF)DWMWA_COLOR_DEFAULT);
 }
 
 // Puts one window's border where the settings say it belongs: colored when it
 // is a window they apply to, and the system's own when it is not one any more.
 void RefreshBorderColor(HWND hwnd) {
-    if (IsBorderColorTarget(hwnd)) {
+    if (!g_uninitializing && IsBorderColorTarget(hwnd)) {
         ApplyBorderColor(hwnd, GetForegroundWindow() == hwnd);
     } else {
         RestoreBorderColor(hwnd);
@@ -296,19 +269,19 @@ void RestoreAllBorderColors() {
 // not what anybody asked for.
 void AnimateBorderColor(HWND hwnd, bool active) {
     COLORREF to = BorderColorFor(active);
-    COLORREF from = CurrentBorderColor(hwnd);
     int durationMs = g_settings.borderFadeDuration;
-    if (g_uninitializing || durationMs <= 0 || from == to ||
-        !IsBlendableColor(from) || !IsBlendableColor(to)) {
-        ApplyBorderColor(hwnd, active);  // nothing to fade between
-        return;
-    }
-
-    MarkDwmTouched(hwnd);
     {
         std::lock_guard<std::mutex> lock(g_borderMutex);
-        g_borderFades[hwnd] =
-            BorderFade{from, to, GetTickCount(), durationMs, ++g_borderSeq};
+        if (g_uninitializing) {
+            return;
+        }
+        const COLORREF from = CurrentBorderColor(hwnd);
+        if (durationMs <= 0 || from == to || !IsBlendableColor(from) ||
+            !IsBlendableColor(to)) {
+            ApplyBorderColorLocked(hwnd, to);
+            return;
+        }
+        g_borderFades[hwnd] = BorderFade{from, to, GetTickCount(), durationMs};
         if (g_borderThreadRunning) {
             return;  // the thread picks this one up on its next step
         }
@@ -316,28 +289,25 @@ void AnimateBorderColor(HWND hwnd, bool active) {
     }
 
     if (!StartModThread(BorderFadeThread, nullptr)) {
-        {
-            std::lock_guard<std::mutex> lock(g_borderMutex);
-            g_borderThreadRunning = false;
+        std::lock_guard lock(g_borderMutex);
+        if (g_uninitializing) {
+            g_borderFades.clear();
+        } else {
+            while (!g_borderFades.empty()) {
+                const auto& [window, fade] = *g_borderFades.begin();
+                WriteBorderColor(window, fade.to);
+                g_borderFades.erase(g_borderFades.begin());
+            }
         }
-        ApplyBorderColor(hwnd, active);
+        g_borderThreadRunning = false;
     }
 }
 
 // The teardown waits here, with g_uninitializing already set, before the
 // windows get their defaults back.
 void FinishBorderFades() {
-    for (int waited = 0; waited < kBorderFinishWaitMs;
-         waited += (int)kBorderStepMs) {
-        {
-            std::lock_guard<std::mutex> lock(g_borderMutex);
-            if (!g_borderThreadRunning) {
-                return;
-            }
-        }
-        Sleep(kBorderStepMs);
-    }
-    Wh_Log(L"Border fades did not stop in time");
+    std::lock_guard lock(g_borderMutex);
+    g_borderFades.clear();
 }
 
 ////////////////////////////////////////////////////////////////////////////////

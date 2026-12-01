@@ -80,15 +80,16 @@ static bool ProgramEntryMatches(PCWSTR entry, const std::wstring& programPath) {
     return CompareStringOrdinal(pattern.c_str(), -1, target, -1, TRUE) == CSTR_EQUAL;
 }
 
+// Windhawk's indexed settings API has no way to enumerate rows or distinguish
+// an empty entry from a missing one. Support indices 0 through 255.
+constexpr int kMaxProgramListEntries = 256;
+
 static bool ProgramInListSetting(PCWSTR name) {
     const auto& program = ThisProgramPath();
-    for (int i = 0; i < 256; i++) {
+    for (int i = 0; i < kMaxProgramListEntries; i++) {
         WindhawkUtils::StringSetting entry(
             Wh_GetStringSetting(L"%s[%d]", name, i));
-        if (!*entry.get()) {
-            break;  // the end of the list
-        }
-        if (ProgramEntryMatches(entry, program)) {
+        if (*entry.get() && ProgramEntryMatches(entry, program)) {
             return true;
         }
     }
@@ -411,23 +412,18 @@ void LoadSettings() {
     g_settings.topEdgeDrag = Wh_GetIntSetting(L"titleBar.topEdgeDrag") != 0;
     const int topEdgeHeight =
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.height");
-    // A configuration without the subgroup still has the original flat keys.
-    const bool hasTopEdgeOptions = topEdgeHeight != 0;
+    // The old height is a fallback for this field alone. An integer zero from
+    // the settings API can also be the saved value of an independent option.
     g_settings.topEdgeDragHeight = ClampedSetting(
-        hasTopEdgeOptions ? topEdgeHeight
-                          : Wh_GetIntSetting(L"titleBar.topEdgeDragHeight"),
+        topEdgeHeight ? topEdgeHeight : Wh_GetIntSetting(L"titleBar.topEdgeDragHeight"),
         kDefaultTopEdgeDragHeight, 1, 64);
-    g_settings.topEdgeDragCursor = Wh_GetIntSetting(
-        hasTopEdgeOptions ? L"titleBar.topEdgeDragOptions.cursor"
-                          : L"titleBar.topEdgeDragCursor") != 0;
+    g_settings.topEdgeDragCursor =
+        Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.cursor") != 0;
     g_settings.topEdgeDragSystemMenu =
-        !hasTopEdgeOptions ||
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.systemMenu") != 0;
     g_settings.topEdgeDragDoubleClick =
-        !hasTopEdgeOptions ||
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.doubleClick") != 0;
     g_settings.topEdgeDragEffects =
-        hasTopEdgeOptions &&
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.translucency") != 0;
     g_settings.captionPanelRevealHeight = std::max(
         0, Wh_GetIntSetting(L"titleBar.captionPanelOptions.revealHeight"));
@@ -510,7 +506,7 @@ void LoadSettings() {
     g_settings.snapModifierHold = ParseSnapModifierHold(snapModifierWhen);
 
     Hotkey key = g_settings.hotkey;
-    Wh_Log(L"Settings: hotkey vk=0x%02X ctrl=%d alt=%d shift=%d win=%d, "
+    ModLog(L"Settings: hotkey vk=0x%02X ctrl=%d alt=%d shift=%d win=%d, "
            L"dragModifier=%s, modifierClick=%d, topEdgeResize=%d, menuBar=%d, hideByDefault=%d, "
            L"dragTranslucency=%d, dragOpacity=%d",
            key.vk, (int)key.ctrl, (int)key.alt, (int)key.shift, (int)key.win,
@@ -520,7 +516,7 @@ void LoadSettings() {
            (int)g_settings.hideByDefault,
            (int)g_settings.dragTranslucency.load(),
            g_settings.dragOpacity.load());
-    Wh_Log(L"Settings: doubleClickAction=%d, doubleClickTime=%d (%d ms), "
+    ModLog(L"Settings: doubleClickAction=%d, doubleClickTime=%d (%d ms), "
            L"useShortcutList=%d, windowShortcuts=%zu",
            (int)g_settings.doubleClickAction.load(),
            g_settings.doubleClickTime.load(), DoubleClickTimeMs(),

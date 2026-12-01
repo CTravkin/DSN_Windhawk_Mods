@@ -110,7 +110,7 @@ bool ConnectDesktopManagers() {
                                   IID_PPV_ARGS(&shell));
     if (FAILED(hr) || !g_desktopManager) {
         // The shell may still be starting up: tried again on the next press.
-        Wh_Log(L"No immersive shell yet (0x%08X)", hr);
+        ModLog(L"No immersive shell yet (0x%08X)", hr);
         ReleaseDesktopManagers();
         return false;
     }
@@ -124,7 +124,7 @@ bool ConnectDesktopManagers() {
     }
     shell->Release();
     if (!g_layout) {
-        Wh_Log(L"Unknown desktop manager: Win+Tab is left to Windows");
+        ModLog(L"Unknown desktop manager: Win+Tab is left to Windows");
         g_desktopSwitchUnsupported = true;
         ReleaseDesktopManagers();
         return false;
@@ -270,15 +270,18 @@ constexpr int kPreviousHotkey = 1;                    // Win+Shift+Tab
 constexpr int kTaskViewHotkey = 2;                    // Win+Ctrl+Tab
 
 std::mutex g_desktopThreadMutex;
+bool g_desktopWorkerRunning;  // guarded by g_desktopThreadMutex
 std::atomic<DWORD> g_desktopThreadId;
 constexpr DWORD kDesktopThreadStartWaitMs = 2000;
+constexpr UINT kDesktopHotkeyRetryMs = 1000;
 
 // Made and destroyed on the desktop thread, and looked at by the keyboard
 // thread as well.
 std::atomic<HWND> g_frontHolder;
 
 // Only touched on the desktop thread.
-bool g_hotkeysRegistered;
+unsigned g_desktopHotkeys;
+UINT_PTR g_desktopHotkeyRetryTimer;
 bool g_holdingFront;  // the holder has the front on purpose
 bool g_bringForwardPending;
 DWORD g_switchedAt;
@@ -453,7 +456,7 @@ bool FindEmptyTarget(int steps, Desktops* desktops, int* target) {
     HRESULT hr = Slot<Create>(g_internalManager, g_layout->createSlot)(
         g_internalManager, &made);
     if (FAILED(hr) || !made) {
-        Wh_Log(L"CreateDesktop failed (0x%08X)", hr);
+        ModLog(L"CreateDesktop failed (0x%08X)", hr);
         return false;
     }
     desktops->ids.push_back(DesktopIdOf(made));
@@ -490,13 +493,13 @@ void StepDesktop(int steps) {
         return;
     }
     if (!HoldFront()) {
-        Wh_Log(L"Could not hold the front (%u)", GetLastError());
+        ModLog(L"Could not hold the front (%u)", GetLastError());
     }
     using Switch = HRESULT(STDMETHODCALLTYPE*)(void*, IUnknown*);
     HRESULT hr = Slot<Switch>(g_internalManager, kSwitchDesktopSlot)(
         g_internalManager, desktops.objects[target]);
     if (FAILED(hr)) {
-        Wh_Log(L"SwitchDesktop failed (0x%08X)", hr);
+        ModLog(L"SwitchDesktop failed (0x%08X)", hr);
         ReleaseDesktopManagers();
         BringForward();
         return;
@@ -507,21 +510,40 @@ void StepDesktop(int steps) {
 }
 
 // The two hotkeys of the mod's own, held while Win+Tab is the mod's.
-void UpdateHotkeys() {
-    bool wanted = g_settings.desktopWinTab && !g_desktopSwitchUnsupported &&
-                  !g_uninitializing;
-    if (wanted && !g_hotkeysRegistered) {
-        if (!RegisterHotKey(nullptr, kPreviousHotkey,
-                            MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, VK_TAB) ||
-            !RegisterHotKey(nullptr, kTaskViewHotkey,
-                            MOD_WIN | MOD_CONTROL | MOD_NOREPEAT, VK_TAB)) {
-            Wh_Log(L"RegisterHotKey failed (%u)", GetLastError());
+void UpdateHotkeys(bool enabled, bool reportFailures = true) {
+    constexpr struct {
+        int id;
+        UINT modifiers;
+        unsigned bit;
+    } hotkeys[] = {{kPreviousHotkey, MOD_SHIFT, 1u},
+                   {kTaskViewHotkey, MOD_CONTROL, 2u}};
+    std::lock_guard admission(g_registrationMutex);
+    const bool wanted = enabled && !g_desktopSwitchUnsupported && !g_uninitializing;
+    bool retry = false;
+    for (const auto& hotkey : hotkeys) {
+        if (wanted && !(g_desktopHotkeys & hotkey.bit)) {
+            if (RegisterHotKey(nullptr, hotkey.id,
+                               MOD_WIN | MOD_NOREPEAT | hotkey.modifiers, VK_TAB)) {
+                g_desktopHotkeys |= hotkey.bit;
+            } else {
+                retry = true;
+                if (reportFailures) {
+                    ModLog(L"RegisterHotKey %d failed (%u)", hotkey.id, GetLastError());
+                }
+            }
+        } else if (!wanted && (g_desktopHotkeys & hotkey.bit)) {
+            UnregisterHotKey(nullptr, hotkey.id);
+            g_desktopHotkeys &= ~hotkey.bit;
         }
-        g_hotkeysRegistered = true;
-    } else if (!wanted && g_hotkeysRegistered) {
-        UnregisterHotKey(nullptr, kPreviousHotkey);
-        UnregisterHotKey(nullptr, kTaskViewHotkey);
-        g_hotkeysRegistered = false;
+    }
+    if (retry && !g_desktopHotkeyRetryTimer) {
+        g_desktopHotkeyRetryTimer = SetTimer(nullptr, 0, kDesktopHotkeyRetryMs, nullptr);
+        if (!g_desktopHotkeyRetryTimer && reportFailures) {
+            ModLog(L"Desktop hotkey retry timer failed (%u)", GetLastError());
+        }
+    } else if (!retry && g_desktopHotkeyRetryTimer) {
+        KillTimer(nullptr, g_desktopHotkeyRetryTimer);
+        g_desktopHotkeyRetryTimer = 0;
     }
 }
 
@@ -529,26 +551,42 @@ DWORD WINAPI DesktopThread(LPVOID ready) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     MSG msg;
     PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE);  // the queue, before anyone posts
-    UpdateHotkeys();
-    // Only the front changing, delivered to this thread's queue.
-    g_frontChangeHook =
-        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
-                        OnFrontChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+    {
+        std::lock_guard lock(g_desktopThreadMutex);
+        if (!g_uninitializing) {
+            g_desktopThreadId = GetCurrentThreadId();
+        }
+    }
+    UpdateHotkeys(g_settings.desktopWinTab);
+    {
+        std::lock_guard admission(g_registrationMutex);
+        if (!g_uninitializing) {
+            // Only the front changing, delivered to this thread's queue.
+            g_frontChangeHook = SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                OnFrontChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+        }
+    }
     SetEvent(static_cast<HANDLE>(ready));
+    CloseHandle(static_cast<HANDLE>(ready));
     while (!g_uninitializing && GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (g_uninitializing) {
             continue;
         }
         if (msg.message == kDesktopStepMessage) {
             StepDesktop((int)msg.wParam);
-        } else if (msg.message == WM_HOTKEY && !msg.hwnd) {
+        } else if (msg.message == WM_HOTKEY && !msg.hwnd &&
+                   g_settings.desktopWinTab && !g_desktopSwitchUnsupported) {
             if (msg.wParam == kPreviousHotkey) {
                 StepDesktop(-1);
             } else if (msg.wParam == kTaskViewHotkey) {
                 ToggleTaskView();
             }
         } else if (msg.message == kDesktopSettingsMessage) {
-            UpdateHotkeys();
+            UpdateHotkeys(g_settings.desktopWinTab);
+        } else if (msg.message == WM_TIMER && !msg.hwnd &&
+                   msg.wParam == g_desktopHotkeyRetryTimer) {
+            UpdateHotkeys(g_settings.desktopWinTab, false);
         } else if (msg.message == WM_TIMER && msg.hwnd == g_frontHolder &&
                    msg.wParam == kBringForwardTimer) {
             OnBringForwardTimer();
@@ -556,12 +594,10 @@ DWORD WINAPI DesktopThread(LPVOID ready) {
             DispatchMessageW(&msg);
         }
         if (g_desktopSwitchUnsupported) {
-            UpdateHotkeys();
+            UpdateHotkeys(false);
         }
     }
-    UnregisterHotKey(nullptr, kPreviousHotkey);
-    UnregisterHotKey(nullptr, kTaskViewHotkey);
-    g_hotkeysRegistered = false;
+    UpdateHotkeys(false);
     if (g_frontChangeHook) {
         UnhookWinEvent(g_frontChangeHook);
         g_frontChangeHook = nullptr;
@@ -575,29 +611,42 @@ DWORD WINAPI DesktopThread(LPVOID ready) {
     }
     ReleaseDesktopManagers();
     CoUninitialize();
-    g_desktopThreadId = 0;
+    {
+        std::lock_guard lock(g_desktopThreadMutex);
+        g_desktopThreadId = 0;
+        g_desktopWorkerRunning = false;
+    }
     g_modRefCount--;  // the last thing this thread does in the mod's image
     return 0;
 }
 
 // Called from Wh_ModAfterInit in the shell.
 void StartDesktopThread() {
-    std::lock_guard<std::mutex> lock(g_desktopThreadMutex);
-    if (g_desktopThreadId || g_uninitializing) {
+    std::unique_lock lock(g_desktopThreadMutex);
+    if (g_desktopWorkerRunning || g_uninitializing) {
         return;
     }
-    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE workerReady = nullptr;
+    HANDLE ready = CreateModReadyEvent(&workerReady);
     if (!ready) {
         return;
     }
-    DWORD threadId = 0;
-    if (StartModThread(DesktopThread, ready, &threadId)) {
-        // Published once the thread has its queue: a step posted before that
-        // would be lost.
-        WaitForSingleObject(ready, kDesktopThreadStartWaitMs);
-        g_desktopThreadId = threadId;
+    g_desktopWorkerRunning = true;
+    if (!StartModThread(DesktopThread, workerReady)) {
+        g_desktopWorkerRunning = false;
+        CloseHandle(workerReady);
+        CloseHandle(ready);
+        return;
     }
+    lock.unlock();
+    const DWORD wait = WaitForSingleObject(ready, kDesktopThreadStartWaitMs);
+    const DWORD error = wait == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
     CloseHandle(ready);
+    if (wait == WAIT_TIMEOUT) {
+        ModLog(L"Desktop thread startup timed out");
+    } else if (wait != WAIT_OBJECT_0) {
+        ModLog(L"Desktop thread readiness wait failed (%u)", error);
+    }
 }
 
 void DesktopSettingsChanged() {

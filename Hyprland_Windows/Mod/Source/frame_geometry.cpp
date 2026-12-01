@@ -2,6 +2,96 @@
 // client area starts and which edges still resize.
 #include "common.h"
 
+static thread_local bool g_probingAppCaptionButtons;
+
+bool IsProbingAppCaptionButtons() {
+    return g_probingAppCaptionButtons;
+}
+
+bool IsAppCaptionButtonHit(LRESULT hit) {
+    return hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE || hit == HTHELP;
+}
+
+RECT CaptionFrameOf(HWND hwnd) {
+    RECT frame = VisibleFrameOf(hwnd);
+    if (IsZoomed(hwnd)) {
+        MONITORINFO monitor{sizeof(monitor)};
+        if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) {
+            IntersectRect(&frame, &frame, &monitor.rcWork);
+        }
+    }
+    return frame;
+}
+
+static bool IsCaptionButtonAt(HWND owner, POINT screen, ULONGLONG id) {
+    const DWORD thread = GetCurrentThreadId();
+    for (HWND window = owner; window &&
+         GetWindowThreadProcessId(window, nullptr) == thread;) {
+        POINT hitPoint = screen;
+        if (!AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(owner),
+                                          GetWindowDpiAwarenessContext(window)) &&
+            (!LogicalToPhysicalPointForPerMonitorDPI(owner, &hitPoint) ||
+             !PhysicalToLogicalPointForPerMonitorDPI(window, &hitPoint))) {
+            break;
+        }
+        const LRESULT hit = SendMessageW(window, WM_NCHITTEST, 0,
+                                         MAKELPARAM(hitPoint.x, hitPoint.y));
+        if (FramelessWindowId(owner) != id) {
+            return false;
+        }
+        if (IsAppCaptionButtonHit(hit)) {
+            return true;
+        }
+        // The hit test may have destroyed or reparented the child.
+        if (window != owner && GetAncestor(window, GA_ROOT) != owner) {
+            break;
+        }
+        POINT client = screen;
+        MapWindowPoints(nullptr, window, &client, 1);
+        const HWND child = ChildWindowFromPointEx(window, client,
+                                                 CWP_SKIPDISABLED | CWP_SKIPINVISIBLE);
+        if (child == window) {
+            break;
+        }
+        window = child;
+    }
+    return false;
+}
+
+bool ProbeAppCaptionButtons(HWND owner) {
+    const ULONGLONG id = FramelessWindowId(owner);
+    if (!id || g_probingAppCaptionButtons ||
+        GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
+        return false;
+    }
+    const RECT frame = CaptionFrameOf(owner);
+    if (IsRectEmpty(&frame)) {
+        return false;
+    }
+    const UINT dpi = WindowDpi(owner);
+    const LONG width = std::min<LONG>(GetSystemMetricsForDpi(SM_CXSIZE, dpi),
+                                      (frame.right - frame.left) / 3);
+    const LONG height = std::min<LONG>(GetSystemMetricsForDpi(SM_CYSIZE, dpi),
+                                       frame.bottom - frame.top);
+    if (width <= 0 || height <= 0) {
+        return false;
+    }
+    // Probe native-sized caption slots independently of the actual overlay.
+    // The revealed edge can be above the app's own button targets.
+    g_probingAppCaptionButtons = true;
+    const LONG middle = frame.top + height / 2;
+    const LONG bottom = frame.top + height - 1;
+    bool found = false;
+    for (int i = 0; i < 3 && !found && FramelessWindowId(owner) == id; ++i) {
+        const LONG x = frame.right - 1 - width / 2 - i * width;
+        found = IsCaptionButtonAt(owner, {x, bottom}, id) ||
+                (bottom != middle && FramelessWindowId(owner) == id &&
+                 IsCaptionButtonAt(owner, {x, middle}, id));
+    }
+    g_probingAppCaptionButtons = false;
+    return found;
+}
+
 // A maximized window is positioned so that its resize frame lies outside the
 // monitor. Without a caption the client area would start in that invisible
 // strip, so push it down to where the monitor's work area begins.
@@ -35,11 +125,15 @@ LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
     RECT* rc = wParam ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0]
                       : reinterpret_cast<RECT*>(lParam);
     const RECT proposed = *rc;
+    const ULONGLONG id = FramelessWindowId(hwnd);
 
     // Let the app / DefWindowProc lay out the frame as usual, then take the
     // whole top part (frame + caption) away. Left, right and bottom frames
     // stay, so DWM keeps drawing the border, the shadow and rounded corners.
     LRESULT result = DefSubclassProc(hwnd, WM_NCCALCSIZE, wParam, lParam);
+    if (!id || FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return result;
+    }
 
     LONG top = proposed.top + MaximizedTopInset(hwnd, proposed);
     if (top < rc->top && top < rc->bottom) {

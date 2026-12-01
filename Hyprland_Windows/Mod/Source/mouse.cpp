@@ -198,7 +198,9 @@ void RestoreUncovered(bool allThreads) {
     // window keeps the region it is given, so the saved one is handed back
     // rather than freed here.
     for (const Uncovered& u : closing) {
-        SetWindowRgn(u.hwnd, u.region, FALSE);
+        if (!SetWindowRgn(u.hwnd, u.region, FALSE) && u.region) {
+            DeleteObject(u.region);
+        }
     }
     // The patch goes once the closed hole is on the screen, and no later: a
     // drag about to start takes the window away from under it, and a patch
@@ -213,6 +215,11 @@ void RestoreUncovered(bool allThreads) {
 
 void RestoreAllUncovered() {
     RestoreUncovered(true);
+}
+
+bool HasUncoveredWindows() {
+    std::lock_guard lock(g_uncoveredMutex);
+    return !g_uncovered.empty() || !g_patches.empty();
 }
 
 // The press has come through, so the content can have its region back.
@@ -486,12 +493,13 @@ LRESULT CALLBACK TouchpadSubclassProc(HWND hwnd,
 
     if (uMsg == DM_POINTERHITTEST) {
         EndKeepingTouchpad(hwnd);
-        if (TouchpadGoesToWheel(wParam)) {
+        if (!g_uninitializing && TouchpadGoesToWheel(wParam)) {
             return DefWindowProcW(hwnd, uMsg, wParam, lParam);
         }
     } else if (uMsg == WM_NCDESTROY) {
         EndKeepingTouchpad(hwnd);
-    } else if (uMsg == g_msgDrag && wParam == kDragUntouch) {
+    } else if (uMsg == g_msgDrag && wParam == kDragUntouch &&
+               (lParam == 0 || IsModTeardownRequest(lParam))) {
         EndKeepingTouchpad(hwnd);
         return 0;
     }

@@ -5,18 +5,33 @@
 UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
 
 struct FramelessState {
+    ULONGLONG id = 0;
     bool dwmTouched = false;
     // The current automatic policy can restore this window if it stops matching.
     bool autoHidden = false;
     // Style bits removed from the window (KeepMenu mode), restored later.
     DWORD removedStyle = 0;
+    bool keepMenu = false;
+    bool changingMenuStyle = false;
+    bool restoreAfterStyleChange = false;
+    bool reconcileAfterStyleChange = false;
     // Hide mode: the menu bar is drawn for now, while the keyboard is in it.
     bool menuBarShown = false;
+    bool captionButtonsKnown = false;
+    bool hasCaptionButtons = false;
+    DWORD captionButtonsChecked = 0;
 };
 std::mutex g_windowsMutex;
 std::unordered_map<HWND, FramelessState> g_windows;
 static std::unordered_map<HWND, HWND> g_edgeChildren;
 static std::unordered_set<HWND> g_manuallyShownWindows;
+static ULONGLONG g_nextFramelessWindowId;
+
+static HANDLE ManagedFrameMarker() {
+    // Wh_ModUninit can leave an older image mapped while its window's thread
+    // is unresponsive. Only that image may restore and release the frame.
+    return reinterpret_cast<HANDLE>(&g_windows);
+}
 
 struct CaptionQuery {
     HWND hwnd;
@@ -25,10 +40,72 @@ struct CaptionQuery {
 };
 
 static thread_local CaptionQuery* g_captionQuery;
+static thread_local CaptionQuery g_lastCaptionHit{};
+static thread_local ULONGLONG g_lastCaptionHitId;
+static thread_local DWORD g_lastCaptionHitTime;
+static constexpr DWORD kCaptionButtonCheckInterval = 100;
+
+ULONGLONG FramelessWindowId(HWND hwnd) {
+    std::lock_guard lock(g_windowsMutex);
+    const auto it = g_windows.find(hwnd);
+    return it != g_windows.end() ? it->second.id : 0;
+}
+
+static void InvalidateCaptionHit(HWND hwnd) {
+    if (g_lastCaptionHit.hwnd == hwnd) {
+        g_lastCaptionHitId = 0;
+    }
+    std::lock_guard lock(g_windowsMutex);
+    const auto it = g_windows.find(hwnd);
+    if (it != g_windows.end()) {
+        it->second.captionButtonsKnown = false;
+    }
+}
+
+bool HasAppCaptionButtons(HWND owner, DWORD now, bool refresh) {
+    if (g_uninitializing || IsProbingAppCaptionButtons() ||
+        GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
+        return false;
+    }
+    ULONGLONG id;
+    {
+        std::lock_guard lock(g_windowsMutex);
+        const auto it = g_windows.find(owner);
+        if (it == g_windows.end()) {
+            return false;
+        }
+        const auto& state = it->second;
+        if (!refresh && state.captionButtonsKnown &&
+            now - state.captionButtonsChecked < kCaptionButtonCheckInterval) {
+            return state.hasCaptionButtons;
+        }
+        id = state.id;
+    }
+
+    const bool found = ProbeAppCaptionButtons(owner);
+    std::lock_guard lock(g_windowsMutex);
+    const auto it = g_windows.find(owner);
+    if (it == g_windows.end() || it->second.id != id) {
+        return false;
+    }
+    auto& state = it->second;
+    if (state.captionButtonsKnown && state.hasCaptionButtons != found &&
+        g_lastCaptionHit.hwnd == owner) {
+        g_lastCaptionHitId = 0;
+    }
+    state.captionButtonsKnown = true;
+    state.hasCaptionButtons = found;
+    state.captionButtonsChecked = now;
+    return found;
+}
 
 CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point) {
-    if (g_uninitializing || g_captionQuery ||
+    if (g_uninitializing || g_captionQuery || IsProbingAppCaptionButtons() ||
         GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
+        return CaptionSource::None;
+    }
+    const ULONGLONG id = FramelessWindowId(hwnd);
+    if (!id) {
         return CaptionSource::None;
     }
     // An app-owned caption returns the same HTCAPTION as a strip added by
@@ -37,16 +114,50 @@ CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point) {
     g_captionQuery = &query;
     const LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0, point);
     g_captionQuery = nullptr;
-    return hit == HTCAPTION ? query.source : CaptionSource::None;
+    if (hit != HTCAPTION || FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return CaptionSource::None;
+    }
+    return query.source == CaptionSource::None ? CaptionSource::Window : query.source;
 }
 
 static bool IsModTopEdgeDragPoint(HWND hwnd, LPARAM point) {
-    return g_settings.topEdgeDrag && AdjustHitTest(hwnd, HTCLIENT, point, false) == HTCAPTION &&
-           GetFramelessCaptionSource(hwnd, point) == CaptionSource::Mod;
+    if (!g_settings.topEdgeDrag || g_uninitializing || IsProbingAppCaptionButtons() ||
+        AdjustHitTest(hwnd, HTCLIENT, point, false) != HTCAPTION) {
+        return false;
+    }
+    // Cursor and mouse-move notifications immediately follow the hit test.
+    // Use its exact result instead of sending it again for each notification.
+    if (g_lastCaptionHit.hwnd == hwnd && g_lastCaptionHit.point == point &&
+        g_lastCaptionHitId && g_lastCaptionHitId == FramelessWindowId(hwnd) &&
+        GetTickCount() - g_lastCaptionHitTime < kCaptionButtonCheckInterval) {
+        return g_lastCaptionHit.source == CaptionSource::Mod;
+    }
+    return GetFramelessCaptionSource(hwnd, point) == CaptionSource::Mod;
 }
 
-static bool CanModifyHiddenTitleBarEdge(HWND hwnd) {
-    return IsNativeCaptionHidden(hwnd) && !HasAppCaptionButtons(hwnd);
+bool IsMenuBarShown(HWND hwnd);
+bool MenuBarRect(HWND hwnd, RECT* rect, bool withEdges);
+
+static LRESULT ClassifyFramelessHit(HWND hwnd, ULONGLONG id, LRESULT original,
+                                    LPARAM point, bool keepMenu) {
+    if (!id || g_uninitializing || IsProbingAppCaptionButtons() ||
+        FramelessWindowId(hwnd) != id) {
+        return original;
+    }
+    const LRESULT adjusted = AdjustHitTest(hwnd, original, point, keepMenu);
+    if (adjusted == original || !IsNativeCaptionHidden(hwnd) ||
+        HasAppCaptionButtons(hwnd) || FramelessWindowId(hwnd) != id ||
+        g_uninitializing) {
+        return original;
+    }
+    if (!keepMenu && GetMenu(hwnd) && IsMenuBarShown(hwnd)) {
+        RECT bar{};
+        const POINT pt{GET_X_LPARAM(point), GET_Y_LPARAM(point)};
+        if (MenuBarRect(hwnd, &bar, false) && PtInRect(&bar, pt)) {
+            return original;
+        }
+    }
+    return adjusted;
 }
 
 bool IsFrameless(HWND hwnd) {
@@ -75,58 +186,86 @@ void ForgetManuallyShownWindow(HWND hwnd) {
 static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
                                           LPARAM lp, UINT_PTR id, DWORD_PTR refData) {
     ModRef ref;
-    HWND root = reinterpret_cast<HWND>(refData);
-    if (message == WM_NCHITTEST && !g_uninitializing &&
-        (g_settings.topEdgeDrag || g_settings.topEdgeResize) &&
-        GetAncestor(child, GA_ROOT) == root) {
-        const auto hit = AdjustHitTest(root, HTCLIENT, lp, false);
-        if ((hit == HTTOP || hit == HTTOPLEFT || hit == HTTOPRIGHT || hit == HTCAPTION) &&
-            CanModifyHiddenTitleBarEdge(root)) {
-            // Let Windows continue the hit test in the parent on this thread.
-            return HTTRANSPARENT;
-        }
-    } else if (message == WM_NCDESTROY) {
+    const HWND root = reinterpret_cast<HWND>(refData);
+    if (message == WM_NCDESTROY) {
         RemoveWindowSubclass(child, EdgeChildSubclass, id);
         std::lock_guard lock(g_windowsMutex);
         g_edgeChildren.erase(child);
+        const auto it = g_windows.find(root);
+        if (it != g_windows.end()) {
+            it->second.captionButtonsKnown = false;
+        }
+    } else if (message == WM_NCHITTEST && !g_uninitializing &&
+               !IsProbingAppCaptionButtons() &&
+               (g_settings.topEdgeDrag || g_settings.topEdgeResize)) {
+        const ULONGLONG rootId = FramelessWindowId(root);
+        const auto hit = DefSubclassProc(child, message, wp, lp);
+        // Explicit child ownership includes its own non-client frame and
+        // caption controls. A generic HTCLIENT is also a usable input area.
+        if (hit != HTCLIENT || GetAncestor(child, GA_ROOT) != root ||
+            !AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(child),
+                                          GetWindowDpiAwarenessContext(root))) {
+            return hit;
+        }
+        bool keepMenu;
+        {
+            std::lock_guard lock(g_windowsMutex);
+            const auto frame = g_windows.find(root);
+            const auto edge = g_edgeChildren.find(child);
+            if (frame == g_windows.end() || frame->second.id != rootId ||
+                edge == g_edgeChildren.end() || edge->second != root) {
+                return hit;
+            }
+            keepMenu = frame->second.keepMenu;
+        }
+        if (AdjustHitTest(root, hit, lp, keepMenu) == hit) {
+            return hit;
+        }
+        WCHAR windowClass[32];
+        if (RealGetWindowClassW(child, windowClass, ARRAYSIZE(windowClass)) &&
+            _wcsicmp(windowClass, TOOLBARCLASSNAMEW) == 0) {
+            POINT client{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            // A standard toolbar can share its empty area with the edge.
+            // Actual toolbar buttons (including disabled ones) keep input.
+            if (ScreenToClient(child, &client) &&
+                SendMessageW(child, TB_HITTEST, 0, reinterpret_cast<LPARAM>(&client)) < 0 &&
+                GetAncestor(child, GA_ROOT) == root &&
+                ClassifyFramelessHit(root, rootId, hit, lp, keepMenu) != hit &&
+                GetAncestor(child, GA_ROOT) == root) {
+                return HTTRANSPARENT;
+            }
+        }
+        return hit;
     }
     return DefSubclassProc(child, message, wp, lp);
 }
 
 void TrackFramelessEdgeChild(HWND child) {
-    if (g_uninitializing) {
-        return;
-    }
-    HWND root = GetAncestor(child, GA_ROOT);
+    const HWND root = GetAncestor(child, GA_ROOT);
     if (!root || root == child) {
         return;
-    }
-    {
-        std::lock_guard lock(g_windowsMutex);
-        const auto it = g_edgeChildren.find(child);
-        if (!g_windows.contains(root) || (it != g_edgeChildren.end() && it->second == root)) {
-            return;
-        }
     }
     const DWORD thread = GetCurrentThreadId();
     if (GetWindowThreadProcessId(root, nullptr) != thread ||
         GetWindowThreadProcessId(child, nullptr) != thread) {
         return;
     }
+    std::lock_guard admission(g_registrationMutex);
+    if (g_uninitializing) {
+        return;
+    }
+    std::lock_guard lock(g_windowsMutex);
+    const auto frame = g_windows.find(root);
+    const auto edge = g_edgeChildren.find(child);
+    if (frame == g_windows.end() || (edge != g_edgeChildren.end() && edge->second == root)) {
+        return;
+    }
     if (!SetWindowSubclass(child, EdgeChildSubclass, kSubclassId,
                            reinterpret_cast<DWORD_PTR>(root))) {
         return;
     }
-    {
-        std::lock_guard lock(g_windowsMutex);
-        if (g_windows.contains(root)) {
-            g_edgeChildren[child] = root;
-            return;
-        }
-    }
-    RemoveWindowSubclass(child, EdgeChildSubclass, kSubclassId);
-    std::lock_guard lock(g_windowsMutex);
-    g_edgeChildren.erase(child);
+    g_edgeChildren[child] = root;
+    frame->second.captionButtonsKnown = false;
 }
 
 static BOOL CALLBACK TrackFramelessEdgeChildProc(HWND child, LPARAM) {
@@ -282,31 +421,161 @@ void ShowHiddenMenuBar(HWND hwnd, bool show) {
                  RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
-static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, LONG_PTR style) {
-    HMENU menu = GetSystemMenu(hwnd, FALSE);
-    if (!menu) {
+static bool SystemCommandFitsWindow(HWND hwnd, UINT command) {
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const bool maximized = (style & WS_MAXIMIZE) != 0;
+    const bool minimized = (style & WS_MINIMIZE) != 0;
+    switch (command) {
+        case SC_RESTORE: return maximized || minimized;
+        case SC_MOVE: return !maximized;
+        case SC_SIZE: return !maximized && !minimized && (style & WS_THICKFRAME);
+        case SC_MINIMIZE: return !minimized && (style & WS_MINIMIZEBOX);
+        case SC_MAXIMIZE: return !maximized && (style & WS_MAXIMIZEBOX);
+    }
+    return true;
+}
+
+struct TopEdgeSystemMenu {
+    HWND hwnd;
+    HMENU original;
+    HMENU display;
+};
+
+static thread_local TopEdgeSystemMenu* g_topEdgeMenu;
+
+static bool IsStandardSystemMenuItem(const MENUITEMINFOW& item) {
+    if (item.fType == MFT_SEPARATOR) {
+        return true;
+    }
+    if (item.fType != MFT_STRING || item.hSubMenu || item.dwItemData ||
+        item.hbmpChecked || item.hbmpUnchecked) {
+        return false;
+    }
+    // The standard system glyphs are reserved HBITMAP values. An app that
+    // supplies its own bitmaps or drawing keeps its original menu.
+    const auto bitmap = reinterpret_cast<INT_PTR>(item.hbmpItem);
+    if (bitmap < 0 || bitmap > reinterpret_cast<INT_PTR>(HBMMENU_POPUP_MINIMIZE)) {
+        return false;
+    }
+    switch (item.wID) {
+        case SC_RESTORE: case SC_MOVE: case SC_SIZE:
+        case SC_MINIMIZE: case SC_MAXIMIZE: case SC_CLOSE:
+            return true;
+    }
+    return false;
+}
+
+static bool CanCopySystemMenu(HMENU menu) {
+    MENUINFO menuInfo{sizeof(menuInfo), MIM_BACKGROUND | MIM_MENUDATA | MIM_STYLE};
+    const int count = GetMenuItemCount(menu);
+    if (count < 1 || !GetMenuInfo(menu, &menuInfo) || menuInfo.hbrBack ||
+        menuInfo.dwMenuData || (menuInfo.dwStyle & (MNS_NOTIFYBYPOS | MNS_MODELESS | MNS_DRAGDROP))) {
+        return false;
+    }
+    for (int position = 0; position < count; ++position) {
+        MENUITEMINFOW item{sizeof(item), MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU |
+            MIIM_BITMAP | MIIM_DATA | MIIM_CHECKMARKS};
+        if (!GetMenuItemInfoW(menu, position, TRUE, &item) || !IsStandardSystemMenuItem(item)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static HMENU CopySystemMenuForTopEdge(HWND hwnd, HMENU original) {
+    HMENU copy = CreatePopupMenu();
+    if (!copy) {
+        return nullptr;
+    }
+    MENUINFO menuInfo{sizeof(menuInfo), MIM_HELPID | MIM_MAXHEIGHT | MIM_STYLE};
+    if (!GetMenuInfo(original, &menuInfo) || !SetMenuInfo(copy, &menuInfo)) {
+        DestroyMenu(copy);
+        return nullptr;
+    }
+    const int count = GetMenuItemCount(original);
+    for (int position = 0; position < count; ++position) {
+        MENUITEMINFOW item{sizeof(item), MIIM_FTYPE | MIIM_STATE | MIIM_ID |
+            MIIM_STRING | MIIM_BITMAP};
+        if (!GetMenuItemInfoW(original, position, TRUE, &item)) {
+            DestroyMenu(copy);
+            return nullptr;
+        }
+        std::wstring text(item.cch + 1, L'\0');
+        item.dwTypeData = text.data();
+        item.cch = static_cast<UINT>(text.size());
+        if (!GetMenuItemInfoW(original, position, TRUE, &item)) {
+            DestroyMenu(copy);
+            return nullptr;
+        }
+        if (!SystemCommandFitsWindow(hwnd, item.wID)) {
+            item.fState |= MFS_GRAYED;
+        }
+        if (!InsertMenuItemW(copy, position, TRUE, &item)) {
+            DestroyMenu(copy);
+            return nullptr;
+        }
+    }
+    return copy;
+}
+
+static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, ULONGLONG id) {
+    const HMENU original = GetSystemMenu(hwnd, FALSE);
+    if (!original || g_topEdgeMenu || FramelessWindowId(hwnd) != id || g_uninitializing) {
         return;
     }
 
-    // Popup tracking doesn't update the system commands for the window state.
-    // Set the standard availability before the app receives WM_INITMENU.
-    auto setEnabled = [menu](UINT command, bool enabled) {
-        EnableMenuItem(menu, command, MF_BYCOMMAND |
-                                          (enabled ? MF_ENABLED : MF_GRAYED));
+    TopEdgeSystemMenu popup{hwnd, original, original};
+    g_topEdgeMenu = &popup;
+    HMENU copy = nullptr;
+    const auto stillOwnsMenu = [&] {
+        return !g_uninitializing && FramelessWindowId(hwnd) == id &&
+               GetSystemMenu(hwnd, FALSE) == original;
     };
-    const bool maximized = (style & WS_MAXIMIZE) != 0;
-    setEnabled(SC_RESTORE, maximized);
-    setEnabled(SC_MOVE, !maximized);
-    setEnabled(SC_SIZE, !maximized && (style & WS_THICKFRAME));
-    setEnabled(SC_MINIMIZE, (style & WS_MINIMIZEBOX) != 0);
-    setEnabled(SC_MAXIMIZE, !maximized && (style & WS_MAXIMIZEBOX));
+    if (CanCopySystemMenu(original)) {
+        // Let the application update its original menu before the snapshot.
+        // Styling the detached popup leaves every native command untouched.
+        SendMessageW(hwnd, WM_INITMENU, reinterpret_cast<WPARAM>(original), 0);
+        if (stillOwnsMenu()) {
+            SendMessageW(hwnd, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(original),
+                         MAKELPARAM(0, TRUE));
+        }
+        if (stillOwnsMenu() && CanCopySystemMenu(original)) {
+            copy = CopySystemMenuForTopEdge(hwnd, original);
+        }
+    }
+    if (!stillOwnsMenu()) {
+        if (copy) {
+            DestroyMenu(copy);
+        }
+        g_topEdgeMenu = nullptr;
+        return;
+    }
+    if (copy) {
+        popup.display = copy;
+    }
 
+    // Complex menus depend on their original handles, notifications and
+    // owner-drawn data. Show those in place and validate the returned command.
+    MENUINFO menuInfo{sizeof(menuInfo), MIM_STYLE};
+    const bool notifyByPosition = !copy && GetMenuInfo(original, &menuInfo) &&
+                                  (menuInfo.dwStyle & MNS_NOTIFYBYPOS);
     const UINT alignment = GetSystemMetrics(SM_MENUDROPALIGNMENT)
                                ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
     const UINT command = TrackPopupMenuEx(
-        menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | alignment,
+        popup.display, (notifyByPosition ? 0 : TPM_RETURNCMD) |
+            (copy ? TPM_NONOTIFY : 0) | TPM_RIGHTBUTTON | alignment,
         GET_X_LPARAM(click), GET_Y_LPARAM(click), hwnd, nullptr);
-    if (command) {
+    if (copy) {
+        DestroyMenu(copy);
+        if (stillOwnsMenu()) {
+            SendMessageW(hwnd, WM_UNINITMENUPOPUP, reinterpret_cast<WPARAM>(original),
+                         MAKELPARAM(0, MF_SYSMENU));
+        }
+    }
+    g_topEdgeMenu = nullptr;
+    if (command && !notifyByPosition && stillOwnsMenu() &&
+        SystemCommandFitsWindow(hwnd, command) &&
+        IsSystemCommandEnabled(hwnd, command)) {
         PostMessageW(hwnd, WM_SYSCOMMAND, command, click);
     }
 }
@@ -316,10 +585,31 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                                        WPARAM wParam,
                                        LPARAM lParam,
                                        UINT_PTR uIdSubclass,
-                                       DWORD_PTR dwRefData) {
+                                       DWORD_PTR) {
     ModRef ref;  // the image must not go away under this procedure
 
-    bool keepMenu = (dwRefData & kRefKeepMenu) != 0;
+    if (uMsg == g_msgFrameless && lParam != 0) {
+        if (wParam == kActionShow && g_topEdgeMenu && g_topEdgeMenu->hwnd == hwnd &&
+            MatchesModTeardownToken(lParam)) {
+            EndMenu();
+        }
+        if (wParam == kActionShow && IsModTeardownRequest(lParam)) {
+            RestoreFrame(hwnd);
+            return 0;
+        }
+        return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+    }
+    if (g_uninitializing && uMsg != WM_NCDESTROY) {
+        return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+    }
+
+    auto currentFrame = [hwnd] {
+        std::lock_guard lock(g_windowsMutex);
+        const auto it = g_windows.find(hwnd);
+        return it != g_windows.end() ? it->second : FramelessState{};
+    };
+    const auto frame = currentFrame();
+    const bool keepMenu = frame.keepMenu;
 
     switch (uMsg) {
         case WM_NCCALCSIZE:
@@ -361,7 +651,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_DRAWITEM:
             // Items of an owner-drawn bar, which the app draws itself.
-            if (!keepMenu && !IsMenuBarShown(hwnd)) {
+            if (!keepMenu && !IsMenuBarShown(hwnd) && lParam) {
                 auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
                 if (item->CtlType == ODT_MENU &&
                     reinterpret_cast<HMENU>(item->hwndItem) == GetMenu(hwnd)) {
@@ -389,24 +679,27 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_NCHITTEST: {
             const LRESULT hit = DefSubclassProc(hwnd, uMsg, wParam, lParam);
-            LRESULT adjusted = AdjustHitTest(hwnd, hit, lParam, keepMenu);
-            if (adjusted != hit && !CanModifyHiddenTitleBarEdge(hwnd)) {
-                adjusted = hit;
+            if (IsProbingAppCaptionButtons()) {
+                return hit;
             }
-            if (adjusted == HTCAPTION && adjusted != hit &&
-                !keepMenu && GetMenu(hwnd) && IsMenuBarShown(hwnd)) {
-                RECT bar{};
-                POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-                if (MenuBarRect(hwnd, &bar, false) && PtInRect(&bar, pt)) {
-                    adjusted = hit;
-                }
-            }
+            const LRESULT adjusted = ClassifyFramelessHit(hwnd, frame.id, hit, lParam, keepMenu);
+            const auto source = adjusted != HTCAPTION ? CaptionSource::None :
+                (hit == HTCAPTION ? CaptionSource::Window : CaptionSource::Mod);
+            g_lastCaptionHit = {hwnd, lParam, source};
+            g_lastCaptionHitId = frame.id;
+            g_lastCaptionHitTime = GetTickCount();
             if (g_captionQuery && g_captionQuery->hwnd == hwnd && g_captionQuery->point == lParam) {
-                g_captionQuery->source = adjusted != HTCAPTION ? CaptionSource::None :
-                    (hit == HTCAPTION ? CaptionSource::Window : CaptionSource::Mod);
+                g_captionQuery->source = source;
             }
             return adjusted;
         }
+
+        case WM_WINDOWPOSCHANGED:
+        case WM_STYLECHANGED:
+        case WM_DPICHANGED:
+        case WM_PARENTNOTIFY:
+            InvalidateCaptionHit(hwnd);
+            break;
 
         case WM_NCLBUTTONDBLCLK:
             if (wParam == HTCAPTION && !g_settings.topEdgeDragDoubleClick &&
@@ -424,7 +717,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             if ((style & WS_SYSMENU) && IsModTopEdgeDragPoint(hwnd, lParam)) {
                 // DefWindowProc checks the original caption bounds.
                 if (uMsg == WM_NCRBUTTONUP && g_settings.topEdgeDragSystemMenu) {
-                    ShowTopEdgeSystemMenu(hwnd, lParam, style);
+                    ShowTopEdgeSystemMenu(hwnd, lParam, frame.id);
                 }
                 return 0;
             }
@@ -451,7 +744,8 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                 // Some custom title bars choose a cursor again on mouse move.
                 const auto result = DefSubclassProc(hwnd, uMsg, wParam, lParam);
                 const auto move = LoadCursorW(nullptr, IDC_SIZEALL);
-                if (move && GetCursor() != move) {
+                if (move && FramelessWindowId(hwnd) == frame.id && !g_uninitializing &&
+                    GetCursor() != move) {
                     SetCursor(move);
                 }
                 return result;
@@ -459,12 +753,15 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             break;
 
         case WM_NCDESTROY: {
-            DismissCaptionPanel(hwnd);
             RemoveWindowSubclass(hwnd, FramelessSubclassProc, uIdSubclass);
             {
                 std::lock_guard lock(g_windowsMutex);
                 g_windows.erase(hwnd);
             }
+            if (GetPropW(hwnd, kManagedFrameProperty) == ManagedFrameMarker()) {
+                RemovePropW(hwnd, kManagedFrameProperty);
+            }
+            DismissCaptionPanel(hwnd);
             RemoveEdgeChildren(hwnd);
             break;
         }
@@ -481,9 +778,40 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
     return DefSubclassProc(hwnd, uMsg, wParam, lParam);
 }
 
+static void SetManagedFrameStyle(HWND hwnd, ULONGLONG id, LONG_PTR style) {
+    {
+        std::lock_guard lock(g_windowsMutex);
+        const auto it = g_windows.find(hwnd);
+        if (it == g_windows.end() || it->second.id != id) {
+            return;
+        }
+        it->second.changingMenuStyle = true;
+    }
+    // WM_STYLECHANGING can run application code before the style is stored.
+    // Complete a reentrant restore afterwards so this write cannot undo it.
+    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+    bool restore;
+    bool reconcile;
+    {
+        std::lock_guard lock(g_windowsMutex);
+        const auto it = g_windows.find(hwnd);
+        if (it == g_windows.end() || it->second.id != id) {
+            return;
+        }
+        it->second.changingMenuStyle = false;
+        restore = std::exchange(it->second.restoreAfterStyleChange, false);
+        reconcile = std::exchange(it->second.reconcileAfterStyleChange, false);
+    }
+    if (restore) {
+        RestoreFrame(hwnd);
+    } else if (reconcile) {
+        ReconcileFramelessMenuMode(hwnd);
+    }
+}
+
 bool MakeFrameless(HWND hwnd, bool autoHidden) {
-    if (!IsFrameWindow(hwnd)) {
-        Wh_Log(L"Window %p is not eligible", hwnd);
+    if (!IsFrameWindow(hwnd) || GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
+        ModLog(L"Window %p is not eligible", hwnd);
         return false;
     }
 
@@ -492,10 +820,11 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
     // be kept there once the caption is gone, so either hide it along with
     // the title bar or fall back to plain WS_CAPTION removal.
     DWORD removedStyle = 0;
+    bool keepMenu = false;
     if (GetMenu(hwnd)) {
         switch (g_settings.menuBarMode) {
             case MenuBarMode::Skip:
-                Wh_Log(L"Window %p has a menu bar, skipping", hwnd);
+                ModLog(L"Window %p has a menu bar, skipping", hwnd);
                 return false;
             case MenuBarMode::KeepMenu:
                 // WS_CAPTION is WS_BORDER | WS_DLGFRAME; dropping only
@@ -503,22 +832,32 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
                 // metrics (and thus the client edges) unchanged.
                 removedStyle =
                     (DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_DLGFRAME;
+                keepMenu = true;
                 break;
             case MenuBarMode::Hide:
                 break;
         }
     }
 
-    if (!SetWindowSubclass(hwnd, FramelessSubclassProc, kSubclassId,
-                           removedStyle ? kRefKeepMenu : 0)) {
-        Wh_Log(L"SetWindowSubclass failed for %p", hwnd);
-        return false;
-    }
-
+    ULONGLONG id;
     {
-        std::lock_guard<std::mutex> lock(g_windowsMutex);
+        std::lock_guard admission(g_registrationMutex);
+        if (g_uninitializing) {
+            return false;
+        }
+        std::lock_guard lock(g_windowsMutex);
+        if (g_windows.contains(hwnd) || GetPropW(hwnd, kManagedFrameProperty) ||
+            !SetPropW(hwnd, kManagedFrameProperty, ManagedFrameMarker())) {
+            return false;
+        }
+        if (!SetWindowSubclass(hwnd, FramelessSubclassProc, kSubclassId, 0)) {
+            RemovePropW(hwnd, kManagedFrameProperty);
+            return false;
+        }
         FramelessState state;
+        state.id = id = ++g_nextFramelessWindowId;
         state.autoHidden = autoHidden;
+        state.keepMenu = keepMenu;
         state.removedStyle = removedStyle;
         g_windows[hwnd] = state;
     }
@@ -527,21 +866,25 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
 
     if (removedStyle) {
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-        SetWindowLongPtrW(hwnd, GWL_STYLE, style & ~(LONG_PTR)removedStyle);
+        SetManagedFrameStyle(hwnd, id, style & ~(LONG_PTR)removedStyle);
     }
 
+    if (FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return false;
+    }
     ApplyDwmAttributes(hwnd);
+    if (FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return false;
+    }
     RefreshFrame(hwnd);
-    Wh_Log(L"Title bar hidden for %p", hwnd);
+    if (FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return false;
+    }
+    ModLog(L"Title bar hidden for %p", hwnd);
     return true;
 }
 
 void RestoreFrame(HWND hwnd) {
-    DismissCaptionPanel(hwnd);
-    // Before the bookkeeping goes away: a fade still running would write a
-    // color over the default this is about to put back.
-    CancelBorderFade(hwnd);
-
     FramelessState state;
     {
         std::lock_guard<std::mutex> lock(g_windowsMutex);
@@ -549,25 +892,98 @@ void RestoreFrame(HWND hwnd) {
         if (it == g_windows.end()) {
             return;
         }
+        if (it->second.changingMenuStyle) {
+            it->second.restoreAfterStyleChange = true;
+            return;
+        }
         state = it->second;
         g_windows.erase(it);
     }
 
+    // A fade still running would write a color over the default restored below.
+    CancelBorderFade(hwnd);
     RemoveEdgeChildren(hwnd);
     RemoveWindowSubclass(hwnd, FramelessSubclassProc, kSubclassId);
+    DismissCaptionPanel(hwnd);
+    if (GetPropW(hwnd, kManagedFrameProperty) != ManagedFrameMarker()) {
+        return;
+    }
     if (state.removedStyle) {
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         SetWindowLongPtrW(hwnd, GWL_STYLE, style | state.removedStyle);
+        if (GetPropW(hwnd, kManagedFrameProperty) != ManagedFrameMarker()) {
+            return;
+        }
     }
     if (state.dwmTouched) {
         RestoreDwmAttributes(hwnd);
     }
     RefreshBorderColor(hwnd);
     RefreshFrame(hwnd);
-    Wh_Log(L"Title bar restored for %p", hwnd);
+    if (GetPropW(hwnd, kManagedFrameProperty) == ManagedFrameMarker()) {
+        RemovePropW(hwnd, kManagedFrameProperty);
+    }
+    if (!g_uninitializing) {
+        ModLog(L"Title bar restored for %p", hwnd);
+    }
+}
+
+void ReconcileFramelessMenuMode(HWND hwnd) {
+    if (g_uninitializing || GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
+        return;
+    }
+    const bool hasMenu = GetMenu(hwnd) != nullptr;
+    const MenuBarMode mode = g_settings.menuBarMode;
+    if (hasMenu && mode == MenuBarMode::Skip) {
+        RestoreFrame(hwnd);
+        return;
+    }
+    const bool keepMenu = hasMenu && mode == MenuBarMode::KeepMenu;
+    const auto style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    DWORD restoreStyle;
+    DWORD removeStyle;
+    ULONGLONG id;
+    {
+        std::lock_guard lock(g_windowsMutex);
+        const auto it = g_windows.find(hwnd);
+        if (it == g_windows.end()) {
+            return;
+        }
+        auto& state = it->second;
+        if (state.changingMenuStyle) {
+            state.reconcileAfterStyleChange = true;
+            return;
+        }
+        if (state.keepMenu == keepMenu) {
+            return;
+        }
+        id = state.id;
+        restoreStyle = state.removedStyle;
+        removeStyle = keepMenu ? (DWORD)style & WS_DLGFRAME : 0;
+        state.keepMenu = keepMenu;
+        state.removedStyle = removeStyle;
+        state.menuBarShown = false;
+    }
+    InvalidateCaptionHit(hwnd);
+    const LONG_PTR nextStyle = (style | static_cast<LONG_PTR>(restoreStyle)) &
+                               ~static_cast<LONG_PTR>(removeStyle);
+    if (nextStyle != style) {
+        SetManagedFrameStyle(hwnd, id, nextStyle);
+    }
+    if (FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return;
+    }
+    RefreshFrame(hwnd);
+    if (FramelessWindowId(hwnd) == id && !g_uninitializing) {
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    }
 }
 
 void HandleFramelessRequest(HWND hwnd, WPARAM action) {
+    if (action == kActionRefreshMenu) {
+        ReconcileFramelessMenuMode(hwnd);
+        return;
+    }
     if (action == kActionRestoreAutoHidden) {
         bool autoHidden;
         {
@@ -618,7 +1034,7 @@ void RequestFrameless(HWND hwnd, WPARAM action) {
         return;
     }
     if (!PostMessageW(hwnd, g_msgFrameless, action, 0)) {
-        Wh_Log(L"PostMessage to %p failed (%u)", hwnd, GetLastError());
+        ModLog(L"PostMessage to %p failed (%u)", hwnd, GetLastError());
     }
 }
 

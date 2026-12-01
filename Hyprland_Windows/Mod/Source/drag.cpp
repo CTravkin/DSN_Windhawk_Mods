@@ -178,7 +178,7 @@ void RequestDrag(HWND root, WPARAM kind, POINT pt) {
     // button release already on its way is seen by the loop rather than by the
     // application.
     if (!PostMessageW(root, g_msgDrag, kind, MAKELPARAM(pt.x, pt.y))) {
-        Wh_Log(L"Drag request for %p failed (%u)", root, GetLastError());
+        ModLog(L"Drag request for %p failed (%u)", root, GetLastError());
     }
 }
 
@@ -557,10 +557,7 @@ bool HandleDragRequest(MSG* msg) {
 
     if (msg->wParam == kDragAction) {
         auto action = (WindowAction)msg->lParam;
-        if (g_uninitializing || !CanTakeAction(root, action)) {
-            return false;
-        }
-        return TakeWindowAction(msg, action);
+        return !g_uninitializing && TakeWindowAction(msg, action);
     }
 
     // Checked again here: the request came from another thread, possibly in
@@ -590,6 +587,90 @@ bool HandleDragRequest(MSG* msg) {
 // Per-thread: a button-up to swallow because we swallowed its button-down.
 thread_local bool g_swallowButtonUp[2];  // [0] = left, [1] = right
 
+////////////////////////////////////////////////////////////////////////////////
+// Spotting a double click, including on windows without CS_DBLCLKS
+
+thread_local DWORD g_lastPressTick;
+thread_local POINT g_lastPressPt;
+thread_local HWND g_lastPressRoot;
+static thread_local bool g_lastPressReleased;
+static thread_local DWORD g_lastReleaseTick;
+static thread_local WindowAction g_lastPressAction;
+static thread_local DragModifier g_lastPressModifier;
+
+void ResetModifierDoubleClick() {
+    g_lastPressRoot = nullptr;
+    g_lastPressReleased = false;
+}
+
+static bool IsInDoubleClickRectangle(POINT point) {
+    return abs(point.x - g_lastPressPt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 &&
+           abs(point.y - g_lastPressPt.y) <= GetSystemMetrics(SM_CYDOUBLECLK) / 2;
+}
+
+static HWND ButtonWindowRoot(HWND hwnd) {
+    HWND root = GetAncestor(hwnd, GA_ROOT);
+    return root ? root : hwnd;
+}
+
+bool IsDoubleClickAt(HWND root, POINT pt, DWORD tick) {
+    if (g_lastPressRoot && g_lastPressRoot == root &&
+        tick - g_lastPressTick <= static_cast<DWORD>(DoubleClickTimeMs()) &&
+        IsInDoubleClickRectangle(pt)) {
+        ResetModifierDoubleClick();  // A third click starts over.
+        return true;
+    }
+    g_lastPressPt = pt;
+    g_lastPressRoot = root;
+    g_lastPressTick = tick;
+    return false;
+}
+
+void TrackModifierDoubleClickInput(const MSG* msg) {
+    if (!g_lastPressRoot || GetMessageExtraInfo() == (LPARAM)kInjectedMarker) {
+        return;
+    }
+    switch (msg->message) {
+        case WM_LBUTTONUP:
+        case WM_NCLBUTTONUP:
+            if (!g_lastPressReleased) {
+                g_lastPressReleased = ButtonWindowRoot(msg->hwnd) == g_lastPressRoot &&
+                                     msg->time - g_lastPressTick <=
+                                         static_cast<DWORD>(DoubleClickTimeMs()) &&
+                                     IsInDoubleClickRectangle(msg->pt);
+                if (g_lastPressReleased) {
+                    g_lastReleaseTick = msg->time;
+                } else {
+                    ResetModifierDoubleClick();
+                }
+            }
+            return;
+        case WM_MOUSEMOVE:
+        case WM_NCMOUSEMOVE:
+            if (!g_lastPressReleased && !IsInDoubleClickRectangle(msg->pt)) {
+                ResetModifierDoubleClick();
+            }
+            return;
+        case WM_KEYUP:
+        case WM_SYSKEYUP:
+            if (g_lastPressModifier == DragModifier::Alt
+                    ? (msg->wParam == VK_MENU || msg->wParam == VK_LMENU ||
+                       msg->wParam == VK_RMENU)
+                    : (msg->wParam == VK_LWIN || msg->wParam == VK_RWIN)) {
+                ResetModifierDoubleClick();
+            }
+            return;
+        case WM_MOUSEWHEEL:
+        case WM_MOUSEHWHEEL:
+            ResetModifierDoubleClick();
+            return;
+    }
+    const UINT button = ButtonVkForMessage(msg->message, msg->wParam);
+    if (button && button != VK_LBUTTON) {
+        ResetModifierDoubleClick();
+    }
+}
+
 bool HandleModifierButtonDown(const MSG* msg, bool right) {
     if (GetMessageExtraInfo() == (LPARAM)kInjectedMarker) {
         return false;  // a held click, handed back to the application
@@ -606,14 +687,13 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
     // A drag is already running on this thread: its loop pumps messages, so
     // presses during one arrive here too.
     if (g_uninitializing || IsInMoveSizeLoop() || !IsDragModifierDown()) {
+        ResetModifierDoubleClick();
         return false;
     }
 
-    HWND root = GetAncestor(msg->hwnd, GA_ROOT);
-    if (!root) {
-        root = msg->hwnd;
-    }
+    const HWND root = ButtonWindowRoot(msg->hwnd);
     if (!IsFrameWindow(root)) {
+        ResetModifierDoubleClick();
         return false;  // desktop, taskbar, menus... - normal click
     }
 
@@ -623,26 +703,41 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
     bool usingWin = byLeft || g_settings.dragModifier == DragModifier::Win;
     bool usingAlt = byLeft || g_settings.dragModifier == DragModifier::Alt;
 
-    // The second press of a double click is a gesture of its own rather than
-    // another drag. The first one has already started a drag by then, which
-    // is what a double click on a title bar does in Windows as well.
-    WindowAction action = g_settings.doubleClickAction;
-    if (!right && !byLeft && action != WindowAction::None &&
-        IsDoubleClickAt(root, msg->pt, GetTickCount())) {
-        Wh_Log(L"Double click on %p", root);
-        ArmWinMask(usingWin, usingAlt);
-        g_swallowButtonUp[0] = true;  // we took the press, so its release too
-        RequestWindowAction(root, action);
-        return true;
+    // The first press may have started a native drag loop. It is a click
+    // only once the matching release arrives without a drag or other input.
+    const auto action = g_settings.doubleClickAction.load();
+    const auto modifier = g_settings.dragModifier.load();
+    if (!right && !byLeft && CanTakeActionUnderCursor(root, action)) {
+        if (!g_lastPressReleased || g_lastPressAction != action ||
+            g_lastPressModifier != modifier ||
+            g_lastReleaseTick - g_lastPressTick > msg->time - g_lastPressTick) {
+            ResetModifierDoubleClick();
+        }
+        if (IsDoubleClickAt(root, msg->pt, msg->time)) {
+            ModLog(L"Double click on %p", root);
+            ArmWinMask(usingWin, usingAlt);
+            g_swallowButtonUp[0] = true;  // we took the press, so its release too
+            RequestWindowAction(root, action);
+            return true;
+        }
+        g_lastPressReleased = false;
+        g_lastPressAction = action;
+        g_lastPressModifier = modifier;
+    } else {
+        ResetModifierDoubleClick();
     }
 
     WPARAM kind = right ? kDragResize : byLeft ? kDragResizeLeft : kDragMove;
-    Wh_Log(L"%s %p", kind == kDragMove ? L"Move" : L"Resize", root);
+    ModLog(L"%s %p", kind == kDragMove ? L"Move" : L"Resize", root);
     ArmWinMask(usingWin, usingAlt);
 
     if (ClickGoesToApp()) {
         // Swallowed for now, and handed back if the mouse doesn't move.
-        return HoldPress(root, msg, right, kind);
+        if (HoldPress(root, msg, right, kind)) {
+            return true;
+        }
+        ResetModifierDoubleClick();
+        return false;
     }
     if (right) {
         // We consumed the right button-down, so swallow its matching up too:

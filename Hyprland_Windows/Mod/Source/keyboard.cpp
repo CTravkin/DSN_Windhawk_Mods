@@ -240,6 +240,13 @@ LRESULT CALLBACK LowLevelKeyboardProc(int code, WPARAM wParam, LPARAM lParam) {
 // In place while there is a mask armed or a reason to keep it, and not a
 // moment longer.
 void UpdateKeyboardHook() {
+    // Composition detection can inspect windows. Keep it outside the short
+    // admission section shared with teardown.
+    const bool mouseWanted =
+        !g_uninitializing &&
+        (g_keepKeyboardHook ||
+         (IsElevatedProcess() && HasCompositionContentWindow()));
+    std::lock_guard admission(g_registrationMutex);
     bool wanted = !g_uninitializing && (g_keepKeyboardHook || g_winMaskArmed);
     if (wanted && !g_keyboardHook) {
         // A low-level hook procedure is called in the thread that installed
@@ -247,7 +254,7 @@ void UpdateKeyboardHook() {
         g_keyboardHook =
             SetWindowsHookExW(WH_KEYBOARD_LL, LowLevelKeyboardProc, nullptr, 0);
         if (!g_keyboardHook) {
-            Wh_Log(L"WH_KEYBOARD_LL hook failed (%u)", GetLastError());
+            ModLog(L"WH_KEYBOARD_LL hook failed (%u)", GetLastError());
         }
     } else if (!wanted && g_keyboardHook) {
         UnhookWindowsHookEx(g_keyboardHook);
@@ -260,17 +267,14 @@ void UpdateKeyboardHook() {
     // with content the message hook cannot see keeps it in the background
     // too, so that a press there finds it. Not every elevated process at all
     // times: each low-level hook is a stop every move of the mouse makes.
-    bool mouseWanted =
-        !g_uninitializing &&
-        (g_keepKeyboardHook ||
-         (IsElevatedProcess() && HasCompositionContentWindow()));
-    if (mouseWanted && !g_mouseHook) {
+    const bool keepMouse = !g_uninitializing && mouseWanted;
+    if (keepMouse && !g_mouseHook) {
         g_mouseHook =
             SetWindowsHookExW(WH_MOUSE_LL, LowLevelMouseProc, nullptr, 0);
         if (!g_mouseHook) {
-            Wh_Log(L"WH_MOUSE_LL hook failed (%u)", GetLastError());
+            ModLog(L"WH_MOUSE_LL hook failed (%u)", GetLastError());
         }
-    } else if (!mouseWanted && g_mouseHook) {
+    } else if (!keepMouse && g_mouseHook) {
         UnhookWindowsHookEx(g_mouseHook);
         g_mouseHook = nullptr;
     }
@@ -393,9 +397,15 @@ DWORD WINAPI KeyboardServerThread(LPVOID param) {
     wc.lpfnWndProc = KeyboardServerProc;
     wc.hInstance = instance;
     wc.lpszClassName = kKeyboardServerClass;
-    RegisterClassW(&wc);
-    HWND hwnd = CreateWindowExW(0, kKeyboardServerClass, nullptr, 0, 0, 0, 0, 0,
-                                HWND_MESSAGE, nullptr, instance, nullptr);
+    ATOM windowClass = 0;
+    {
+        std::lock_guard admission(g_registrationMutex);
+        if (!g_uninitializing) {
+            windowClass = RegisterClassW(&wc);
+        }
+    }
+    HWND hwnd = windowClass ? CreateWindowExW(0, MAKEINTATOM(windowClass),
+        nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, nullptr) : nullptr;
     if (hwnd) {
         // Gestures in processes of any integrity level ask for a mask here.
         ChangeWindowMessageFilterEx(hwnd, kMaskArm, MSGFLT_ALLOW, nullptr);
@@ -407,6 +417,7 @@ DWORD WINAPI KeyboardServerThread(LPVOID param) {
         g_keyboardServer = hwnd;
     }
     SetEvent(ready);
+    CloseHandle(ready);
 
     if (hwnd) {
         if (IsShellProcess()) {
@@ -415,9 +426,14 @@ DWORD WINAPI KeyboardServerThread(LPVOID param) {
         } else if (IsElevatedProcess()) {
             // Only the foreground changing, delivered to this thread's queue:
             // Windows does not wait for it, and nothing else comes of it.
-            g_foregroundHook = SetWinEventHook(
-                EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
-                OnForegroundChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+            {
+                std::lock_guard admission(g_registrationMutex);
+                if (!g_uninitializing) {
+                    g_foregroundHook = SetWinEventHook(
+                        EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                        OnForegroundChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+                }
+            }
             FollowForeground(GetForegroundWindow());
         }
         // A shutdown from before the queue was there is seen here instead: it
@@ -434,7 +450,9 @@ DWORD WINAPI KeyboardServerThread(LPVOID param) {
         DestroyWindow(hwnd);
     }
     // The class's procedure is in this image, so it has to go with it.
-    UnregisterClassW(kKeyboardServerClass, instance);
+    if (windowClass) {
+        UnregisterClassW(MAKEINTATOM(windowClass), instance);
+    }
     {
         std::lock_guard<std::mutex> lock(g_serverMutex);
         g_keyboardServer = nullptr;
@@ -451,20 +469,31 @@ HWND StartServer() {
     if (g_keyboardServer || g_serverThreadId || g_uninitializing) {
         return g_keyboardServer;  // up, or on its way up
     }
-    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE workerReady = nullptr;
+    HANDLE ready = CreateModReadyEvent(&workerReady);
     if (!ready) {
         return nullptr;
     }
-    if (!StartModThread(KeyboardServerThread, ready, &g_serverThreadId)) {
+    if (!StartModThread(KeyboardServerThread, workerReady, &g_serverThreadId)) {
+        CloseHandle(workerReady);
         CloseHandle(ready);
         return nullptr;
     }
     // The thread takes the lock to publish its window, so it is let go of
     // while waiting.
     lock.unlock();
-    WaitForSingleObject(ready, kServerStartWaitMs);
-    lock.lock();
+    const DWORD wait = WaitForSingleObject(ready, kServerStartWaitMs);
+    const DWORD error = wait == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
     CloseHandle(ready);
+    if (wait == WAIT_TIMEOUT) {
+        ModLog(L"Keyboard server startup timed out");
+        return nullptr;
+    }
+    if (wait != WAIT_OBJECT_0) {
+        ModLog(L"Keyboard server readiness wait failed (%u)", error);
+        return nullptr;
+    }
+    lock.lock();
     return g_keyboardServer;
 }
 
@@ -584,7 +613,7 @@ void ArmWinMask(bool usingWin, bool usingAlt) {
     HWND own = IsElevatedProcess() ? StartServer() : nullptr;
     WPARAM word = own && own != server ? kMaskOnWord : 0;
     if (!server || !PostMessageW(server, kMaskArm, keys | word, 0)) {
-        Wh_Log(L"No Start menu mask to arm (%u)", GetLastError());
+        ModLog(L"No Start menu mask to arm (%u)", GetLastError());
     }
     if (own && own != server) {
         PostMessageW(own, kMaskArm, keys, 0);

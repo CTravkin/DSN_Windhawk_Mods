@@ -40,10 +40,10 @@ bool IsFrameWindow(HWND hwnd) {
     if (style & WS_CHILD) {
         return false;
     }
-    if (!HasFrameStyles(style)) {
-        return false;
-    }
-    return !IsExcludedClass(hwnd);
+    // KeepMenu removes part of WS_CAPTION even from a fixed-size window.
+    // The property lets the input hook in another process recognize it too.
+    return (HasFrameStyles(style) || GetPropW(hwnd, kManagedFrameProperty) ||
+            IsFrameless(hwnd)) && !IsExcludedClass(hwnd);
 }
 
 // Stricter rule for "hide by default": only ordinary windows with a real

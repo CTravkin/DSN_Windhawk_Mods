@@ -7,7 +7,7 @@
 #   .\build.ps1             bundle + harness
 #   .\build.ps1 -Bundle     only bundle (needs nothing but Python)
 #   .\build.ps1 -Harness    bundle + test\harness.exe
-#   .\build.ps1 -Check      syntax-check every src\*.cpp on its own, which is
+#   .\build.ps1 -Check      syntax-check every Mod\Source\*.cpp on its own, which is
 #                           what keeps each module usable as a single file in
 #                           an IDE (and catches a declaration missing from
 #                           common.h that the bundle would happily hide)
@@ -20,7 +20,7 @@ if (-not $Bundle -and -not $Harness -and -not $Check -and -not $Shell) { $Harnes
 $root = $PSScriptRoot
 $sourceDir = Join-Path $root 'Mod\Source'
 $testSourceDir = Join-Path $root 'Tests'
-# The upstream README runs the executables from test/.
+# The READMEs run the executables from test/.
 $testOutputDir = Join-Path $root 'test'
 $compiler = 'C:\Program Files\Windhawk\Compiler'
 $clang = "$compiler\bin\clang++.exe"

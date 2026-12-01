@@ -13,6 +13,10 @@
 //   --top-edge      only the upper-edge hit tests on native windows
 //   --title-bar-fade  only native title bar translucency
 //   --caption-panel  only the hover panel for caption buttons
+//   --review        only the window-behavior regressions from code review
+//   --shutdown      only delayed cleanup of a window on a busy UI thread
+//   --shutdown-active  same cleanup with the UI blocked inside the subclass chain
+//   --shutdown-responsive  verifies the acknowledged synchronous cleanup path
 static int TestGetIntSetting(PCWSTR format, ...);
 static PCWSTR TestGetStringSetting(PCWSTR format, ...);
 static HWND TestGetForegroundWindow();
@@ -57,11 +61,6 @@ static bool IsDragFading(HWND hwnd) {
 static bool IsSnapping(HWND hwnd) {
     std::lock_guard lock(g_snapMutex);
     return g_snaps.contains(hwnd);
-}
-
-static bool IsDragSnapping(HWND hwnd) {
-    std::lock_guard<std::mutex> lock(g_snapMutex);
-    return g_snaps.count(hwnd) != 0;
 }
 
 // The last press on this thread, forgotten: the next one starts afresh.
@@ -1222,6 +1221,8 @@ struct CaptionCommands {
     bool checkSnap = false;
     bool menu = false;
     bool menuState = false;
+    bool expectMinimize = true;
+    bool disableNativeSizeWhileOpen = false;
     RECT menuRect{};
 };
 
@@ -1253,17 +1254,22 @@ static LRESULT CALLBACK ObserveCaptionCommands(HWND hwnd, UINT message,
     }
     if (message == WM_ENTERIDLE && wp == MSGF_MENU &&
         GetWindowRect(reinterpret_cast<HWND>(lp), &commands.menuRect)) {
-        HMENU menu = GetSystemMenu(hwnd, FALSE);
+        const HMENU original = GetSystemMenu(hwnd, FALSE);
+        const HMENU menu = g_topEdgeMenu ? g_topEdgeMenu->display : original;
         const bool maximized = IsZoomed(hwnd);
-        auto enabled = [menu](UINT command) {
-            return (GetMenuState(menu, command, MF_BYCOMMAND) &
-                    (MF_DISABLED | MF_GRAYED)) == 0;
+        auto enabled = [](HMENU menu, UINT command) {
+            const UINT state = GetMenuState(menu, command, MF_BYCOMMAND);
+            return state != static_cast<UINT>(-1) && !(state & (MF_DISABLED | MF_GRAYED));
         };
-        commands.menuState = enabled(SC_RESTORE) == maximized &&
-                             enabled(SC_MOVE) == !maximized &&
-                             enabled(SC_SIZE) == !maximized &&
-                             enabled(SC_MAXIMIZE) == !maximized &&
-                             enabled(SC_MINIMIZE);
+        commands.menuState =
+            enabled(menu, SC_RESTORE) == (maximized && enabled(original, SC_RESTORE)) &&
+            enabled(menu, SC_MOVE) == (!maximized && enabled(original, SC_MOVE)) &&
+            enabled(menu, SC_SIZE) == (!maximized && enabled(original, SC_SIZE)) &&
+            enabled(menu, SC_MAXIMIZE) == (!maximized && enabled(original, SC_MAXIMIZE)) &&
+            enabled(menu, SC_MINIMIZE) == commands.expectMinimize;
+        if (commands.disableNativeSizeWhileOpen) {
+            EnableMenuItem(original, SC_SIZE, MF_BYCOMMAND | MF_GRAYED);
+        }
         EndMenu();
     }
     if (message == WM_TIMER && wp == kCaptionMenuTestTimer) {
@@ -1281,13 +1287,17 @@ static void TestTopEdgeDrag() {
     auto settings = [](int resize, int drag, int height) {
         g_testIntSettings[L"titleBar.topEdgeResize"] = resize;
         g_testIntSettings[L"titleBar.topEdgeDrag"] = drag;
-        g_testIntSettings[L"titleBar.topEdgeDragHeight"] = height;
+        g_testIntSettings[L"titleBar.topEdgeDragOptions.height"] = height;
+        g_testIntSettings[L"titleBar.topEdgeDragOptions.systemMenu"] = 1;
+        g_testIntSettings[L"titleBar.topEdgeDragOptions.doubleClick"] = 1;
         LoadSettings();
     };
     auto restoreSettings = [] {
         g_testIntSettings.erase(L"titleBar.topEdgeResize");
         g_testIntSettings.erase(L"titleBar.topEdgeDrag");
-        g_testIntSettings.erase(L"titleBar.topEdgeDragHeight");
+        g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.height");
+        g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.systemMenu");
+        g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.doubleClick");
         LoadSettings();
     };
 
@@ -1369,6 +1379,16 @@ static void TestTopEdgeDrag() {
                   (long)GET_X_LPARAM(point), (long)GET_Y_LPARAM(point),
                   menuEdge, commands.menuRect.top);
 
+            HMENU systemMenu = GetSystemMenu(hwnd, FALSE);
+            EnableMenuItem(systemMenu, SC_MINIMIZE, MF_BYCOMMAND | MF_GRAYED);
+            commands = {};
+            commands.expectMinimize = false;
+            openMenu(point);
+            CHECK(commands.menuState &&
+                      (GetMenuState(systemMenu, SC_MINIMIZE, MF_BYCOMMAND) & MF_GRAYED),
+                  "the top-edge menu respects a disabled command and retains the application's setting");
+            EnableMenuItem(systemMenu, SC_MINIMIZE, MF_BYCOMMAND | MF_ENABLED);
+
             g_testIntSettings[L"titleBar.topEdgeDragOptions.height"] = 8;
             g_testIntSettings[L"titleBar.topEdgeDragOptions.systemMenu"] = 0;
             g_testIntSettings[L"titleBar.topEdgeDragOptions.doubleClick"] = 0;
@@ -1408,9 +1428,8 @@ static void TestTopEdgeDrag() {
                       !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED),
                   "top-edge movement restores the original opacity");
             commands = {};
-            g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.height");
-            g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.systemMenu");
-            g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.doubleClick");
+            g_testIntSettings[L"titleBar.topEdgeDragOptions.systemMenu"] = 1;
+            g_testIntSettings[L"titleBar.topEdgeDragOptions.doubleClick"] = 1;
             g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.translucency");
             g_testIntSettings.erase(L"drag.fadeOut");
             g_testStringSettings.erase(L"drag.translucency");
@@ -1433,9 +1452,23 @@ static void TestTopEdgeDrag() {
             const LPARAM maxPoint = MAKELPARAM(middle, client.top);
             if (observing) {
                 commands = {};
+                commands.disableNativeSizeWhileOpen = true;
                 openMenu(maxPoint);
                 CHECK(commands.menu && commands.menuState,
                       "the system menu uses the maximized window's commands");
+                HMENU original = GetSystemMenu(hwnd, FALSE);
+                CHECK(GetMenuState(original, SC_SIZE, MF_BYCOMMAND) & MF_GRAYED,
+                      "an application change during popup tracking is not rolled back");
+                EnableMenuItem(original, SC_SIZE, MF_BYCOMMAND | MF_ENABLED);
+                const UINT previous = GetMenuState(original, SC_RESTORE, MF_BYCOMMAND);
+                EnableMenuItem(original, SC_RESTORE, MF_BYCOMMAND | MF_ENABLED);
+                commands = {};
+                openMenu(maxPoint);
+                CHECK(commands.menu && commands.menuState &&
+                          !(GetMenuState(original, SC_RESTORE, MF_BYCOMMAND) & MF_GRAYED),
+                      "the maximized menu exposes Restore when the app allows it");
+                EnableMenuItem(original, SC_RESTORE, MF_BYCOMMAND |
+                               (previous & (MF_DISABLED | MF_GRAYED)));
             }
             SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, caption, maxPoint);
             CHECK(!IsZoomed(hwnd), "a native caption double-click restores the window");
@@ -1456,7 +1489,7 @@ static void TestTopEdgeDrag() {
         SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd),
                      cursorMessage);
         CHECK(GetCursor() == arrow, "the move cursor is off by default");
-        g_testIntSettings[L"titleBar.topEdgeDragCursor"] = 1;
+        g_testIntSettings[L"titleBar.topEdgeDragOptions.cursor"] = 1;
         LoadSettings();
         SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd),
                      cursorMessage);
@@ -1475,19 +1508,20 @@ static void TestTopEdgeDrag() {
         CHECK(GetCursor() == arrow, "an app-owned caption keeps its own cursor after moving the mouse");
         g_testAppOwnsCaption = false;
         if (SetWindowSubclass(hwnd, AppCaptionButtonsForTest, 10, 0)) {
-            CHECK(!g_settings.captionPanelEnabled && HasAppCaptionButtons(hwnd),
+            CHECK(!g_settings.captionPanelEnabled && HasAppCaptionButtons(hwnd, GetTickCount(), true),
                   "caption controls can survive the frame change with the overlay disabled");
             CHECK(hit(hwnd, pointer.x, pointer.y) != HTCAPTION,
                   "caption controls preserve the app's upper edge even outside the button area");
             SendMessageW(hwnd, WM_NCMOUSEMOVE, HTCAPTION, MAKELPARAM(pointer.x, pointer.y));
             CHECK(GetCursor() == arrow, "a surviving caption keeps its cursor near the top edge");
             RemoveWindowSubclass(hwnd, AppCaptionButtonsForTest, 10);
+            HasAppCaptionButtons(hwnd, GetTickCount(), true);
         } else {
             CHECK(false, "add app-owned caption buttons for the top-edge test");
         }
         g_testAppSetsCaptionCursor = false;
         SetCursor(previousCursor);
-        g_testIntSettings.erase(L"titleBar.topEdgeDragCursor");
+        g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.cursor");
         LoadSettings();
         g_testDragCursor = nullptr;
     }
@@ -1582,6 +1616,178 @@ static void TestChildInTopEdge() {
               "restoring the title bar also releases the toolbar hit-test hook");
     }
     DestroyWindow(hwnd);
+    LoadSettings();
+}
+
+static LRESULT CALLBACK TestChildMenuHit(HWND hwnd, UINT message, WPARAM wp, LPARAM lp,
+                                        UINT_PTR, DWORD_PTR) {
+    return message == WM_NCHITTEST ? HTMENU : DefSubclassProc(hwnd, message, wp, lp);
+}
+
+static void TestReviewedWindowBehavior() {
+    printf("\n== window behavior regressions ==\n");
+
+    HANDLE workerReady = nullptr;
+    HANDLE callerReady = CreateModReadyEvent(&workerReady);
+    if (callerReady) CloseHandle(callerReady);
+    CHECK(workerReady && SetEvent(workerReady),
+          "the worker can signal readiness after the caller times out and closes its handle");
+    if (workerReady) CloseHandle(workerReady);
+
+    g_testIntSettings[L"titleBar.hideByDefault"] = 1;
+    g_testStringSettings[L"titleBar.exclude[0]"] = L"";
+    g_testStringSettings[L"titleBar.exclude[1]"] = ThisProgramName();
+    LoadSettings();
+    CHECK(!g_settings.hideByDefault, "a blank row does not hide a later exclusion");
+    g_testIntSettings.erase(L"titleBar.hideByDefault");
+    g_testStringSettings.erase(L"titleBar.exclude[0]");
+    g_testStringSettings.erase(L"titleBar.exclude[1]");
+    LoadSettings();
+
+    g_testIntSettings[L"titleBar.topEdgeDragOptions.height"] = 0;
+    g_testIntSettings[L"titleBar.topEdgeDragOptions.cursor"] = 1;
+    g_testIntSettings[L"titleBar.topEdgeDragOptions.systemMenu"] = 0;
+    g_testIntSettings[L"titleBar.topEdgeDragOptions.doubleClick"] = 0;
+    g_testIntSettings[L"titleBar.topEdgeDragOptions.translucency"] = 1;
+    LoadSettings();
+    CHECK(g_settings.topEdgeDragHeight == kDefaultTopEdgeDragHeight &&
+              g_settings.topEdgeDragCursor && !g_settings.topEdgeDragSystemMenu &&
+              !g_settings.topEdgeDragDoubleClick && g_settings.topEdgeDragEffects,
+          "an invalid height does not change the other saved top-edge options");
+    g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.height");
+    g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.cursor");
+    g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.systemMenu");
+    g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.doubleClick");
+    g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.translucency");
+    LoadSettings();
+
+    HWND owner = CreateTestWindow(L"Hypr caption action eligibility", false, 120, 120);
+    if (!owner) {
+        CHECK(false, "create the review caption test window");
+        return;
+    }
+    g_settings.captionPanelEnabled = true;
+    g_settings.captionPanelRevealHeight = 96;
+    g_settings.captionPanelFadeIn = 0;
+    g_settings.captionPanelFadeOut = 0;
+    g_testForegroundWindow = owner;
+    MakeFrameless(owner, false);
+    const auto original = GetCaptionPanelLayout(owner);
+    const POINT corner{original.bounds.right - original.buttonWidth / 2, original.bounds.top + 2};
+    const POINT outside{corner.x, original.bounds.bottom + 5};
+    const auto sendButton = [](HWND hwnd, UINT message, POINT point) {
+        ScreenToClient(hwnd, &point);
+        SendMessageW(hwnd, message, message == WM_LBUTTONDOWN ? MK_LBUTTON : 0,
+                     MAKELPARAM(point.x, point.y));
+    };
+    OnCaptionPanelMouseMove(owner, corner);
+    if (g_captionPanel && WindowFromPoint(outside) == owner) {
+        HWND panel = g_captionPanel->window;
+        sendButton(panel, WM_LBUTTONDOWN, corner);
+        OnCaptionPanelMouseMove(owner, outside);
+        const auto sendOwnerButton = [&](UINT message) {
+            POINT client = outside;
+            ScreenToClient(owner, &client);
+            MSG input{owner, message, message == WM_LBUTTONDOWN ? MK_LBUTTON : 0U,
+                      MAKELPARAM(client.x, client.y), GetTickCount(), outside};
+            ProcessRetrievedMessage(&input);
+            DispatchMessageW(&input);
+        };
+        if (GetCapture() == panel) {
+            sendButton(panel, WM_LBUTTONUP, outside);
+        } else {
+            sendOwnerButton(WM_LBUTTONUP);
+        }
+        sendOwnerButton(WM_LBUTTONDOWN);
+        OnCaptionPanelMouseMove(owner, corner);
+        sendButton(panel, WM_LBUTTONUP, corner);
+        MSG pending{};
+        CHECK(!PeekMessageW(&pending, owner, g_msgDrag, g_msgDrag, PM_REMOVE),
+              "release without a matching panel press cannot post Close");
+    } else {
+        CHECK(false, "open the caption panel and reach the owner outside the input rectangle");
+    }
+    HMENU menu = GetSystemMenu(owner, FALSE);
+    CHECK(menu && EnableMenuItem(menu, SC_CLOSE, MF_BYCOMMAND | MF_GRAYED) != -1,
+          "disable Close in the application's system menu");
+    MSG close{owner, g_msgDrag, kDragAction, (LPARAM)WindowAction::Close};
+    CHECK(!CanTakeAction(owner, WindowAction::Close) && !HandleDragRequest(&close),
+          "disabled native Close is rejected before and during command dispatch");
+    OnCaptionPanelMouseMove(owner, corner);
+    RECT compact{};
+    const bool hasCompactPanel = g_captionPanel && GetWindowRect(g_captionPanel->window, &compact);
+    CHECK(hasCompactPanel && compact.right == original.bounds.right &&
+              compact.right - compact.left == 2 * original.buttonWidth,
+          "removing an unavailable button packs the two remaining buttons at the right");
+    if (hasCompactPanel) {
+        HWND panel = g_captionPanel->window;
+        sendButton(panel, WM_LBUTTONDOWN, corner);
+        sendButton(panel, WM_LBUTTONUP, corner);
+        MSG pending{};
+        const bool gotCommand = PeekMessageW(&pending, owner, g_msgDrag, g_msgDrag, PM_REMOVE);
+        const bool queuedAction = pending.message == g_msgDrag && pending.wParam == kDragAction &&
+                                  pending.lParam == (LPARAM)WindowAction::ToggleMaximize;
+        const bool translatedAction =
+            pending.message == WM_SYSCOMMAND && pending.wParam == SC_MAXIMIZE;
+        CHECK(gotCommand && (queuedAction || translatedAction),
+              "the rightmost visible button now maximizes");
+    }
+    EnableMenuItem(menu, SC_CLOSE, MF_BYCOMMAND | MF_ENABLED);
+    OnCaptionPanelMouseMove(owner, corner);
+    CHECK(g_captionPanel && GetWindowRect(g_captionPanel->window, &compact) &&
+              EqualRect(&compact, &original.bounds),
+          "the open panel shows Close again when the application re-enables it");
+    EnableMenuItem(menu, SC_CLOSE, MF_BYCOMMAND | MF_GRAYED);
+    EnableMenuItem(menu, SC_MINIMIZE, MF_BYCOMMAND | MF_GRAYED);
+    EnableMenuItem(menu, SC_MAXIMIZE, MF_BYCOMMAND | MF_GRAYED);
+    OnCaptionPanelMouseMove(owner, corner);
+    CHECK(!g_captionPanel, "the panel is absent when every command is unavailable");
+    DestroyWindow(owner);
+    g_testForegroundWindow = nullptr;
+    LoadSettings();
+
+    owner = CreateTestWindow(L"Hypr fixed classic menu", true, 120, 120);
+    if (!owner) {
+        CHECK(false, "create a fixed window with a classic menu");
+        return;
+    }
+    SetWindowLongPtrW(owner, GWL_STYLE, GetWindowLongPtrW(owner, GWL_STYLE) & ~WS_THICKFRAME);
+    g_settings.menuBarMode = MenuBarMode::KeepMenu;
+    MakeFrameless(owner, false);
+    CHECK(IsFrameless(owner) && CanTakeAction(owner, WindowAction::Minimize) &&
+              CanTakeAction(owner, WindowAction::ToggleTitleBar),
+          "Keep menu preserves minimize and restoring the title bar on a fixed window");
+    g_testStringSettings[L"titleBar.menuBar"] = L"hide";
+    Wh_ModSettingsChanged();
+    Pump(80);
+    CHECK(IsFrameless(owner) &&
+              (GetWindowLongPtrW(owner, GWL_STYLE) & WS_CAPTION) == WS_CAPTION,
+          "changing classic menu mode updates the already hidden fixed window");
+    g_testStringSettings[L"titleBar.menuBar"] = L"skip";
+    Wh_ModSettingsChanged();
+    Pump(80);
+    CHECK(!IsFrameless(owner), "Skip restores an existing window with a classic menu");
+    g_testStringSettings.erase(L"titleBar.menuBar");
+    DestroyWindow(owner);
+    LoadSettings();
+
+    owner = CreateTestWindow(L"Hypr child owns menu hit", false, 120, 120);
+    if (!owner) {
+        CHECK(false, "create the owner of the custom child menu");
+        return;
+    }
+    HWND child = CreateWindowExW(0, L"STATIC", L"", WS_VISIBLE | WS_CHILD, 0, 0,
+                                 400, 30, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+    const bool customHit = child && SetWindowSubclass(child, TestChildMenuHit, 19, 0);
+    g_settings.topEdgeDrag = true;
+    g_settings.topEdgeResize = true;
+    MakeFrameless(owner, false);
+    RECT outer{};
+    GetWindowRect(owner, &outer);
+    const LPARAM hitPoint = MAKELPARAM(outer.left + 200, outer.top + (ResizeHandleHeight(owner) + 1) / 2 + 1);
+    CHECK(customHit && SendMessageW(child, WM_NCHITTEST, 0, hitPoint) == HTMENU,
+          "the top strip preserves the child window's menu hit");
+    DestroyWindow(owner);
     LoadSettings();
 }
 
@@ -1701,7 +1907,7 @@ static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
     printf("  work area (%ld,%ld)-(%ld,%ld)\n", mi.rcWork.left, mi.rcWork.top,
            mi.rcWork.right, mi.rcWork.bottom);
     CHECK(IsZoomed(hwnd), "window is maximized");
-    long expectedTop = mi.rcWork.top;
+    RECT expectedClient = mi.rcWork;
     if (keepMenu) {
         MENUBARINFO mbi{sizeof(mbi)};
         GetMenuBarInfo(hwnd, OBJID_MENU, 0, &mbi);
@@ -1714,14 +1920,17 @@ static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
                                  TRUE,
                                  (DWORD)GetWindowLongPtrW(hwnd, GWL_EXSTYLE),
                                  dpi);
-        expectedTop = winMax.top - adjusted.top;
+        // KeepMenu delegates the entire layout to Windows. On a desktop
+        // without a taskbar, the native maximized frame may cover the monitor.
+        expectedClient = {winMax.left - adjusted.left, winMax.top - adjusted.top,
+                          winMax.right - adjusted.right, winMax.bottom - adjusted.bottom};
     }
-    CHECK(cliMax.top == expectedTop,
+    CHECK(cliMax.top == expectedClient.top,
           "maximized: client top at work area top (+menu) (%ld vs %ld)",
-          cliMax.top, expectedTop);
-    CHECK(cliMax.left == mi.rcWork.left && cliMax.right == mi.rcWork.right &&
-              cliMax.bottom == mi.rcWork.bottom,
-          "maximized: other client edges match the work area");
+          cliMax.top, expectedClient.top);
+    CHECK(cliMax.left == expectedClient.left && cliMax.right == expectedClient.right &&
+              cliMax.bottom == expectedClient.bottom,
+          "maximized: other client edges match the expected frame layout");
     LRESULT maxHit = SendMessageW(
         hwnd, WM_NCHITTEST, 0,
         MAKELPARAM((mi.rcWork.left + mi.rcWork.right) / 2, mi.rcWork.top + 2));
@@ -1759,7 +1968,10 @@ static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
     CHECK(key.message == WM_NULL, "hotkey keydown is swallowed");
     MSG repeat{hwnd, WM_KEYDOWN, 'H', (LPARAM)(1 | (1 << 30)), 0, {0, 0}};
     ProcessRetrievedMessage(&repeat);
-    CHECK(repeat.message == WM_KEYDOWN, "auto-repeat keydown passes through");
+    CHECK(repeat.message == WM_NULL, "auto-repeat of a consumed shortcut stays consumed");
+    MSG release{hwnd, WM_KEYUP, 'H', 0, 0, {0, 0}};
+    ProcessRetrievedMessage(&release);
+    CHECK(release.message == WM_NULL, "the release of the consumed shortcut stays consumed");
     MSG other{hwnd, WM_KEYDOWN, 'J', 1, 0, {0, 0}};
     ProcessRetrievedMessage(&other);
     CHECK(other.message == WM_KEYDOWN, "other key passes through");
@@ -1899,6 +2111,8 @@ static void PumpRaw(DWORD ms, UINT extraFlags = 0) {
 
 static void TestMessageHook() {
     printf("\n== WH_GETMESSAGE interception ==\n");
+    RemoveMessageHooks();
+    g_messageHookAttempted = false;
 
     // Messages are intercepted by a hook procedure instead of by hooking the
     // blocking GetMessage, so check the hook really is what does the work:
@@ -1961,6 +2175,7 @@ static void TestMessageHook() {
     g_settings.wheelScale = wasWheel;
 
     RemoveMessageHooks();
+    g_messageHookAttempted = false;
     RequestFrameless(hwnd, kActionShow);
     Pump(200);
     DestroyWindow(hwnd);
@@ -2386,7 +2601,7 @@ static void TestMoveResize() {
                       (int)lround(atY * (scaled.bottom - scaled.top)) -
                       end.y) <= 3,
               "with the point it is held by under the cursor");
-        CHECK(!IsDragSnapping(hwnd), "and the subclass comes off with the drag");
+        CHECK(!IsSnapping(hwnd), "and the subclass comes off with the drag");
 
         // And let go of without another move, the loop's own last rectangle
         // is not the size it started with.
@@ -2686,7 +2901,7 @@ static void TestMoveResize() {
     CHECK(frameAfter.left == mi.rcWork.left,
           "a dragged window sticks to the work area edge (%ld vs %ld)",
           frameAfter.left, mi.rcWork.left);
-    CHECK(!IsDragSnapping(hwnd), "and the subclass comes off with the drag");
+    CHECK(!IsSnapping(hwnd), "and the subclass comes off with the drag");
     g_settings.snap = SnapMode::Off;
     g_settings.snapModifierVk = savedSnapModifier;
 
@@ -4090,6 +4305,17 @@ static void TestSnapGeometry() {
     CHECK(neighbourOnly.right == 494,
           "and with windows switched off, another window does not");
 
+    SnapState staggered;
+    staggered.monitors = {{0, 0, 1920, 1040}, {400, -900, 2000, 0}};
+    RECT onLowerMonitor{394, 200, 594, 450};
+    SnapMovedFrame(staggered, 12, &onLowerMonitor);
+    CHECK(onLowerMonitor.left == 394,
+          "the edge of a different monitor does not snap beyond its span");
+    RECT onUpperMonitor{394, -500, 594, -250};
+    SnapMovedFrame(staggered, 12, &onUpperMonitor);
+    CHECK(onUpperMonitor.left == 400,
+          "the same edge still snaps on its own monitor");
+
     // A resize moves the edges being pulled and no others.
     g_settings.snap = SnapMode::Both;
     RECT sized{100, 300, 494, 500};
@@ -4231,11 +4457,9 @@ static void TestWheelScale() {
     // Around the cursor instead, as the settings may have it: the point under
     // the cursor stays under it, and the window comes back as it was.
     g_settings.wheelAnchor = WheelAnchor::Cursor;
-    POINT savedCursor;
-    GetCursorPos(&savedCursor);
-    POINT at{again.left + (again.right - again.left) / 4,
-             again.top + (again.bottom - again.top) / 4};
-    SetCursorPos(at.x, at.y);
+    const POINT at{again.left + (again.right - again.left) / 4,
+                   again.top + (again.bottom - again.top) / 4};
+    g_testDragCursor = &at;
     double atX = (double)(at.x - again.left) / (again.right - again.left);
     double atY = (double)(at.y - again.top) / (again.bottom - again.top);
     ScaleWindow(hwnd, 2 * WHEEL_DELTA);
@@ -4247,7 +4471,7 @@ static void TestWheelScale() {
     ScaleWindow(hwnd, -2 * WHEEL_DELTA);
     RECT aroundBack = FrameOf(hwnd);
     CHECK(EqualRect(&again, &aroundBack), "and a turn back puts it where it was");
-    SetCursorPos(savedCursor.x, savedCursor.y);
+    g_testDragCursor = nullptr;
     g_settings.wheelAnchor = WheelAnchor::CenterOrHold;
 
     // A turn of the wheel stays with its window, wherever the cursor has got
@@ -4947,12 +5171,109 @@ static void TestDragFadeAtUnload() {
 
 ////////////////////////////////////////////////////////////////////////////////
 
+struct TeardownTestEvents {
+    HANDLE ready;
+    HANDLE resume;
+};
+
+static constexpr UINT kTestBlockWindowMessage = WM_APP + 0x419;
+
+static LRESULT CALLBACK BlockInsideWindowHandler(HWND hwnd, UINT message, WPARAM wp, LPARAM lp,
+                                                UINT_PTR, DWORD_PTR data) {
+    if (message == kTestBlockWindowMessage) {
+        auto& events = *reinterpret_cast<TeardownTestEvents*>(data);
+        SetEvent(events.ready);
+        WaitForSingleObject(events.resume, INFINITE);
+        return 0;
+    }
+    return DefSubclassProc(hwnd, message, wp, lp);
+}
+
+enum class ShutdownTestMode { Busy, InsideCallback, Responsive };
+
+static void TestWindowTeardown(ShutdownTestMode mode) {
+    printf("\n== teardown with a busy window thread ==\n");
+    const bool insideCallback = mode == ShutdownTestMode::InsideCallback;
+    const bool responsive = mode == ShutdownTestMode::Responsive;
+    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE resume = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!ready || !resume) {
+        CHECK(false, "create the teardown test synchronization events");
+        if (ready) CloseHandle(ready);
+        if (resume) CloseHandle(resume);
+        return;
+    }
+
+    TeardownTestEvents events{ready, resume};
+    std::atomic<HWND> window{};
+    std::atomic<bool> restored{};
+    std::thread owner([&] {
+        HWND hwnd = CreateTestWindow(L"Hypr busy teardown test", false, 120, 120);
+        const bool blockHandlerInstalled = !insideCallback ||
+            (hwnd && SetWindowSubclass(hwnd, BlockInsideWindowHandler, 22,
+                                       reinterpret_cast<DWORD_PTR>(&events)));
+        if (hwnd && blockHandlerInstalled && MakeFrameless(hwnd, false)) window = hwnd;
+        if (window) {
+            if (insideCallback) {
+                SendMessageW(hwnd, kTestBlockWindowMessage, 0, 0);
+            } else {
+                SetEvent(ready);
+                if (!responsive) WaitForSingleObject(resume, INFINITE);
+            }
+            if (responsive) {
+                while (WaitForSingleObject(resume, 0) == WAIT_TIMEOUT) Pump(20);
+            }
+            for (int attempt = 0; IsFrameless(hwnd) && attempt < 20; ++attempt) {
+                Pump(50);
+            }
+            restored = !IsFrameless(hwnd);
+        } else {
+            SetEvent(ready);
+        }
+        if (hwnd) DestroyWindow(hwnd);
+    });
+
+    const bool created = WaitForSingleObject(ready, 4000) == WAIT_OBJECT_0 && window;
+    CHECK(created, "a frameless window is published before its UI thread blocks");
+    if (created) {
+        std::atomic<bool> teardownReturned{};
+        std::thread unload([&] {
+            Wh_ModBeforeUninit();
+            Wh_ModUninit();
+            teardownReturned = true;
+        });
+        for (int attempt = 0; !teardownReturned && attempt < 160; ++attempt) Sleep(10);
+        CHECK(teardownReturned, "teardown returns without waiting for the owner's test event");
+        if (responsive) {
+            CHECK(teardownReturned && !g_deferredTeardown && !IsFrameless(window),
+                  "a responsive owner acknowledges cleanup without retaining the module");
+        } else if (teardownReturned) {
+            HWND late = CreateTestWindow(L"Hypr late registration test", false, 160, 160);
+            g_settings.snap = SnapMode::Both;
+            if (late) BeginDragSnap(late, kDragMove, {170, 170});
+            CHECK(late && !MakeFrameless(late, false) && !IsFrameless(late) && !IsSnapping(late),
+                  "late attempts cannot publish a frame or snap subclass after shutdown");
+            if (late) DestroyWindow(late);
+        }
+        SetEvent(resume);
+        unload.join();
+    } else {
+        SetEvent(resume);
+    }
+    owner.join();
+    CHECK(restored, "the owner thread restores its title bar");
+    CloseHandle(resume);
+    CloseHandle(ready);
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("harness start\n");
     bool dpiUnaware = false, noInput = false, onlyDesktops = false;
     bool onlyGestures = false, onlyTopEdge = false, onlyTitleBarFade = false;
-    bool onlyCaptionPanel = false, onlyAutoHide = false;
+    bool onlyCaptionPanel = false, onlyAutoHide = false, onlyReview = false;
+    bool onlyShutdown = false;
+    ShutdownTestMode shutdownMode = ShutdownTestMode::Busy;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dpi-unaware")) dpiUnaware = true;
         if (!strcmp(argv[i], "--no-input")) noInput = true;
@@ -4962,6 +5283,16 @@ int main(int argc, char** argv) {
         if (!strcmp(argv[i], "--title-bar-fade")) onlyTitleBarFade = true;
         if (!strcmp(argv[i], "--caption-panel")) onlyCaptionPanel = true;
         if (!strcmp(argv[i], "--auto-hide")) onlyAutoHide = true;
+        if (!strcmp(argv[i], "--review")) onlyReview = true;
+        if (!strcmp(argv[i], "--shutdown")) onlyShutdown = true;
+        if (!strcmp(argv[i], "--shutdown-active")) {
+            onlyShutdown = true;
+            shutdownMode = ShutdownTestMode::InsideCallback;
+        }
+        if (!strcmp(argv[i], "--shutdown-responsive")) {
+            onlyShutdown = true;
+            shutdownMode = ShutdownTestMode::Responsive;
+        }
         if (!strcmp(argv[i], "--new-desktop")) g_makeDesktop = true;
     }
     if (!dpiUnaware) {
@@ -4986,8 +5317,13 @@ int main(int argc, char** argv) {
     g_settings.snap = SnapMode::Off;
 
     if (onlyDesktops || onlyGestures || onlyTopEdge || onlyTitleBarFade ||
-        onlyCaptionPanel || onlyAutoHide) {
-        if (onlyAutoHide) {
+        onlyCaptionPanel || onlyAutoHide || onlyReview || onlyShutdown) {
+        if (onlyShutdown) {
+            TestWindowTeardown(shutdownMode);
+        } else if (onlyReview) {
+            TestReviewedWindowBehavior();
+            TestSnapGeometry();
+        } else if (onlyAutoHide) {
             TestProgramListMatching();
             TestAutoHide();
         } else if (onlyCaptionPanel) {
@@ -5001,7 +5337,7 @@ int main(int argc, char** argv) {
             TestGestures();
             TestShortcutConfiguration(!noInput);
         } else {
-            TestDesktops(false);
+            TestDesktops(noInput);
         }
         printf("\n%d passed, %d failed\n", g_passes, g_failures);
         return g_failures ? 1 : 0;
@@ -5011,6 +5347,7 @@ int main(int argc, char** argv) {
     TestFramelessGeometry(true, MenuBarMode::Hide);
     TestFramelessGeometry(true, MenuBarMode::KeepMenu);
     TestTopEdgeDrag();
+    TestChildInTopEdge();
     g_settings.topEdgeResize = true;
     g_settings.snap = SnapMode::Off;
     TestHiddenMenuBar();
@@ -5033,6 +5370,7 @@ int main(int argc, char** argv) {
     }
     TestShortcutConfiguration(!noInput);
     TestTitleBarDragFade();
+    TestReviewedWindowBehavior();
     TestCaptionPanel();
 
     printf("\n%d passed, %d failed\n", g_passes, g_failures);

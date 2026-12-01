@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.5
+// @version         1.10.6
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 139
+// Build: 140
 
 // ==WindhawkModReadme==
 /*
@@ -54,8 +54,9 @@ Enable **Use translucency and magnetic edges on the title bar** to apply the
 same settings when moving a window by its title bar.
 
 Hide title bars automatically for all eligible windows or for selected apps.
-Both app lists accept executable names and full paths, with exclusions taking
-priority. Paint and the Snipping Tool are excluded by default. Restoring a
+Both app lists accept up to 256 entries by executable name or full path and
+skip blank rows. Exclusions take priority. Paint and the Snipping Tool are
+excluded by default. Restoring a
 title bar with a shortcut keeps it visible for that window.
 
 Turn on **Drag from the top edge** to move a window with a hidden title bar
@@ -67,7 +68,8 @@ switch, along with using the same translucency and magnetic edge settings.
 
 **Show window buttons on hover** reveals the system icons in the upper-right
 corner of a window with a hidden title bar, including inactive windows. The
-reveal area starts at the top and right edges and can be sized separately
+panel hides unavailable buttons and aligns the remaining buttons to the right.
+The reveal area starts at the top and right edges and can be sized separately
 from the buttons. The fade-in and fade-out times are adjustable.
 
 Give windows a border color - your own, or `accent` to follow the Windows
@@ -330,7 +332,7 @@ feedback is welcome.
     $name: " "
   - captionPanel: false
     $name: Show window buttons on hover
-    $description: Show minimize, maximize or restore, and close in the upper-right corner of windows with a hidden title bar
+    $description: Show the available window buttons in the upper-right corner when the title bar is hidden
   - captionPanelOptions:
     - revealHeight: 8
       $name: Reveal area height
@@ -378,19 +380,19 @@ feedback is welcome.
 */
 // ==/WindhawkModSettings==
 
-// Assembled by tools/bundle.py from the modules in src/ -
+// Assembled by Tools/bundle.py from the modules in Mod/Source/ -
 // https://github.com/HiWord9/hyprland-windows
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/common.h
+// Mod/Source/common.h
 ////////////////////////////////////////////////////////////////////////////////
 // Everything the modules share: the system headers they all need, the settings
 // they all read, and a declaration for every function or global that crosses a
 // file boundary.
 //
-// Each src/*.cpp includes only this header, which keeps every module a valid
+// Each Mod/Source/*.cpp includes only this header, which keeps every module a valid
 // translation unit on its own (so an IDE resolves references and can check a
-// single file), while `tools/bundle.py` concatenates them into the one
+// single file), while Tools/bundle.py concatenates them into the one
 // mod.wh.cpp file Windhawk wants.
 
 #include <windhawk_utils.h>
@@ -423,6 +425,17 @@ feedback is welcome.
 // subclass checks it (holding the same lock the teardown takes) so that
 // nothing of ours is put back in place behind the teardown's back.
 extern std::atomic<bool> g_uninitializing;
+extern std::mutex g_registrationMutex;
+extern std::mutex g_modLogMutex;
+
+// Deferred callbacks can outlive the Windhawk engine context that owns Wh_Log.
+#define ModLog(...)                                \
+    do {                                           \
+        std::lock_guard logLock(g_modLogMutex);      \
+        if (!g_uninitializing) {                   \
+            Wh_Log(__VA_ARGS__);                   \
+        }                                          \
+    } while (false)
 
 // How many hook procedures and worker threads of ours are running right now.
 // UnhookWindowsHookEx does not wait for a hook procedure that is executing on
@@ -431,10 +444,13 @@ extern std::atomic<bool> g_uninitializing;
 extern std::atomic<int> g_modRefCount;
 
 struct ModRef {
-    ModRef() { g_modRefCount++; }
-    ~ModRef() { g_modRefCount--; }
+    ModRef();
+    ~ModRef();
     ModRef(const ModRef&) = delete;
     ModRef& operator=(const ModRef&) = delete;
+
+private:
+    bool duringShutdown;
 };
 
 // Starts a worker thread that holds a reference, which the thread drops as
@@ -442,6 +458,9 @@ struct ModRef {
 bool StartModThread(LPTHREAD_START_ROUTINE proc,
                     void* param,
                     DWORD* threadId = nullptr);
+HANDLE CreateModReadyEvent(HANDLE* workerReady);
+bool MatchesModTeardownToken(LPARAM token);
+bool IsModTeardownRequest(LPARAM token);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Animation
@@ -610,6 +629,7 @@ int ResizeHandleHeight(HWND hwnd);
 
 int MaximizedTopInset(HWND hwnd, const RECT& proposed);
 bool IsNativeCaptionHidden(HWND hwnd);
+RECT CaptionFrameOf(HWND hwnd);
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam);
 LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu);
 enum class CaptionSource { None, Window, Mod };
@@ -660,16 +680,16 @@ enum FramelessAction : WPARAM {
     kActionAutoHide = 3,
     kActionCaptionHover = 4,
     kActionRestoreAutoHidden = 5,
+    kActionRefreshMenu = 6,
 };
 
 extern UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
 
 constexpr UINT_PTR kSubclassId = 0x48597072;  // 'Hypr'
-
-// dwRefData flag for the subclass: the frame layout was left to the system.
-constexpr DWORD_PTR kRefKeepMenu = 1;
+inline constexpr PCWSTR kManagedFrameProperty = L"HyprlandWindows.ManagedFrame_" WH_MOD_ID;
 
 bool IsFrameless(HWND hwnd);
+ULONGLONG FramelessWindowId(HWND hwnd);
 bool CanAutomaticallyHide(HWND hwnd);
 bool HasManuallyShownWindows();
 void ForgetManuallyShownWindow(HWND hwnd);
@@ -681,11 +701,16 @@ std::vector<HWND> SnapshotAutoHiddenWindows();
 void RefreshFrame(HWND hwnd);
 bool MakeFrameless(HWND hwnd, bool autoHidden);
 void RestoreFrame(HWND hwnd);
+void ReconcileFramelessMenuMode(HWND hwnd);
 bool IsCaptionPanelWindow(HWND hwnd);
-bool HasAppCaptionButtons(HWND owner);
+void CancelCaptionPanelPressFromOtherWindow();
+bool HasAppCaptionButtons(HWND owner, DWORD now = GetTickCount(), bool refresh = false);
+bool ProbeAppCaptionButtons(HWND owner);
+bool IsProbingAppCaptionButtons();
+bool IsAppCaptionButtonHit(LRESULT hit);
 void OnCaptionPanelMouseMove(HWND hwnd, POINT point);
 void DismissCaptionPanel(HWND owner);
-void UnregisterCaptionPanelClass();
+bool UnregisterCaptionPanelClass();
 void HandleFramelessRequest(HWND hwnd, WPARAM action);
 void RequestFrameless(HWND hwnd, WPARAM action);
 void AutoHideExistingWindows();
@@ -695,6 +720,8 @@ void RestoreAutoHiddenWindows();
 // Hotkey
 
 bool HandleHotkey(const MSG* msg);
+void TrackModifierDoubleClickInput(const MSG* msg);
+void ResetModifierDoubleClick();
 
 ////////////////////////////////////////////////////////////////////////////////
 // Win + mouse: Start-menu suppression and the drags themselves
@@ -776,6 +803,7 @@ void UncoverAndPress(HWND root, const MSG* msg);
 void RestoreUncoveredAfterReplay();
 void RestoreUncovered(bool allThreads = false);
 void RestoreAllUncovered();
+bool HasUncoveredWindows();
 bool IsThreadInMoveSizeLoop(DWORD threadId);
 bool IsInMoveSizeLoop();
 int PhysicalButtonVk(bool right);
@@ -820,6 +848,7 @@ int DoubleClickTimeMs();
 bool IsDoubleClickAt(HWND root, POINT pt, DWORD tick);
 bool TakeWindowAction(MSG* msg, WindowAction action);
 bool CanTakeAction(HWND root, WindowAction action);
+bool IsSystemCommandEnabled(HWND hwnd, UINT command);
 bool CanTakeActionUnderCursor(HWND root, WindowAction action);
 bool CanScale(HWND root);
 void ScaleWindow(HWND root, int wheelDelta);
@@ -847,7 +876,7 @@ BYTE DragAlphaFor(BYTE baseAlpha, int opacityPercent);
 BYTE FadeAlphaAt(BYTE from, BYTE to, int durationMs, int elapsedMs);
 void BeginDragFade(HWND root, WPARAM kind);
 void EndDragFade(HWND hwnd);
-void UnfadeDraggedWindows();
+std::vector<HWND> SnapshotFadedWindows();
 
 ////////////////////////////////////////////////////////////////////////////////
 // The hooked APIs
@@ -894,7 +923,7 @@ HWND WINAPI CreateWindowExA_Hook(DWORD dwExStyle,
                                  LPVOID lpParam);
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/settings.cpp
+// Mod/Source/settings.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Reading and parsing the mod's user settings.
 
@@ -977,15 +1006,16 @@ static bool ProgramEntryMatches(PCWSTR entry, const std::wstring& programPath) {
     return CompareStringOrdinal(pattern.c_str(), -1, target, -1, TRUE) == CSTR_EQUAL;
 }
 
+// Windhawk's indexed settings API has no way to enumerate rows or distinguish
+// an empty entry from a missing one. Support indices 0 through 255.
+constexpr int kMaxProgramListEntries = 256;
+
 static bool ProgramInListSetting(PCWSTR name) {
     const auto& program = ThisProgramPath();
-    for (int i = 0; i < 256; i++) {
+    for (int i = 0; i < kMaxProgramListEntries; i++) {
         WindhawkUtils::StringSetting entry(
             Wh_GetStringSetting(L"%s[%d]", name, i));
-        if (!*entry.get()) {
-            break;  // the end of the list
-        }
-        if (ProgramEntryMatches(entry, program)) {
+        if (*entry.get() && ProgramEntryMatches(entry, program)) {
             return true;
         }
     }
@@ -1308,23 +1338,18 @@ void LoadSettings() {
     g_settings.topEdgeDrag = Wh_GetIntSetting(L"titleBar.topEdgeDrag") != 0;
     const int topEdgeHeight =
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.height");
-    // A configuration without the subgroup still has the original flat keys.
-    const bool hasTopEdgeOptions = topEdgeHeight != 0;
+    // The old height is a fallback for this field alone. An integer zero from
+    // the settings API can also be the saved value of an independent option.
     g_settings.topEdgeDragHeight = ClampedSetting(
-        hasTopEdgeOptions ? topEdgeHeight
-                          : Wh_GetIntSetting(L"titleBar.topEdgeDragHeight"),
+        topEdgeHeight ? topEdgeHeight : Wh_GetIntSetting(L"titleBar.topEdgeDragHeight"),
         kDefaultTopEdgeDragHeight, 1, 64);
-    g_settings.topEdgeDragCursor = Wh_GetIntSetting(
-        hasTopEdgeOptions ? L"titleBar.topEdgeDragOptions.cursor"
-                          : L"titleBar.topEdgeDragCursor") != 0;
+    g_settings.topEdgeDragCursor =
+        Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.cursor") != 0;
     g_settings.topEdgeDragSystemMenu =
-        !hasTopEdgeOptions ||
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.systemMenu") != 0;
     g_settings.topEdgeDragDoubleClick =
-        !hasTopEdgeOptions ||
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.doubleClick") != 0;
     g_settings.topEdgeDragEffects =
-        hasTopEdgeOptions &&
         Wh_GetIntSetting(L"titleBar.topEdgeDragOptions.translucency") != 0;
     g_settings.captionPanelRevealHeight = std::max(
         0, Wh_GetIntSetting(L"titleBar.captionPanelOptions.revealHeight"));
@@ -1407,7 +1432,7 @@ void LoadSettings() {
     g_settings.snapModifierHold = ParseSnapModifierHold(snapModifierWhen);
 
     Hotkey key = g_settings.hotkey;
-    Wh_Log(L"Settings: hotkey vk=0x%02X ctrl=%d alt=%d shift=%d win=%d, "
+    ModLog(L"Settings: hotkey vk=0x%02X ctrl=%d alt=%d shift=%d win=%d, "
            L"dragModifier=%s, modifierClick=%d, topEdgeResize=%d, menuBar=%d, hideByDefault=%d, "
            L"dragTranslucency=%d, dragOpacity=%d",
            key.vk, (int)key.ctrl, (int)key.alt, (int)key.shift, (int)key.win,
@@ -1417,7 +1442,7 @@ void LoadSettings() {
            (int)g_settings.hideByDefault,
            (int)g_settings.dragTranslucency.load(),
            g_settings.dragOpacity.load());
-    Wh_Log(L"Settings: doubleClickAction=%d, doubleClickTime=%d (%d ms), "
+    ModLog(L"Settings: doubleClickAction=%d, doubleClickTime=%d (%d ms), "
            L"useShortcutList=%d, windowShortcuts=%zu",
            (int)g_settings.doubleClickAction.load(),
            g_settings.doubleClickTime.load(), DoubleClickTimeMs(),
@@ -1425,7 +1450,7 @@ void LoadSettings() {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/window_info.cpp
+// Mod/Source/window_info.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Deciding which windows the mod may touch, and basic window metrics.
 
@@ -1468,10 +1493,10 @@ bool IsFrameWindow(HWND hwnd) {
     if (style & WS_CHILD) {
         return false;
     }
-    if (!HasFrameStyles(style)) {
-        return false;
-    }
-    return !IsExcludedClass(hwnd);
+    // KeepMenu removes part of WS_CAPTION even from a fixed-size window.
+    // The property lets the input hook in another process recognize it too.
+    return (HasFrameStyles(style) || GetPropW(hwnd, kManagedFrameProperty) ||
+            IsFrameless(hwnd)) && !IsExcludedClass(hwnd);
 }
 
 // Stricter rule for "hide by default": only ordinary windows with a real
@@ -1506,10 +1531,100 @@ int ResizeHandleHeight(HWND hwnd) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/frame_geometry.cpp
+// Mod/Source/frame_geometry.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Non-client layout of a window whose title bar is hidden: where the
 // client area starts and which edges still resize.
+
+static thread_local bool g_probingAppCaptionButtons;
+
+bool IsProbingAppCaptionButtons() {
+    return g_probingAppCaptionButtons;
+}
+
+bool IsAppCaptionButtonHit(LRESULT hit) {
+    return hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE || hit == HTHELP;
+}
+
+RECT CaptionFrameOf(HWND hwnd) {
+    RECT frame = VisibleFrameOf(hwnd);
+    if (IsZoomed(hwnd)) {
+        MONITORINFO monitor{sizeof(monitor)};
+        if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) {
+            IntersectRect(&frame, &frame, &monitor.rcWork);
+        }
+    }
+    return frame;
+}
+
+static bool IsCaptionButtonAt(HWND owner, POINT screen, ULONGLONG id) {
+    const DWORD thread = GetCurrentThreadId();
+    for (HWND window = owner; window &&
+         GetWindowThreadProcessId(window, nullptr) == thread;) {
+        POINT hitPoint = screen;
+        if (!AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(owner),
+                                          GetWindowDpiAwarenessContext(window)) &&
+            (!LogicalToPhysicalPointForPerMonitorDPI(owner, &hitPoint) ||
+             !PhysicalToLogicalPointForPerMonitorDPI(window, &hitPoint))) {
+            break;
+        }
+        const LRESULT hit = SendMessageW(window, WM_NCHITTEST, 0,
+                                         MAKELPARAM(hitPoint.x, hitPoint.y));
+        if (FramelessWindowId(owner) != id) {
+            return false;
+        }
+        if (IsAppCaptionButtonHit(hit)) {
+            return true;
+        }
+        // The hit test may have destroyed or reparented the child.
+        if (window != owner && GetAncestor(window, GA_ROOT) != owner) {
+            break;
+        }
+        POINT client = screen;
+        MapWindowPoints(nullptr, window, &client, 1);
+        const HWND child = ChildWindowFromPointEx(window, client,
+                                                 CWP_SKIPDISABLED | CWP_SKIPINVISIBLE);
+        if (child == window) {
+            break;
+        }
+        window = child;
+    }
+    return false;
+}
+
+bool ProbeAppCaptionButtons(HWND owner) {
+    const ULONGLONG id = FramelessWindowId(owner);
+    if (!id || g_probingAppCaptionButtons ||
+        GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
+        return false;
+    }
+    const RECT frame = CaptionFrameOf(owner);
+    if (IsRectEmpty(&frame)) {
+        return false;
+    }
+    const UINT dpi = WindowDpi(owner);
+    const LONG width = std::min<LONG>(GetSystemMetricsForDpi(SM_CXSIZE, dpi),
+                                      (frame.right - frame.left) / 3);
+    const LONG height = std::min<LONG>(GetSystemMetricsForDpi(SM_CYSIZE, dpi),
+                                       frame.bottom - frame.top);
+    if (width <= 0 || height <= 0) {
+        return false;
+    }
+    // Probe native-sized caption slots independently of the actual overlay.
+    // The revealed edge can be above the app's own button targets.
+    g_probingAppCaptionButtons = true;
+    const LONG middle = frame.top + height / 2;
+    const LONG bottom = frame.top + height - 1;
+    bool found = false;
+    for (int i = 0; i < 3 && !found && FramelessWindowId(owner) == id; ++i) {
+        const LONG x = frame.right - 1 - width / 2 - i * width;
+        found = IsCaptionButtonAt(owner, {x, bottom}, id) ||
+                (bottom != middle && FramelessWindowId(owner) == id &&
+                 IsCaptionButtonAt(owner, {x, middle}, id));
+    }
+    g_probingAppCaptionButtons = false;
+    return found;
+}
 
 // A maximized window is positioned so that its resize frame lies outside the
 // monitor. Without a caption the client area would start in that invisible
@@ -1544,11 +1659,15 @@ LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
     RECT* rc = wParam ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0]
                       : reinterpret_cast<RECT*>(lParam);
     const RECT proposed = *rc;
+    const ULONGLONG id = FramelessWindowId(hwnd);
 
     // Let the app / DefWindowProc lay out the frame as usual, then take the
     // whole top part (frame + caption) away. Left, right and bottom frames
     // stay, so DWM keeps drawing the border, the shadow and rounded corners.
     LRESULT result = DefSubclassProc(hwnd, WM_NCCALCSIZE, wParam, lParam);
+    if (!id || FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return result;
+    }
 
     LONG top = proposed.top + MaximizedTopInset(hwnd, proposed);
     if (top < rc->top && top < rc->bottom) {
@@ -1624,7 +1743,7 @@ LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/caption_panel.cpp
+// Mod/Source/caption_panel.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Owned, non-activating caption buttons for a frameless window.
 
@@ -1633,16 +1752,17 @@ static constexpr WCHAR kCaptionPanelClass[] = L"HyprlandWindowsCaptionPanel_" WH
 static constexpr DWORD kNoRedirectionBitmap = 0x00200000L;
 static constexpr UINT_PTR kCaptionPanelTimer = 1;
 static constexpr UINT kCaptionPanelInterval = 16;
-static constexpr DWORD kCaptionButtonCheckInterval = 100;
 static constexpr WindowAction kCaptionPanelActions[] = {
     WindowAction::Minimize, WindowAction::ToggleMaximize, WindowAction::Close,
 };
+static constexpr unsigned kAllCaptionPanelButtons = (1u << ARRAYSIZE(kCaptionPanelActions)) - 1;
 
 struct CaptionPanelLayout {
     RECT bounds{};
     RECT reveal{};
     UINT dpi = USER_DEFAULT_SCREEN_DPI;
     int buttonWidth = 0;
+    unsigned buttons = 0;
 };
 
 struct CaptionPanelSurface {
@@ -1722,22 +1842,30 @@ struct CaptionPanelFade {
     }
 };
 
-struct CaptionPanel {
+struct CaptionPanel : std::enable_shared_from_this<CaptionPanel> {
+    CaptionPanel(HWND owner, HWND window, HWND visual, ULONGLONG ownerId,
+                 CaptionPanelLayout layout)
+        : owner(owner), window(window), visual(visual), ownerId(ownerId), layout(layout) {}
+
     HWND owner = nullptr;
     HWND window = nullptr;
     HWND visual = nullptr;
+    ULONGLONG ownerId = 0;
     CaptionPanelLayout layout;
     CaptionPanelFade fade;
-    DWORD lastButtonCheck = 0;
     BYTE alpha = 0;
     int hot = -1;
-    int pressed = -1;
+    WindowAction pressed = WindowAction::None;
+    bool captured = false;
     bool zoomed = false;
     bool dirty = true;
+    bool updating = false;
     CaptionPanelSurface surface;
 };
 
 static thread_local CaptionPanel* g_captionPanel;
+static thread_local bool g_creatingCaptionPanel;
+static thread_local bool g_destroyingCaptionPanel;
 static std::mutex g_captionPanelClassMutex;
 static HINSTANCE g_captionPanelModule;
 
@@ -1749,90 +1877,43 @@ static int CaptionRevealDistance(int configured, int fallback, int available, UI
     return scaled < 0 ? available : std::clamp(scaled, 1, available);
 }
 
-static CaptionPanelLayout MakeCaptionPanelLayout(RECT frame, UINT dpi) {
-    if (IsRectEmpty(&frame)) {
+static CaptionPanelLayout MakeCaptionPanelLayout(RECT frame, UINT dpi,
+                                                 unsigned buttons = kAllCaptionPanelButtons) {
+    const int count = std::bitset<ARRAYSIZE(kCaptionPanelActions)>(buttons).count();
+    if (!count || IsRectEmpty(&frame)) {
         return {};
     }
     const int width = std::min<int>(GetSystemMetricsForDpi(SM_CXSIZE, dpi),
-                                    (frame.right - frame.left) / 3);
+                                    (frame.right - frame.left) / count);
     const int height = std::min<int>(
         GetSystemMetricsForDpi(SM_CYSIZE, dpi), frame.bottom - frame.top);
+    if (width <= 0 || height <= 0) {
+        return {};
+    }
     const int revealWidth = CaptionRevealDistance(g_settings.captionPanelRevealWidth,
-        3 * width, frame.right - frame.left, dpi);
+        count * width, frame.right - frame.left, dpi);
     const int revealHeight = CaptionRevealDistance(g_settings.captionPanelRevealHeight,
         height, frame.bottom - frame.top, dpi);
-    return {{frame.right - 3 * width, frame.top, frame.right, frame.top + height},
+    return {{frame.right - count * width, frame.top, frame.right, frame.top + height},
             {frame.right - revealWidth, frame.top, frame.right, frame.top + revealHeight},
-            dpi, width};
+            dpi, width, buttons};
 }
 
 static CaptionPanelLayout GetCaptionPanelLayout(HWND owner) {
-    RECT frame = VisibleFrameOf(owner);
-    if (IsZoomed(owner)) {
-        MONITORINFO monitor{sizeof(monitor)};
-        if (GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST),
-                            &monitor)) {
-            IntersectRect(&frame, &frame, &monitor.rcWork);
+    const RECT frame = CaptionFrameOf(owner);
+    unsigned buttons = 0;
+    for (size_t i = 0; i < ARRAYSIZE(kCaptionPanelActions); ++i) {
+        if (CanTakeAction(owner, kCaptionPanelActions[i])) {
+            buttons |= 1u << i;
         }
     }
-    return MakeCaptionPanelLayout(frame, WindowDpi(owner));
+    return MakeCaptionPanelLayout(frame, WindowDpi(owner), buttons);
 }
 
 static bool CaptionPanelEligible(HWND owner) {
     return !g_uninitializing && g_settings.captionPanelEnabled && owner &&
            IsWindowVisible(owner) && IsWindowEnabled(owner) &&
            !IsIconic(owner) && IsFrameless(owner) && IsNativeCaptionHidden(owner);
-}
-
-static bool IsCaptionButtonAt(HWND hwnd, POINT screen) {
-    const DWORD thread = GetCurrentThreadId();
-    const LPARAM position = MAKELPARAM(screen.x, screen.y);
-    // Child chrome can return a button hit even when the frame reports a
-    // regular caption or client area. Stay on the owner's UI thread.
-    while (hwnd && GetWindowThreadProcessId(hwnd, nullptr) == thread) {
-        const LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0, position);
-        if (hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE || hit == HTHELP) {
-            return true;
-        }
-        POINT client = screen;
-        MapWindowPoints(nullptr, hwnd, &client, 1);
-        const HWND child = ChildWindowFromPointEx(hwnd, client,
-                                                 CWP_SKIPDISABLED | CWP_SKIPINVISIBLE);
-        if (child == hwnd) {
-            break;
-        }
-        hwnd = child;
-    }
-    return false;
-}
-
-static bool HasAppCaptionButtons(HWND owner, CaptionPanelLayout layout) {
-    // An app that draws its own caption can keep returning its button hits
-    // after the native frame has gone. Ask it directly, even behind our popup.
-    static thread_local bool probing;
-    if (std::exchange(probing, true)) {
-        return true;
-    }
-    const LONG middle = layout.bounds.top + (layout.bounds.bottom - layout.bounds.top) / 2;
-    // The reveal strip can be above the app's buttons even when their hit
-    // targets still overlap the lower part of the panel.
-    const LONG bottom = layout.bounds.bottom - 1;
-    bool found = false;
-    for (int i = 0; i < (int)ARRAYSIZE(kCaptionPanelActions); ++i) {
-        const LONG x = layout.bounds.right - 1 - layout.buttonWidth / 2 -
-                       i * layout.buttonWidth;
-        if (IsCaptionButtonAt(owner, {x, bottom}) ||
-            (middle != bottom && IsCaptionButtonAt(owner, {x, middle}))) {
-            found = true;
-            break;
-        }
-    }
-    probing = false;
-    return found;
-}
-
-bool HasAppCaptionButtons(HWND owner) {
-    return HasAppCaptionButtons(owner, GetCaptionPanelLayout(owner));
 }
 
 static bool CaptionPanelOwnsPoint(HWND owner, HWND panel, POINT point) {
@@ -1846,15 +1927,16 @@ static int CaptionPanelButtonAt(const CaptionPanelLayout& layout, POINT point) {
                : -1;
 }
 
-static bool CaptionPanelButtonEnabled(HWND owner, int button) {
-    if (button < 0 || button >= (int)ARRAYSIZE(kCaptionPanelActions)) {
-        return false;
+static WindowAction CaptionPanelActionAt(const CaptionPanelLayout& layout, int slot) {
+    if (slot < 0) {
+        return WindowAction::None;
     }
-    if (button == 1 && !IsZoomed(owner) &&
-        !(GetWindowLongPtrW(owner, GWL_STYLE) & WS_MAXIMIZEBOX)) {
-        return false;
+    for (size_t i = 0; i < ARRAYSIZE(kCaptionPanelActions); ++i) {
+        if ((layout.buttons & (1u << i)) && slot-- == 0) {
+            return kCaptionPanelActions[i];
+        }
     }
-    return CanTakeAction(owner, kCaptionPanelActions[button]);
+    return WindowAction::None;
 }
 
 static HFONT CaptionPanelFont(HDC dc, int height) {
@@ -1886,23 +1968,21 @@ struct CaptionPanelInk {
 struct CaptionPanelPalette {
     CaptionPanelInk normal;
     CaptionPanelInk hover;
-    CaptionPanelInk disabled;
 };
 
-// WinUI Common_themeresources_any.xaml: TextFillColorTertiary, Primary, Disabled.
+// WinUI Common_themeresources_any.xaml: TextFillColorTertiary and Primary.
 static constexpr CaptionPanelPalette kCaptionPanelLight = {
-    {RGB(0, 0, 0), 0x72}, {RGB(0, 0, 0), 0xE4}, {RGB(0, 0, 0), 0x5C},
+    {RGB(0, 0, 0), 0x72}, {RGB(0, 0, 0), 0xE4},
 };
 static constexpr CaptionPanelPalette kCaptionPanelDark = {
-    {RGB(255, 255, 255), 0x87}, {RGB(255, 255, 255), 0xFF}, {RGB(255, 255, 255), 0x5D},
+    {RGB(255, 255, 255), 0x87}, {RGB(255, 255, 255), 0xFF},
 };
 
 static CaptionPanelPalette GetCaptionPanelPalette(HWND owner) {
     HIGHCONTRASTW contrast{sizeof(contrast)};
     if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
         (contrast.dwFlags & HCF_HIGHCONTRASTON)) {
-        return {{GetSysColor(COLOR_WINDOWTEXT), 255}, {GetSysColor(COLOR_HOTLIGHT), 255},
-                {GetSysColor(COLOR_GRAYTEXT), 255}};
+        return {{GetSysColor(COLOR_WINDOWTEXT), 255}, {GetSysColor(COLOR_HOTLIGHT), 255}};
     }
     BOOL supportsDark = FALSE;
     DwmGetWindowAttribute(owner, DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -1931,14 +2011,17 @@ static bool PaintCaptionPanel(CaptionPanel& panel, const CaptionPanelPalette& pa
     const bool zoomed = IsZoomed(panel.owner);
     const WCHAR glyphs[] = {L'\uE921', zoomed ? L'\uE923' : L'\uE922', L'\uE8BB'};
     CaptionPanelInk colors[ARRAYSIZE(glyphs)]{};
-    for (int button = 0; button < (int)ARRAYSIZE(glyphs); ++button) {
-        RECT tile{button * panel.layout.buttonWidth, 0,
-                  (button + 1) * panel.layout.buttonWidth, client.bottom};
-        const bool enabled = CaptionPanelButtonEnabled(panel.owner, button);
-        colors[button] = enabled ? (panel.hot == button ? palette.hover : palette.normal)
-                                 : palette.disabled;
-        DrawTextW(dc, glyphs + button, 1, &tile,
+    int slot = 0;
+    for (size_t i = 0; i < ARRAYSIZE(glyphs); ++i) {
+        if (!(panel.layout.buttons & (1u << i))) {
+            continue;
+        }
+        RECT tile{slot * panel.layout.buttonWidth, 0,
+                  (slot + 1) * panel.layout.buttonWidth, client.bottom};
+        colors[slot] = panel.hot == slot ? palette.hover : palette.normal;
+        DrawTextW(dc, glyphs + i, 1, &tile,
                   DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+        ++slot;
     }
     SelectObject(dc, previous);
     DeleteObject(font);
@@ -1960,6 +2043,34 @@ static bool PaintCaptionPanel(CaptionPanel& panel, const CaptionPanelPalette& pa
     return true;
 }
 
+static bool IsLiveCaptionPanel(const CaptionPanel& panel) {
+    return g_captionPanel == &panel && !g_uninitializing &&
+           FramelessWindowId(panel.owner) == panel.ownerId;
+}
+
+struct CaptionPanelOperation {
+    explicit CaptionPanelOperation(bool& active) : active(active), previous(active) {
+        active = true;
+    }
+    ~CaptionPanelOperation() { active = previous; }
+    bool& active;
+    bool previous;
+};
+
+static void CancelCaptionPanelPress(CaptionPanel& panel) {
+    panel.pressed = WindowAction::None;
+    if (std::exchange(panel.captured, false) && GetCapture() == panel.window) {
+        ReleaseCapture();
+    }
+}
+
+void CancelCaptionPanelPressFromOtherWindow() {
+    if (g_captionPanel && g_captionPanel->pressed != WindowAction::None) {
+        const auto panel = g_captionPanel->shared_from_this();
+        CancelCaptionPanelPress(*panel);
+    }
+}
+
 static bool PlaceCaptionPanel(const CaptionPanel& panel) {
     // Keep the glyphs and click area beside their owner in the z-order so
     // an overlapping window also covers the corresponding part of the panel.
@@ -1979,10 +2090,17 @@ static bool PlaceCaptionPanel(const CaptionPanel& panel) {
     constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
                            SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
     return SetWindowPos(panel.window, above, 0, 0, 0, 0, flags) &&
-           SetWindowPos(panel.visual, above, 0, 0, 0, 0, flags);
+           IsLiveCaptionPanel(panel) &&
+           SetWindowPos(panel.visual, above, 0, 0, 0, 0, flags) &&
+           IsLiveCaptionPanel(panel);
 }
 
 static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
+    const auto lifetime = panel.shared_from_this();
+    if (panel.updating || !IsLiveCaptionPanel(panel)) {
+        return;
+    }
+    const CaptionPanelOperation updating(panel.updating);
     if (!CaptionPanelEligible(panel.owner)) {
         DestroyWindow(panel.window);
         return;
@@ -1992,26 +2110,27 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
         DestroyWindow(panel.window);
         return;
     }
-    if (now - panel.lastButtonCheck >= kCaptionButtonCheckInterval) {
-        const HWND window = panel.window;
-        panel.lastButtonCheck = now;
-        const bool hasAppButtons = HasAppCaptionButtons(panel.owner, layout);
-        if (g_captionPanel != &panel || panel.window != window) {
-            return;
-        }
-        if (hasAppButtons) {
-            DestroyWindow(window);
-            return;
-        }
+    const bool hasAppButtons = HasAppCaptionButtons(panel.owner, now);
+    if (!IsLiveCaptionPanel(panel)) {
+        return;
+    }
+    if (hasAppButtons) {
+        DestroyWindow(panel.window);
+        return;
     }
     // The z-order can change after the panel opens. Put it beside its owner
     // before treating a hit on the panel as a hit on that owner.
     if (IsWindowVisible(panel.window) && !PlaceCaptionPanel(panel)) {
-        DestroyWindow(panel.window);
+        if (IsLiveCaptionPanel(panel)) {
+            DestroyWindow(panel.window);
+        }
         return;
     }
     const bool over = (PtInRect(&layout.bounds, point) || PtInRect(&layout.reveal, point)) &&
                       CaptionPanelOwnsPoint(panel.owner, panel.window, point);
+    if (!IsLiveCaptionPanel(panel)) {
+        return;
+    }
     const BYTE target = over ? 255 : 0;
     panel.fade.SetTarget(target, now, target ? g_settings.captionPanelFadeIn.load()
                                             : g_settings.captionPanelFadeOut.load());
@@ -2022,15 +2141,21 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     }
     const bool resized = !EqualRect(&layout.bounds, &panel.layout.bounds) ||
                          layout.dpi != panel.layout.dpi;
-    panel.layout = layout;
+    const bool changed = resized || layout.buttons != panel.layout.buttons;
     const int hot = over ? CaptionPanelButtonAt(layout, point) : -1;
     const bool zoomed = IsZoomed(panel.owner);
-    if (resized || hot != panel.hot || zoomed != panel.zoomed) {
+    if (panel.pressed != WindowAction::None &&
+        (changed || zoomed != panel.zoomed ||
+         (!panel.captured && CaptionPanelActionAt(layout, hot) != panel.pressed))) {
+        CancelCaptionPanelPress(panel);
+        if (!IsLiveCaptionPanel(panel)) {
+            return;
+        }
+    }
+    panel.layout = layout;
+    if (changed || hot != panel.hot || zoomed != panel.zoomed) {
         panel.hot = hot;
         panel.zoomed = zoomed;
-        if (!over) {
-            panel.pressed = -1;
-        }
         panel.dirty = true;
     }
     if (alpha == 0 || (!panel.dirty && alpha == panel.alpha)) {
@@ -2048,24 +2173,33 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
     BLENDFUNCTION blend{AC_SRC_OVER, 0, alpha, AC_SRC_ALPHA};
     if (!UpdateLayeredWindow(panel.visual, nullptr, &position, &size,
                              panel.surface.dc, &source, 0, &blend, ULW_ALPHA) ||
+        !IsLiveCaptionPanel(panel) ||
         (resized && !SetWindowPos(panel.window, nullptr, position.x, position.y,
                                  size.cx, size.cy, SWP_NOACTIVATE | SWP_NOZORDER))) {
-        DestroyWindow(panel.window);
+        if (IsLiveCaptionPanel(panel)) {
+            DestroyWindow(panel.window);
+        }
+        return;
+    }
+    if (!IsLiveCaptionPanel(panel)) {
         return;
     }
     panel.alpha = alpha;
     panel.dirty = false;
-    if (!IsWindowVisible(panel.window) && !PlaceCaptionPanel(panel)) {
+    if (!IsWindowVisible(panel.window) && !PlaceCaptionPanel(panel) &&
+        IsLiveCaptionPanel(panel)) {
         DestroyWindow(panel.window);
     }
 }
 
 static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     ModRef ref;
-    auto* panel = reinterpret_cast<CaptionPanel*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (!panel) {
+    auto* data = reinterpret_cast<std::shared_ptr<CaptionPanel>*>(
+        GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (!data || (g_uninitializing && message != WM_NCDESTROY)) {
         return DefWindowProcW(window, message, wp, lp);
     }
+    const auto panel = *data;
     switch (message) {
         case WM_NCHITTEST:
             return HTCLIENT;
@@ -2078,6 +2212,14 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
             return 1;
         case WM_MOUSEMOVE:
         case WM_TIMER: {
+            if (panel->pressed != WindowAction::None &&
+                (message == WM_MOUSEMOVE ? !(wp & MK_LBUTTON) :
+                 !(GetAsyncKeyState(VK_LBUTTON) & 0x8000))) {
+                CancelCaptionPanelPress(*panel);
+                if (!IsLiveCaptionPanel(*panel)) {
+                    return 0;
+                }
+            }
             POINT point{};
             if (GetCursorPos(&point)) {
                 UpdateCaptionPanel(*panel, point, GetTickCount());
@@ -2087,24 +2229,68 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
             return 0;
         }
         case WM_CANCELMODE:
-            panel->pressed = -1;
+        case WM_CAPTURECHANGED:
+            CancelCaptionPanelPress(*panel);
+            return 0;
+        case WM_MOUSELEAVE:
+            if (!panel->captured) {
+                CancelCaptionPanelPress(*panel);
+            }
             return 0;
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP: {
             POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-            ClientToScreen(window, &point);
-            const int button = CaptionPanelButtonAt(panel->layout, point);
+            if (!ClientToScreen(window, &point)) {
+                CancelCaptionPanelPress(*panel);
+                return 0;
+            }
+            const auto action = CaptionPanelActionAt(panel->layout,
+                CaptionPanelButtonAt(panel->layout, point));
             if (message == WM_LBUTTONDOWN) {
-                panel->pressed = button;
+                CancelCaptionPanelPress(*panel);
+                if (action == WindowAction::None || !IsLiveCaptionPanel(*panel) ||
+                    !CanTakeAction(panel->owner, action)) {
+                    return 0;
+                }
+                // An inactive popup can't capture the outside of its bounds.
+                // Keep it non-activating and cancel on leave instead.
+                if (GetForegroundWindow() == panel->owner) {
+                    SetCapture(window);
+                    if (!IsLiveCaptionPanel(*panel)) {
+                        if (GetCapture() == window) {
+                            ReleaseCapture();
+                        }
+                        return 0;
+                    }
+                    panel->captured = GetCapture() == window;
+                }
+                TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window, 0};
+                if (panel->captured || TrackMouseEvent(&tracking)) {
+                    panel->pressed = action;
+                }
             } else {
-                const int pressed = std::exchange(panel->pressed, -1);
-                if (pressed == button && CaptionPanelEligible(panel->owner) &&
-                    CaptionPanelButtonEnabled(panel->owner, button) &&
-                    !HasAppCaptionButtons(panel->owner, panel->layout) &&
-                    g_captionPanel == panel && panel->window == window &&
-                    PlaceCaptionPanel(*panel) &&
-                    CaptionPanelOwnsPoint(panel->owner, window, point)) {
-                    RequestWindowAction(panel->owner, kCaptionPanelActions[button]);
+                const auto pressed = panel->pressed;
+                const bool captureIntact = !panel->captured || GetCapture() == window;
+                CancelCaptionPanelPress(*panel);
+                if (!captureIntact || action == WindowAction::None || pressed != action ||
+                    !IsLiveCaptionPanel(*panel) || !CaptionPanelEligible(panel->owner)) {
+                    return 0;
+                }
+                const auto currentLayout = GetCaptionPanelLayout(panel->owner);
+                if (!EqualRect(&currentLayout.bounds, &panel->layout.bounds) ||
+                    currentLayout.buttons != panel->layout.buttons ||
+                    currentLayout.dpi != panel->layout.dpi ||
+                    IsZoomed(panel->owner) != panel->zoomed) {
+                    UpdateCaptionPanel(*panel, point, GetTickCount());
+                    return 0;
+                }
+                if (!HasAppCaptionButtons(panel->owner, GetTickCount(), true) &&
+                    IsLiveCaptionPanel(*panel) && PlaceCaptionPanel(*panel) &&
+                    CaptionPanelOwnsPoint(panel->owner, window, point) &&
+                    IsLiveCaptionPanel(*panel) &&
+                    CaptionPanelActionAt(panel->layout, CaptionPanelButtonAt(panel->layout, point)) == action &&
+                    CanTakeAction(panel->owner, action)) {
+                    RequestWindowAction(panel->owner, action);
                 }
             }
             return 0;
@@ -2117,13 +2303,16 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
         case WM_SYSCOLORCHANGE:
             panel->dirty = true;
             break;
-        case WM_NCDESTROY:
+        case WM_NCDESTROY: {
+            const CaptionPanelOperation destroying(g_destroyingCaptionPanel);
             SetWindowLongPtrW(window, GWLP_USERDATA, 0);
-            if (g_captionPanel == panel) {
+            if (g_captionPanel == panel.get()) {
                 g_captionPanel = nullptr;
             }
-            delete panel;
-            break;
+            CancelCaptionPanelPress(*panel);
+            delete data;
+            return DefWindowProcW(window, message, wp, lp);
+        }
     }
     return DefWindowProcW(window, message, wp, lp);
 }
@@ -2152,12 +2341,13 @@ static HINSTANCE RegisterCaptionPanelClass() {
     return g_captionPanelModule;
 }
 
-void UnregisterCaptionPanelClass() {
+bool UnregisterCaptionPanelClass() {
     std::lock_guard lock(g_captionPanelClassMutex);
-    if (g_captionPanelModule &&
-        UnregisterClassW(kCaptionPanelClass, g_captionPanelModule)) {
-        g_captionPanelModule = nullptr;
+    if (g_captionPanelModule && !UnregisterClassW(kCaptionPanelClass, g_captionPanelModule)) {
+        return false;
     }
+    g_captionPanelModule = nullptr;
+    return true;
 }
 
 bool IsCaptionPanelWindow(HWND hwnd) {
@@ -2170,31 +2360,63 @@ void DismissCaptionPanel(HWND owner) {
     }
 }
 
+struct CaptionPanelDpiContext {
+    DPI_AWARENESS_CONTEXT previous = nullptr;
+
+    explicit CaptionPanelDpiContext(HWND owner) {
+        const auto context = GetWindowDpiAwarenessContext(owner);
+        if (context && !AreDpiAwarenessContextsEqual(context, GetThreadDpiAwarenessContext())) {
+            previous = SetThreadDpiAwarenessContext(context);
+        }
+    }
+
+    ~CaptionPanelDpiContext() {
+        if (previous) {
+            SetThreadDpiAwarenessContext(previous);
+        }
+    }
+};
+
 void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
+    if (g_uninitializing || g_creatingCaptionPanel || g_destroyingCaptionPanel ||
+        IsProbingAppCaptionButtons()) {
+        return;
+    }
     const HWND owner = GetAncestor(hwnd, GA_ROOT);
     const DWORD now = GetTickCount();
-    if (g_captionPanel) {
-        if (g_captionPanel->owner == owner) {
-            UpdateCaptionPanel(*g_captionPanel, point, now);
-            return;
-        }
+    if (g_captionPanel && g_captionPanel->owner != owner) {
         DismissCaptionPanel(g_captionPanel->owner);
+    }
+    if (CaptionPanelEligible(owner) &&
+        GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
+        // A child can receive the hover on a different UI thread. Keep the
+        // popups on the owner's thread so the frame can destroy them synchronously.
+        const auto layout = GetCaptionPanelLayout(owner);
+        if (PtInRect(&layout.reveal, point)) {
+            PostMessageW(owner, g_msgFrameless, kActionCaptionHover, 0);
+        }
+        return;
+    }
+    const CaptionPanelDpiContext dpi(owner);
+    if (dpi.previous && !GetCursorPos(&point)) {
+        return;
+    }
+    if (g_captionPanel && g_captionPanel->owner == owner) {
+        UpdateCaptionPanel(*g_captionPanel, point, now);
+        return;
     }
     if (!CaptionPanelEligible(owner)) {
         return;
     }
+    const CaptionPanelOperation creating(g_creatingCaptionPanel);
+    const ULONGLONG id = FramelessWindowId(owner);
     const auto layout = GetCaptionPanelLayout(owner);
-    if (IsRectEmpty(&layout.bounds) || !PtInRect(&layout.reveal, point) ||
+    if (!id || IsRectEmpty(&layout.bounds) || !PtInRect(&layout.reveal, point) ||
         !CaptionPanelOwnsPoint(owner, nullptr, point)) {
         return;
     }
-    // A child can receive the hover on a different UI thread. Keep the
-    // popups on the owner's thread so the frame can destroy them synchronously.
-    if (GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
-        PostMessageW(owner, g_msgFrameless, kActionCaptionHover, 0);
-        return;
-    }
-    if (HasAppCaptionButtons(owner, layout) || g_captionPanel || !IsWindow(owner)) {
+    if (HasAppCaptionButtons(owner, now) || g_captionPanel ||
+        !CaptionPanelEligible(owner) || FramelessWindowId(owner) != id) {
         return;
     }
     const HINSTANCE module = RegisterCaptionPanelClass();
@@ -2211,6 +2433,12 @@ void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
     if (!window) {
         return;
     }
+    if (g_uninitializing || FramelessWindowId(owner) != id) {
+        if (IsWindow(window)) {
+            DestroyWindow(window);
+        }
+        return;
+    }
     const HWND visual = CreateWindowExW(
         WS_EX_LAYERED | WS_EX_TRANSPARENT | popupStyle, kCaptionPanelClass,
         L"", WS_POPUP, r.left, r.top, r.right - r.left, r.bottom - r.top,
@@ -2219,14 +2447,31 @@ void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
         DestroyWindow(window);
         return;
     }
-    g_captionPanel = new CaptionPanel{owner, window, visual, layout};
-    g_captionPanel->lastButtonCheck = now;
-    SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(g_captionPanel));
-    UpdateCaptionPanel(*g_captionPanel, point, now);
+    const auto panel = std::make_shared<CaptionPanel>(owner, window, visual, id, layout);
+    auto handle = std::make_unique<std::shared_ptr<CaptionPanel>>(panel);
+    {
+        std::lock_guard admission(g_registrationMutex);
+        if (!g_uninitializing && FramelessWindowId(owner) == id &&
+            IsWindow(window) && IsWindow(visual)) {
+            SetLastError(ERROR_SUCCESS);
+            SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(handle.get()));
+            if (GetLastError() == ERROR_SUCCESS) {
+                g_captionPanel = panel.get();
+                handle.release();
+            }
+        }
+    }
+    if (!g_captionPanel) {
+        if (IsWindow(window)) {
+            DestroyWindow(window);
+        }
+        return;
+    }
+    UpdateCaptionPanel(*panel, point, now);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/decorations.cpp
+// Mod/Source/decorations.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // DWM decorations (border color, corner preference) of frameless windows, and
 // the fade from one border color to the other when focus moves.
@@ -2321,11 +2566,6 @@ COLORREF CurrentBorderColor(HWND hwnd) {
     return it == g_colored.end() ? kColorUntouched : it->second;
 }
 
-void ForgetBorderColor(HWND hwnd) {
-    std::lock_guard<std::mutex> lock(g_coloredMutex);
-    g_colored.erase(hwnd);
-}
-
 std::vector<HWND> SnapshotColoredWindows() {
     std::lock_guard<std::mutex> lock(g_coloredMutex);
     std::vector<HWND> result;
@@ -2338,11 +2578,11 @@ std::vector<HWND> SnapshotColoredWindows() {
 
 void WriteBorderColor(HWND hwnd, COLORREF color) {
     DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &color, sizeof(color));
+    std::lock_guard<std::mutex> lock(g_coloredMutex);
     if (color == (COLORREF)DWMWA_COLOR_DEFAULT) {
-        ForgetBorderColor(hwnd);  // the border is the system's own again
+        g_colored.erase(hwnd);  // the border is the system's own again
         return;
     }
-    std::lock_guard<std::mutex> lock(g_coloredMutex);
     g_colored[hwnd] = color;
 }
 
@@ -2355,51 +2595,41 @@ void WriteBorderColor(HWND hwnd, COLORREF color) {
 // than restarted: focus that comes back mid-fade turns the color around from
 // where it is instead of jumping to the far end first.
 //
-// DwmSetWindowAttribute sends the window nothing, so it is safe to call from
-// this thread. g_borderMutex is never held while it is called, and never while
-// the window bookkeeping's own lock is taken.
+// DwmSetWindowAttribute sends the window nothing. Hold g_borderMutex across
+// each write and its state update, so cancellation, retargeting and restoration
+// see the last write. g_coloredMutex is always acquired inside g_borderMutex
+// when both are needed.
 
 struct BorderFade {
     COLORREF from;
     COLORREF to;
     DWORD startTick;
     int durationMs;
-    // Which fade of this window's this is: a retarget gets a new one, so a
-    // batch of writes that was in flight at the time knows not to end it.
-    unsigned long long seq;
 };
 
 std::mutex g_borderMutex;
 std::unordered_map<HWND, BorderFade> g_borderFades;
 bool g_borderThreadRunning;        // guarded by g_borderMutex
-unsigned long long g_borderSeq;    // guarded by g_borderMutex
-// Set while the thread is handing a batch of colors to DWM, which it does
-// outside the lock - the window bookkeeping has a lock of its own, and the
-// two are never held at once.
-std::atomic<bool> g_borderWriting;
 
 constexpr DWORD kBorderStepMs = 16;    // ~60 Hz
-constexpr int kBorderFinishWaitMs = 300;
-constexpr int kBorderWriteWaitMs = 20;
 
 // Stops the fade and waits for any color already on its way to the window, so
 // that whatever the caller writes next is what stays on it.
 void CancelBorderFade(HWND hwnd) {
-    {
-        std::lock_guard<std::mutex> lock(g_borderMutex);
-        g_borderFades.erase(hwnd);
-    }
-    for (int waited = 0; waited < kBorderWriteWaitMs && g_borderWriting;
-         waited++) {
-        Sleep(1);
-    }
+    std::lock_guard<std::mutex> lock(g_borderMutex);
+    g_borderFades.erase(hwnd);
+}
+
+void ForgetBorderColor(HWND hwnd) {
+    std::lock_guard borderLock(g_borderMutex);
+    g_borderFades.erase(hwnd);
+    std::lock_guard colorLock(g_coloredMutex);
+    g_colored.erase(hwnd);
 }
 
 DWORD WINAPI BorderFadeThread(LPVOID param) {
     bool more = true;
     while (more) {
-        std::vector<std::pair<HWND, COLORREF>> writes;
-        std::vector<std::pair<HWND, unsigned long long>> finished;
         {
             std::lock_guard<std::mutex> lock(g_borderMutex);
             if (g_uninitializing) {
@@ -2409,34 +2639,18 @@ DWORD WINAPI BorderFadeThread(LPVOID param) {
                 g_borderFades.clear();
             }
             DWORD now = GetTickCount();
-            for (const auto& [hwnd, fade] : g_borderFades) {
+            for (auto it = g_borderFades.begin(); it != g_borderFades.end();) {
+                const auto& [hwnd, fade] = *it;
                 double t = AnimationProgress((int)(now - fade.startTick),
                                              fade.durationMs);
                 bool alive = IsWindow(hwnd);
                 if (alive) {
-                    writes.emplace_back(hwnd, BlendColor(fade.from, fade.to, t));
+                    WriteBorderColor(hwnd, BlendColor(fade.from, fade.to, t));
                 }
                 if (!alive || t >= 1.0) {
-                    finished.emplace_back(hwnd, fade.seq);
-                }
-            }
-        }
-
-        g_borderWriting = true;
-        for (const auto& [hwnd, color] : writes) {
-            WriteBorderColor(hwnd, color);
-        }
-        g_borderWriting = false;
-
-        // Only now is a finished fade over. Taking it out any earlier would
-        // say the window is done while its last color is still on its way,
-        // which is exactly what the teardown and the restore wait for.
-        {
-            std::lock_guard<std::mutex> lock(g_borderMutex);
-            for (const auto& [hwnd, seq] : finished) {
-                auto it = g_borderFades.find(hwnd);
-                if (it != g_borderFades.end() && it->second.seq == seq) {
-                    g_borderFades.erase(it);
+                    it = g_borderFades.erase(it);
+                } else {
+                    ++it;
                 }
             }
             more = !g_borderFades.empty();
@@ -2452,10 +2666,9 @@ DWORD WINAPI BorderFadeThread(LPVOID param) {
     return 0;
 }
 
-void ApplyBorderColor(HWND hwnd, bool active) {
-    CancelBorderFade(hwnd);
-
-    COLORREF target = BorderColorFor(active);
+// Caller holds g_borderMutex.
+void ApplyBorderColorLocked(HWND hwnd, COLORREF target) {
+    g_borderFades.erase(hwnd);
     if (target == (COLORREF)DWMWA_COLOR_DEFAULT &&
         CurrentBorderColor(hwnd) == kColorUntouched) {
         return;  // nothing to set, and nothing of ours to undo
@@ -2463,19 +2676,24 @@ void ApplyBorderColor(HWND hwnd, bool active) {
     WriteBorderColor(hwnd, target);
 }
 
+void ApplyBorderColor(HWND hwnd, bool active) {
+    const COLORREF target = BorderColorFor(active);
+    std::lock_guard lock(g_borderMutex);
+    if (!g_uninitializing) {
+        ApplyBorderColorLocked(hwnd, target);
+    }
+}
+
 // Hands the border back to the system, if the mod had it at all.
 void RestoreBorderColor(HWND hwnd) {
-    CancelBorderFade(hwnd);
-    if (CurrentBorderColor(hwnd) == kColorUntouched) {
-        return;
-    }
-    WriteBorderColor(hwnd, (COLORREF)DWMWA_COLOR_DEFAULT);
+    std::lock_guard lock(g_borderMutex);
+    ApplyBorderColorLocked(hwnd, (COLORREF)DWMWA_COLOR_DEFAULT);
 }
 
 // Puts one window's border where the settings say it belongs: colored when it
 // is a window they apply to, and the system's own when it is not one any more.
 void RefreshBorderColor(HWND hwnd) {
-    if (IsBorderColorTarget(hwnd)) {
+    if (!g_uninitializing && IsBorderColorTarget(hwnd)) {
         ApplyBorderColor(hwnd, GetForegroundWindow() == hwnd);
     } else {
         RestoreBorderColor(hwnd);
@@ -2525,19 +2743,19 @@ void RestoreAllBorderColors() {
 // not what anybody asked for.
 void AnimateBorderColor(HWND hwnd, bool active) {
     COLORREF to = BorderColorFor(active);
-    COLORREF from = CurrentBorderColor(hwnd);
     int durationMs = g_settings.borderFadeDuration;
-    if (g_uninitializing || durationMs <= 0 || from == to ||
-        !IsBlendableColor(from) || !IsBlendableColor(to)) {
-        ApplyBorderColor(hwnd, active);  // nothing to fade between
-        return;
-    }
-
-    MarkDwmTouched(hwnd);
     {
         std::lock_guard<std::mutex> lock(g_borderMutex);
-        g_borderFades[hwnd] =
-            BorderFade{from, to, GetTickCount(), durationMs, ++g_borderSeq};
+        if (g_uninitializing) {
+            return;
+        }
+        const COLORREF from = CurrentBorderColor(hwnd);
+        if (durationMs <= 0 || from == to || !IsBlendableColor(from) ||
+            !IsBlendableColor(to)) {
+            ApplyBorderColorLocked(hwnd, to);
+            return;
+        }
+        g_borderFades[hwnd] = BorderFade{from, to, GetTickCount(), durationMs};
         if (g_borderThreadRunning) {
             return;  // the thread picks this one up on its next step
         }
@@ -2545,28 +2763,25 @@ void AnimateBorderColor(HWND hwnd, bool active) {
     }
 
     if (!StartModThread(BorderFadeThread, nullptr)) {
-        {
-            std::lock_guard<std::mutex> lock(g_borderMutex);
-            g_borderThreadRunning = false;
+        std::lock_guard lock(g_borderMutex);
+        if (g_uninitializing) {
+            g_borderFades.clear();
+        } else {
+            while (!g_borderFades.empty()) {
+                const auto& [window, fade] = *g_borderFades.begin();
+                WriteBorderColor(window, fade.to);
+                g_borderFades.erase(g_borderFades.begin());
+            }
         }
-        ApplyBorderColor(hwnd, active);
+        g_borderThreadRunning = false;
     }
 }
 
 // The teardown waits here, with g_uninitializing already set, before the
 // windows get their defaults back.
 void FinishBorderFades() {
-    for (int waited = 0; waited < kBorderFinishWaitMs;
-         waited += (int)kBorderStepMs) {
-        {
-            std::lock_guard<std::mutex> lock(g_borderMutex);
-            if (!g_borderThreadRunning) {
-                return;
-            }
-        }
-        Sleep(kBorderStepMs);
-    }
-    Wh_Log(L"Border fades did not stop in time");
+    std::lock_guard lock(g_borderMutex);
+    g_borderFades.clear();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2599,7 +2814,7 @@ void RestoreDwmAttributes(HWND hwnd) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/titlebar.cpp
+// Mod/Source/titlebar.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Hiding and restoring a window's title bar, and the per-window
 // bookkeeping that goes with it. Runs on the window's own thread.
@@ -2607,18 +2822,33 @@ void RestoreDwmAttributes(HWND hwnd) {
 UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
 
 struct FramelessState {
+    ULONGLONG id = 0;
     bool dwmTouched = false;
     // The current automatic policy can restore this window if it stops matching.
     bool autoHidden = false;
     // Style bits removed from the window (KeepMenu mode), restored later.
     DWORD removedStyle = 0;
+    bool keepMenu = false;
+    bool changingMenuStyle = false;
+    bool restoreAfterStyleChange = false;
+    bool reconcileAfterStyleChange = false;
     // Hide mode: the menu bar is drawn for now, while the keyboard is in it.
     bool menuBarShown = false;
+    bool captionButtonsKnown = false;
+    bool hasCaptionButtons = false;
+    DWORD captionButtonsChecked = 0;
 };
 std::mutex g_windowsMutex;
 std::unordered_map<HWND, FramelessState> g_windows;
 static std::unordered_map<HWND, HWND> g_edgeChildren;
 static std::unordered_set<HWND> g_manuallyShownWindows;
+static ULONGLONG g_nextFramelessWindowId;
+
+static HANDLE ManagedFrameMarker() {
+    // Wh_ModUninit can leave an older image mapped while its window's thread
+    // is unresponsive. Only that image may restore and release the frame.
+    return reinterpret_cast<HANDLE>(&g_windows);
+}
 
 struct CaptionQuery {
     HWND hwnd;
@@ -2627,10 +2857,72 @@ struct CaptionQuery {
 };
 
 static thread_local CaptionQuery* g_captionQuery;
+static thread_local CaptionQuery g_lastCaptionHit{};
+static thread_local ULONGLONG g_lastCaptionHitId;
+static thread_local DWORD g_lastCaptionHitTime;
+static constexpr DWORD kCaptionButtonCheckInterval = 100;
+
+ULONGLONG FramelessWindowId(HWND hwnd) {
+    std::lock_guard lock(g_windowsMutex);
+    const auto it = g_windows.find(hwnd);
+    return it != g_windows.end() ? it->second.id : 0;
+}
+
+static void InvalidateCaptionHit(HWND hwnd) {
+    if (g_lastCaptionHit.hwnd == hwnd) {
+        g_lastCaptionHitId = 0;
+    }
+    std::lock_guard lock(g_windowsMutex);
+    const auto it = g_windows.find(hwnd);
+    if (it != g_windows.end()) {
+        it->second.captionButtonsKnown = false;
+    }
+}
+
+bool HasAppCaptionButtons(HWND owner, DWORD now, bool refresh) {
+    if (g_uninitializing || IsProbingAppCaptionButtons() ||
+        GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
+        return false;
+    }
+    ULONGLONG id;
+    {
+        std::lock_guard lock(g_windowsMutex);
+        const auto it = g_windows.find(owner);
+        if (it == g_windows.end()) {
+            return false;
+        }
+        const auto& state = it->second;
+        if (!refresh && state.captionButtonsKnown &&
+            now - state.captionButtonsChecked < kCaptionButtonCheckInterval) {
+            return state.hasCaptionButtons;
+        }
+        id = state.id;
+    }
+
+    const bool found = ProbeAppCaptionButtons(owner);
+    std::lock_guard lock(g_windowsMutex);
+    const auto it = g_windows.find(owner);
+    if (it == g_windows.end() || it->second.id != id) {
+        return false;
+    }
+    auto& state = it->second;
+    if (state.captionButtonsKnown && state.hasCaptionButtons != found &&
+        g_lastCaptionHit.hwnd == owner) {
+        g_lastCaptionHitId = 0;
+    }
+    state.captionButtonsKnown = true;
+    state.hasCaptionButtons = found;
+    state.captionButtonsChecked = now;
+    return found;
+}
 
 CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point) {
-    if (g_uninitializing || g_captionQuery ||
+    if (g_uninitializing || g_captionQuery || IsProbingAppCaptionButtons() ||
         GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
+        return CaptionSource::None;
+    }
+    const ULONGLONG id = FramelessWindowId(hwnd);
+    if (!id) {
         return CaptionSource::None;
     }
     // An app-owned caption returns the same HTCAPTION as a strip added by
@@ -2639,16 +2931,50 @@ CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point) {
     g_captionQuery = &query;
     const LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0, point);
     g_captionQuery = nullptr;
-    return hit == HTCAPTION ? query.source : CaptionSource::None;
+    if (hit != HTCAPTION || FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return CaptionSource::None;
+    }
+    return query.source == CaptionSource::None ? CaptionSource::Window : query.source;
 }
 
 static bool IsModTopEdgeDragPoint(HWND hwnd, LPARAM point) {
-    return g_settings.topEdgeDrag && AdjustHitTest(hwnd, HTCLIENT, point, false) == HTCAPTION &&
-           GetFramelessCaptionSource(hwnd, point) == CaptionSource::Mod;
+    if (!g_settings.topEdgeDrag || g_uninitializing || IsProbingAppCaptionButtons() ||
+        AdjustHitTest(hwnd, HTCLIENT, point, false) != HTCAPTION) {
+        return false;
+    }
+    // Cursor and mouse-move notifications immediately follow the hit test.
+    // Use its exact result instead of sending it again for each notification.
+    if (g_lastCaptionHit.hwnd == hwnd && g_lastCaptionHit.point == point &&
+        g_lastCaptionHitId && g_lastCaptionHitId == FramelessWindowId(hwnd) &&
+        GetTickCount() - g_lastCaptionHitTime < kCaptionButtonCheckInterval) {
+        return g_lastCaptionHit.source == CaptionSource::Mod;
+    }
+    return GetFramelessCaptionSource(hwnd, point) == CaptionSource::Mod;
 }
 
-static bool CanModifyHiddenTitleBarEdge(HWND hwnd) {
-    return IsNativeCaptionHidden(hwnd) && !HasAppCaptionButtons(hwnd);
+bool IsMenuBarShown(HWND hwnd);
+bool MenuBarRect(HWND hwnd, RECT* rect, bool withEdges);
+
+static LRESULT ClassifyFramelessHit(HWND hwnd, ULONGLONG id, LRESULT original,
+                                    LPARAM point, bool keepMenu) {
+    if (!id || g_uninitializing || IsProbingAppCaptionButtons() ||
+        FramelessWindowId(hwnd) != id) {
+        return original;
+    }
+    const LRESULT adjusted = AdjustHitTest(hwnd, original, point, keepMenu);
+    if (adjusted == original || !IsNativeCaptionHidden(hwnd) ||
+        HasAppCaptionButtons(hwnd) || FramelessWindowId(hwnd) != id ||
+        g_uninitializing) {
+        return original;
+    }
+    if (!keepMenu && GetMenu(hwnd) && IsMenuBarShown(hwnd)) {
+        RECT bar{};
+        const POINT pt{GET_X_LPARAM(point), GET_Y_LPARAM(point)};
+        if (MenuBarRect(hwnd, &bar, false) && PtInRect(&bar, pt)) {
+            return original;
+        }
+    }
+    return adjusted;
 }
 
 bool IsFrameless(HWND hwnd) {
@@ -2677,58 +3003,86 @@ void ForgetManuallyShownWindow(HWND hwnd) {
 static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
                                           LPARAM lp, UINT_PTR id, DWORD_PTR refData) {
     ModRef ref;
-    HWND root = reinterpret_cast<HWND>(refData);
-    if (message == WM_NCHITTEST && !g_uninitializing &&
-        (g_settings.topEdgeDrag || g_settings.topEdgeResize) &&
-        GetAncestor(child, GA_ROOT) == root) {
-        const auto hit = AdjustHitTest(root, HTCLIENT, lp, false);
-        if ((hit == HTTOP || hit == HTTOPLEFT || hit == HTTOPRIGHT || hit == HTCAPTION) &&
-            CanModifyHiddenTitleBarEdge(root)) {
-            // Let Windows continue the hit test in the parent on this thread.
-            return HTTRANSPARENT;
-        }
-    } else if (message == WM_NCDESTROY) {
+    const HWND root = reinterpret_cast<HWND>(refData);
+    if (message == WM_NCDESTROY) {
         RemoveWindowSubclass(child, EdgeChildSubclass, id);
         std::lock_guard lock(g_windowsMutex);
         g_edgeChildren.erase(child);
+        const auto it = g_windows.find(root);
+        if (it != g_windows.end()) {
+            it->second.captionButtonsKnown = false;
+        }
+    } else if (message == WM_NCHITTEST && !g_uninitializing &&
+               !IsProbingAppCaptionButtons() &&
+               (g_settings.topEdgeDrag || g_settings.topEdgeResize)) {
+        const ULONGLONG rootId = FramelessWindowId(root);
+        const auto hit = DefSubclassProc(child, message, wp, lp);
+        // Explicit child ownership includes its own non-client frame and
+        // caption controls. A generic HTCLIENT is also a usable input area.
+        if (hit != HTCLIENT || GetAncestor(child, GA_ROOT) != root ||
+            !AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(child),
+                                          GetWindowDpiAwarenessContext(root))) {
+            return hit;
+        }
+        bool keepMenu;
+        {
+            std::lock_guard lock(g_windowsMutex);
+            const auto frame = g_windows.find(root);
+            const auto edge = g_edgeChildren.find(child);
+            if (frame == g_windows.end() || frame->second.id != rootId ||
+                edge == g_edgeChildren.end() || edge->second != root) {
+                return hit;
+            }
+            keepMenu = frame->second.keepMenu;
+        }
+        if (AdjustHitTest(root, hit, lp, keepMenu) == hit) {
+            return hit;
+        }
+        WCHAR windowClass[32];
+        if (RealGetWindowClassW(child, windowClass, ARRAYSIZE(windowClass)) &&
+            _wcsicmp(windowClass, TOOLBARCLASSNAMEW) == 0) {
+            POINT client{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            // A standard toolbar can share its empty area with the edge.
+            // Actual toolbar buttons (including disabled ones) keep input.
+            if (ScreenToClient(child, &client) &&
+                SendMessageW(child, TB_HITTEST, 0, reinterpret_cast<LPARAM>(&client)) < 0 &&
+                GetAncestor(child, GA_ROOT) == root &&
+                ClassifyFramelessHit(root, rootId, hit, lp, keepMenu) != hit &&
+                GetAncestor(child, GA_ROOT) == root) {
+                return HTTRANSPARENT;
+            }
+        }
+        return hit;
     }
     return DefSubclassProc(child, message, wp, lp);
 }
 
 void TrackFramelessEdgeChild(HWND child) {
-    if (g_uninitializing) {
-        return;
-    }
-    HWND root = GetAncestor(child, GA_ROOT);
+    const HWND root = GetAncestor(child, GA_ROOT);
     if (!root || root == child) {
         return;
-    }
-    {
-        std::lock_guard lock(g_windowsMutex);
-        const auto it = g_edgeChildren.find(child);
-        if (!g_windows.contains(root) || (it != g_edgeChildren.end() && it->second == root)) {
-            return;
-        }
     }
     const DWORD thread = GetCurrentThreadId();
     if (GetWindowThreadProcessId(root, nullptr) != thread ||
         GetWindowThreadProcessId(child, nullptr) != thread) {
         return;
     }
+    std::lock_guard admission(g_registrationMutex);
+    if (g_uninitializing) {
+        return;
+    }
+    std::lock_guard lock(g_windowsMutex);
+    const auto frame = g_windows.find(root);
+    const auto edge = g_edgeChildren.find(child);
+    if (frame == g_windows.end() || (edge != g_edgeChildren.end() && edge->second == root)) {
+        return;
+    }
     if (!SetWindowSubclass(child, EdgeChildSubclass, kSubclassId,
                            reinterpret_cast<DWORD_PTR>(root))) {
         return;
     }
-    {
-        std::lock_guard lock(g_windowsMutex);
-        if (g_windows.contains(root)) {
-            g_edgeChildren[child] = root;
-            return;
-        }
-    }
-    RemoveWindowSubclass(child, EdgeChildSubclass, kSubclassId);
-    std::lock_guard lock(g_windowsMutex);
-    g_edgeChildren.erase(child);
+    g_edgeChildren[child] = root;
+    frame->second.captionButtonsKnown = false;
 }
 
 static BOOL CALLBACK TrackFramelessEdgeChildProc(HWND child, LPARAM) {
@@ -2884,31 +3238,161 @@ void ShowHiddenMenuBar(HWND hwnd, bool show) {
                  RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
-static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, LONG_PTR style) {
-    HMENU menu = GetSystemMenu(hwnd, FALSE);
-    if (!menu) {
+static bool SystemCommandFitsWindow(HWND hwnd, UINT command) {
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const bool maximized = (style & WS_MAXIMIZE) != 0;
+    const bool minimized = (style & WS_MINIMIZE) != 0;
+    switch (command) {
+        case SC_RESTORE: return maximized || minimized;
+        case SC_MOVE: return !maximized;
+        case SC_SIZE: return !maximized && !minimized && (style & WS_THICKFRAME);
+        case SC_MINIMIZE: return !minimized && (style & WS_MINIMIZEBOX);
+        case SC_MAXIMIZE: return !maximized && (style & WS_MAXIMIZEBOX);
+    }
+    return true;
+}
+
+struct TopEdgeSystemMenu {
+    HWND hwnd;
+    HMENU original;
+    HMENU display;
+};
+
+static thread_local TopEdgeSystemMenu* g_topEdgeMenu;
+
+static bool IsStandardSystemMenuItem(const MENUITEMINFOW& item) {
+    if (item.fType == MFT_SEPARATOR) {
+        return true;
+    }
+    if (item.fType != MFT_STRING || item.hSubMenu || item.dwItemData ||
+        item.hbmpChecked || item.hbmpUnchecked) {
+        return false;
+    }
+    // The standard system glyphs are reserved HBITMAP values. An app that
+    // supplies its own bitmaps or drawing keeps its original menu.
+    const auto bitmap = reinterpret_cast<INT_PTR>(item.hbmpItem);
+    if (bitmap < 0 || bitmap > reinterpret_cast<INT_PTR>(HBMMENU_POPUP_MINIMIZE)) {
+        return false;
+    }
+    switch (item.wID) {
+        case SC_RESTORE: case SC_MOVE: case SC_SIZE:
+        case SC_MINIMIZE: case SC_MAXIMIZE: case SC_CLOSE:
+            return true;
+    }
+    return false;
+}
+
+static bool CanCopySystemMenu(HMENU menu) {
+    MENUINFO menuInfo{sizeof(menuInfo), MIM_BACKGROUND | MIM_MENUDATA | MIM_STYLE};
+    const int count = GetMenuItemCount(menu);
+    if (count < 1 || !GetMenuInfo(menu, &menuInfo) || menuInfo.hbrBack ||
+        menuInfo.dwMenuData || (menuInfo.dwStyle & (MNS_NOTIFYBYPOS | MNS_MODELESS | MNS_DRAGDROP))) {
+        return false;
+    }
+    for (int position = 0; position < count; ++position) {
+        MENUITEMINFOW item{sizeof(item), MIIM_FTYPE | MIIM_ID | MIIM_SUBMENU |
+            MIIM_BITMAP | MIIM_DATA | MIIM_CHECKMARKS};
+        if (!GetMenuItemInfoW(menu, position, TRUE, &item) || !IsStandardSystemMenuItem(item)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static HMENU CopySystemMenuForTopEdge(HWND hwnd, HMENU original) {
+    HMENU copy = CreatePopupMenu();
+    if (!copy) {
+        return nullptr;
+    }
+    MENUINFO menuInfo{sizeof(menuInfo), MIM_HELPID | MIM_MAXHEIGHT | MIM_STYLE};
+    if (!GetMenuInfo(original, &menuInfo) || !SetMenuInfo(copy, &menuInfo)) {
+        DestroyMenu(copy);
+        return nullptr;
+    }
+    const int count = GetMenuItemCount(original);
+    for (int position = 0; position < count; ++position) {
+        MENUITEMINFOW item{sizeof(item), MIIM_FTYPE | MIIM_STATE | MIIM_ID |
+            MIIM_STRING | MIIM_BITMAP};
+        if (!GetMenuItemInfoW(original, position, TRUE, &item)) {
+            DestroyMenu(copy);
+            return nullptr;
+        }
+        std::wstring text(item.cch + 1, L'\0');
+        item.dwTypeData = text.data();
+        item.cch = static_cast<UINT>(text.size());
+        if (!GetMenuItemInfoW(original, position, TRUE, &item)) {
+            DestroyMenu(copy);
+            return nullptr;
+        }
+        if (!SystemCommandFitsWindow(hwnd, item.wID)) {
+            item.fState |= MFS_GRAYED;
+        }
+        if (!InsertMenuItemW(copy, position, TRUE, &item)) {
+            DestroyMenu(copy);
+            return nullptr;
+        }
+    }
+    return copy;
+}
+
+static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, ULONGLONG id) {
+    const HMENU original = GetSystemMenu(hwnd, FALSE);
+    if (!original || g_topEdgeMenu || FramelessWindowId(hwnd) != id || g_uninitializing) {
         return;
     }
 
-    // Popup tracking doesn't update the system commands for the window state.
-    // Set the standard availability before the app receives WM_INITMENU.
-    auto setEnabled = [menu](UINT command, bool enabled) {
-        EnableMenuItem(menu, command, MF_BYCOMMAND |
-                                          (enabled ? MF_ENABLED : MF_GRAYED));
+    TopEdgeSystemMenu popup{hwnd, original, original};
+    g_topEdgeMenu = &popup;
+    HMENU copy = nullptr;
+    const auto stillOwnsMenu = [&] {
+        return !g_uninitializing && FramelessWindowId(hwnd) == id &&
+               GetSystemMenu(hwnd, FALSE) == original;
     };
-    const bool maximized = (style & WS_MAXIMIZE) != 0;
-    setEnabled(SC_RESTORE, maximized);
-    setEnabled(SC_MOVE, !maximized);
-    setEnabled(SC_SIZE, !maximized && (style & WS_THICKFRAME));
-    setEnabled(SC_MINIMIZE, (style & WS_MINIMIZEBOX) != 0);
-    setEnabled(SC_MAXIMIZE, !maximized && (style & WS_MAXIMIZEBOX));
+    if (CanCopySystemMenu(original)) {
+        // Let the application update its original menu before the snapshot.
+        // Styling the detached popup leaves every native command untouched.
+        SendMessageW(hwnd, WM_INITMENU, reinterpret_cast<WPARAM>(original), 0);
+        if (stillOwnsMenu()) {
+            SendMessageW(hwnd, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(original),
+                         MAKELPARAM(0, TRUE));
+        }
+        if (stillOwnsMenu() && CanCopySystemMenu(original)) {
+            copy = CopySystemMenuForTopEdge(hwnd, original);
+        }
+    }
+    if (!stillOwnsMenu()) {
+        if (copy) {
+            DestroyMenu(copy);
+        }
+        g_topEdgeMenu = nullptr;
+        return;
+    }
+    if (copy) {
+        popup.display = copy;
+    }
 
+    // Complex menus depend on their original handles, notifications and
+    // owner-drawn data. Show those in place and validate the returned command.
+    MENUINFO menuInfo{sizeof(menuInfo), MIM_STYLE};
+    const bool notifyByPosition = !copy && GetMenuInfo(original, &menuInfo) &&
+                                  (menuInfo.dwStyle & MNS_NOTIFYBYPOS);
     const UINT alignment = GetSystemMetrics(SM_MENUDROPALIGNMENT)
                                ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
     const UINT command = TrackPopupMenuEx(
-        menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | alignment,
+        popup.display, (notifyByPosition ? 0 : TPM_RETURNCMD) |
+            (copy ? TPM_NONOTIFY : 0) | TPM_RIGHTBUTTON | alignment,
         GET_X_LPARAM(click), GET_Y_LPARAM(click), hwnd, nullptr);
-    if (command) {
+    if (copy) {
+        DestroyMenu(copy);
+        if (stillOwnsMenu()) {
+            SendMessageW(hwnd, WM_UNINITMENUPOPUP, reinterpret_cast<WPARAM>(original),
+                         MAKELPARAM(0, MF_SYSMENU));
+        }
+    }
+    g_topEdgeMenu = nullptr;
+    if (command && !notifyByPosition && stillOwnsMenu() &&
+        SystemCommandFitsWindow(hwnd, command) &&
+        IsSystemCommandEnabled(hwnd, command)) {
         PostMessageW(hwnd, WM_SYSCOMMAND, command, click);
     }
 }
@@ -2918,10 +3402,31 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                                        WPARAM wParam,
                                        LPARAM lParam,
                                        UINT_PTR uIdSubclass,
-                                       DWORD_PTR dwRefData) {
+                                       DWORD_PTR) {
     ModRef ref;  // the image must not go away under this procedure
 
-    bool keepMenu = (dwRefData & kRefKeepMenu) != 0;
+    if (uMsg == g_msgFrameless && lParam != 0) {
+        if (wParam == kActionShow && g_topEdgeMenu && g_topEdgeMenu->hwnd == hwnd &&
+            MatchesModTeardownToken(lParam)) {
+            EndMenu();
+        }
+        if (wParam == kActionShow && IsModTeardownRequest(lParam)) {
+            RestoreFrame(hwnd);
+            return 0;
+        }
+        return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+    }
+    if (g_uninitializing && uMsg != WM_NCDESTROY) {
+        return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+    }
+
+    auto currentFrame = [hwnd] {
+        std::lock_guard lock(g_windowsMutex);
+        const auto it = g_windows.find(hwnd);
+        return it != g_windows.end() ? it->second : FramelessState{};
+    };
+    const auto frame = currentFrame();
+    const bool keepMenu = frame.keepMenu;
 
     switch (uMsg) {
         case WM_NCCALCSIZE:
@@ -2963,7 +3468,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_DRAWITEM:
             // Items of an owner-drawn bar, which the app draws itself.
-            if (!keepMenu && !IsMenuBarShown(hwnd)) {
+            if (!keepMenu && !IsMenuBarShown(hwnd) && lParam) {
                 auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
                 if (item->CtlType == ODT_MENU &&
                     reinterpret_cast<HMENU>(item->hwndItem) == GetMenu(hwnd)) {
@@ -2991,24 +3496,27 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_NCHITTEST: {
             const LRESULT hit = DefSubclassProc(hwnd, uMsg, wParam, lParam);
-            LRESULT adjusted = AdjustHitTest(hwnd, hit, lParam, keepMenu);
-            if (adjusted != hit && !CanModifyHiddenTitleBarEdge(hwnd)) {
-                adjusted = hit;
+            if (IsProbingAppCaptionButtons()) {
+                return hit;
             }
-            if (adjusted == HTCAPTION && adjusted != hit &&
-                !keepMenu && GetMenu(hwnd) && IsMenuBarShown(hwnd)) {
-                RECT bar{};
-                POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-                if (MenuBarRect(hwnd, &bar, false) && PtInRect(&bar, pt)) {
-                    adjusted = hit;
-                }
-            }
+            const LRESULT adjusted = ClassifyFramelessHit(hwnd, frame.id, hit, lParam, keepMenu);
+            const auto source = adjusted != HTCAPTION ? CaptionSource::None :
+                (hit == HTCAPTION ? CaptionSource::Window : CaptionSource::Mod);
+            g_lastCaptionHit = {hwnd, lParam, source};
+            g_lastCaptionHitId = frame.id;
+            g_lastCaptionHitTime = GetTickCount();
             if (g_captionQuery && g_captionQuery->hwnd == hwnd && g_captionQuery->point == lParam) {
-                g_captionQuery->source = adjusted != HTCAPTION ? CaptionSource::None :
-                    (hit == HTCAPTION ? CaptionSource::Window : CaptionSource::Mod);
+                g_captionQuery->source = source;
             }
             return adjusted;
         }
+
+        case WM_WINDOWPOSCHANGED:
+        case WM_STYLECHANGED:
+        case WM_DPICHANGED:
+        case WM_PARENTNOTIFY:
+            InvalidateCaptionHit(hwnd);
+            break;
 
         case WM_NCLBUTTONDBLCLK:
             if (wParam == HTCAPTION && !g_settings.topEdgeDragDoubleClick &&
@@ -3026,7 +3534,7 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             if ((style & WS_SYSMENU) && IsModTopEdgeDragPoint(hwnd, lParam)) {
                 // DefWindowProc checks the original caption bounds.
                 if (uMsg == WM_NCRBUTTONUP && g_settings.topEdgeDragSystemMenu) {
-                    ShowTopEdgeSystemMenu(hwnd, lParam, style);
+                    ShowTopEdgeSystemMenu(hwnd, lParam, frame.id);
                 }
                 return 0;
             }
@@ -3053,7 +3561,8 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                 // Some custom title bars choose a cursor again on mouse move.
                 const auto result = DefSubclassProc(hwnd, uMsg, wParam, lParam);
                 const auto move = LoadCursorW(nullptr, IDC_SIZEALL);
-                if (move && GetCursor() != move) {
+                if (move && FramelessWindowId(hwnd) == frame.id && !g_uninitializing &&
+                    GetCursor() != move) {
                     SetCursor(move);
                 }
                 return result;
@@ -3061,12 +3570,15 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             break;
 
         case WM_NCDESTROY: {
-            DismissCaptionPanel(hwnd);
             RemoveWindowSubclass(hwnd, FramelessSubclassProc, uIdSubclass);
             {
                 std::lock_guard lock(g_windowsMutex);
                 g_windows.erase(hwnd);
             }
+            if (GetPropW(hwnd, kManagedFrameProperty) == ManagedFrameMarker()) {
+                RemovePropW(hwnd, kManagedFrameProperty);
+            }
+            DismissCaptionPanel(hwnd);
             RemoveEdgeChildren(hwnd);
             break;
         }
@@ -3083,9 +3595,40 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
     return DefSubclassProc(hwnd, uMsg, wParam, lParam);
 }
 
+static void SetManagedFrameStyle(HWND hwnd, ULONGLONG id, LONG_PTR style) {
+    {
+        std::lock_guard lock(g_windowsMutex);
+        const auto it = g_windows.find(hwnd);
+        if (it == g_windows.end() || it->second.id != id) {
+            return;
+        }
+        it->second.changingMenuStyle = true;
+    }
+    // WM_STYLECHANGING can run application code before the style is stored.
+    // Complete a reentrant restore afterwards so this write cannot undo it.
+    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+    bool restore;
+    bool reconcile;
+    {
+        std::lock_guard lock(g_windowsMutex);
+        const auto it = g_windows.find(hwnd);
+        if (it == g_windows.end() || it->second.id != id) {
+            return;
+        }
+        it->second.changingMenuStyle = false;
+        restore = std::exchange(it->second.restoreAfterStyleChange, false);
+        reconcile = std::exchange(it->second.reconcileAfterStyleChange, false);
+    }
+    if (restore) {
+        RestoreFrame(hwnd);
+    } else if (reconcile) {
+        ReconcileFramelessMenuMode(hwnd);
+    }
+}
+
 bool MakeFrameless(HWND hwnd, bool autoHidden) {
-    if (!IsFrameWindow(hwnd)) {
-        Wh_Log(L"Window %p is not eligible", hwnd);
+    if (!IsFrameWindow(hwnd) || GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
+        ModLog(L"Window %p is not eligible", hwnd);
         return false;
     }
 
@@ -3094,10 +3637,11 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
     // be kept there once the caption is gone, so either hide it along with
     // the title bar or fall back to plain WS_CAPTION removal.
     DWORD removedStyle = 0;
+    bool keepMenu = false;
     if (GetMenu(hwnd)) {
         switch (g_settings.menuBarMode) {
             case MenuBarMode::Skip:
-                Wh_Log(L"Window %p has a menu bar, skipping", hwnd);
+                ModLog(L"Window %p has a menu bar, skipping", hwnd);
                 return false;
             case MenuBarMode::KeepMenu:
                 // WS_CAPTION is WS_BORDER | WS_DLGFRAME; dropping only
@@ -3105,22 +3649,32 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
                 // metrics (and thus the client edges) unchanged.
                 removedStyle =
                     (DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_DLGFRAME;
+                keepMenu = true;
                 break;
             case MenuBarMode::Hide:
                 break;
         }
     }
 
-    if (!SetWindowSubclass(hwnd, FramelessSubclassProc, kSubclassId,
-                           removedStyle ? kRefKeepMenu : 0)) {
-        Wh_Log(L"SetWindowSubclass failed for %p", hwnd);
-        return false;
-    }
-
+    ULONGLONG id;
     {
-        std::lock_guard<std::mutex> lock(g_windowsMutex);
+        std::lock_guard admission(g_registrationMutex);
+        if (g_uninitializing) {
+            return false;
+        }
+        std::lock_guard lock(g_windowsMutex);
+        if (g_windows.contains(hwnd) || GetPropW(hwnd, kManagedFrameProperty) ||
+            !SetPropW(hwnd, kManagedFrameProperty, ManagedFrameMarker())) {
+            return false;
+        }
+        if (!SetWindowSubclass(hwnd, FramelessSubclassProc, kSubclassId, 0)) {
+            RemovePropW(hwnd, kManagedFrameProperty);
+            return false;
+        }
         FramelessState state;
+        state.id = id = ++g_nextFramelessWindowId;
         state.autoHidden = autoHidden;
+        state.keepMenu = keepMenu;
         state.removedStyle = removedStyle;
         g_windows[hwnd] = state;
     }
@@ -3129,21 +3683,25 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
 
     if (removedStyle) {
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-        SetWindowLongPtrW(hwnd, GWL_STYLE, style & ~(LONG_PTR)removedStyle);
+        SetManagedFrameStyle(hwnd, id, style & ~(LONG_PTR)removedStyle);
     }
 
+    if (FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return false;
+    }
     ApplyDwmAttributes(hwnd);
+    if (FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return false;
+    }
     RefreshFrame(hwnd);
-    Wh_Log(L"Title bar hidden for %p", hwnd);
+    if (FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return false;
+    }
+    ModLog(L"Title bar hidden for %p", hwnd);
     return true;
 }
 
 void RestoreFrame(HWND hwnd) {
-    DismissCaptionPanel(hwnd);
-    // Before the bookkeeping goes away: a fade still running would write a
-    // color over the default this is about to put back.
-    CancelBorderFade(hwnd);
-
     FramelessState state;
     {
         std::lock_guard<std::mutex> lock(g_windowsMutex);
@@ -3151,25 +3709,98 @@ void RestoreFrame(HWND hwnd) {
         if (it == g_windows.end()) {
             return;
         }
+        if (it->second.changingMenuStyle) {
+            it->second.restoreAfterStyleChange = true;
+            return;
+        }
         state = it->second;
         g_windows.erase(it);
     }
 
+    // A fade still running would write a color over the default restored below.
+    CancelBorderFade(hwnd);
     RemoveEdgeChildren(hwnd);
     RemoveWindowSubclass(hwnd, FramelessSubclassProc, kSubclassId);
+    DismissCaptionPanel(hwnd);
+    if (GetPropW(hwnd, kManagedFrameProperty) != ManagedFrameMarker()) {
+        return;
+    }
     if (state.removedStyle) {
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         SetWindowLongPtrW(hwnd, GWL_STYLE, style | state.removedStyle);
+        if (GetPropW(hwnd, kManagedFrameProperty) != ManagedFrameMarker()) {
+            return;
+        }
     }
     if (state.dwmTouched) {
         RestoreDwmAttributes(hwnd);
     }
     RefreshBorderColor(hwnd);
     RefreshFrame(hwnd);
-    Wh_Log(L"Title bar restored for %p", hwnd);
+    if (GetPropW(hwnd, kManagedFrameProperty) == ManagedFrameMarker()) {
+        RemovePropW(hwnd, kManagedFrameProperty);
+    }
+    if (!g_uninitializing) {
+        ModLog(L"Title bar restored for %p", hwnd);
+    }
+}
+
+void ReconcileFramelessMenuMode(HWND hwnd) {
+    if (g_uninitializing || GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
+        return;
+    }
+    const bool hasMenu = GetMenu(hwnd) != nullptr;
+    const MenuBarMode mode = g_settings.menuBarMode;
+    if (hasMenu && mode == MenuBarMode::Skip) {
+        RestoreFrame(hwnd);
+        return;
+    }
+    const bool keepMenu = hasMenu && mode == MenuBarMode::KeepMenu;
+    const auto style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    DWORD restoreStyle;
+    DWORD removeStyle;
+    ULONGLONG id;
+    {
+        std::lock_guard lock(g_windowsMutex);
+        const auto it = g_windows.find(hwnd);
+        if (it == g_windows.end()) {
+            return;
+        }
+        auto& state = it->second;
+        if (state.changingMenuStyle) {
+            state.reconcileAfterStyleChange = true;
+            return;
+        }
+        if (state.keepMenu == keepMenu) {
+            return;
+        }
+        id = state.id;
+        restoreStyle = state.removedStyle;
+        removeStyle = keepMenu ? (DWORD)style & WS_DLGFRAME : 0;
+        state.keepMenu = keepMenu;
+        state.removedStyle = removeStyle;
+        state.menuBarShown = false;
+    }
+    InvalidateCaptionHit(hwnd);
+    const LONG_PTR nextStyle = (style | static_cast<LONG_PTR>(restoreStyle)) &
+                               ~static_cast<LONG_PTR>(removeStyle);
+    if (nextStyle != style) {
+        SetManagedFrameStyle(hwnd, id, nextStyle);
+    }
+    if (FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return;
+    }
+    RefreshFrame(hwnd);
+    if (FramelessWindowId(hwnd) == id && !g_uninitializing) {
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    }
 }
 
 void HandleFramelessRequest(HWND hwnd, WPARAM action) {
+    if (action == kActionRefreshMenu) {
+        ReconcileFramelessMenuMode(hwnd);
+        return;
+    }
     if (action == kActionRestoreAutoHidden) {
         bool autoHidden;
         {
@@ -3220,7 +3851,7 @@ void RequestFrameless(HWND hwnd, WPARAM action) {
         return;
     }
     if (!PostMessageW(hwnd, g_msgFrameless, action, 0)) {
-        Wh_Log(L"PostMessage to %p failed (%u)", hwnd, GetLastError());
+        ModLog(L"PostMessage to %p failed (%u)", hwnd, GetLastError());
     }
 }
 
@@ -3245,11 +3876,22 @@ void RestoreAutoHiddenWindows() {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/hotkey.cpp
+// Mod/Source/hotkey.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // The keyboard bindings act on the focused window.
 
 thread_local std::bitset<256> g_takenWindowKeys;
+
+static WindowShortcut FindKeyboardWindowShortcut(UINT vk, bool now) {
+    if (IsMouseButtonVk(vk)) {
+        return {};
+    }
+    Hotkey titleBar = g_settings.hotkey;
+    if (MatchesShortcut(titleBar, vk, now)) {
+        return {titleBar, WindowAction::ToggleTitleBar};
+    }
+    return FindWindowShortcut(vk, now);
+}
 
 bool HandleHotkey(const MSG* msg) {
     UINT vk = (UINT)msg->wParam;
@@ -3265,28 +3907,20 @@ bool HandleHotkey(const MSG* msg) {
         return g_takenWindowKeys.test(vk);  // auto-repeat
     }
     g_takenWindowKeys.reset(vk);
-
-    HWND target =
-        msg->hwnd ? GetAncestor(msg->hwnd, GA_ROOT) : GetForegroundWindow();
-
-    Hotkey titleBar = g_settings.hotkey;
-    if (MatchesShortcut(titleBar, vk)) {
-        Wh_Log(L"Hotkey: toggling %p", target);
-        RequestFrameless(target, kActionToggle);
-        return true;
-    }
-
-    if (g_uninitializing || IsMouseButtonVk(vk)) {
+    if (g_uninitializing) {
         return false;
     }
-    WindowAction action = FindWindowShortcut(vk).action;
-    if (action != WindowAction::None && CanTakeAction(target, action)) {
-        Wh_Log(L"Shortcut key on %p", target);
-        RequestWindowAction(target, action);
-        g_takenWindowKeys.set(vk);
-        return true;
+    const WindowShortcut shortcut = FindKeyboardWindowShortcut(vk, false);
+    HWND target = GetAncestor(msg->hwnd ? msg->hwnd : GetForegroundWindow(), GA_ROOT);
+    if (!CanTakeAction(target, shortcut.action)) {
+        return false;
     }
-    return false;
+
+    ModLog(L"Shortcut key on %p", target);
+    ArmWinMask(shortcut.hotkey.win, shortcut.hotkey.alt);
+    g_takenWindowKeys.set(vk);
+    RequestWindowAction(target, shortcut.action);
+    return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -3315,13 +3949,8 @@ bool HandleBindingKey(UINT vk, bool down) {
         return true;  // auto-repeat of a key that was taken
     }
 
-    Hotkey titleBar = g_settings.hotkey;
-    bool toggle = MatchesShortcut(titleBar, vk, true);
-    WindowShortcut shortcut;
-    if (!toggle && !IsMouseButtonVk(vk)) {
-        shortcut = FindWindowShortcut(vk, true);
-    }
-    if (!toggle && shortcut.action == WindowAction::None) {
+    const WindowShortcut shortcut = FindKeyboardWindowShortcut(vk, true);
+    if (g_uninitializing || shortcut.action == WindowAction::None) {
         return false;
     }
     // Taken even with nothing to act on - the desktop, the taskbar: a binding
@@ -3332,22 +3961,18 @@ bool HandleBindingKey(UINT vk, bool down) {
     // Win or Alt would otherwise count as tapped on their own when they come
     // up, the key between them having been taken: Start would open, or the
     // window's menu.
-    Hotkey used = toggle ? titleBar : shortcut.hotkey;
-    if (used.win || used.alt) {
+    if (shortcut.hotkey.win || shortcut.hotkey.alt) {
         MaskModifierTap();
     }
-    if (toggle) {
-        Wh_Log(L"Hotkey: toggling %p (keyboard hook)", target);
-        RequestFrameless(target, kActionToggle);
-    } else if (CanTakeAction(target, shortcut.action)) {
-        Wh_Log(L"Shortcut key on %p (keyboard hook)", target);
+    if (CanTakeAction(target, shortcut.action)) {
+        ModLog(L"Shortcut key on %p (keyboard hook)", target);
         RequestWindowAction(target, shortcut.action);
     }
     return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/keyboard.cpp
+// Mod/Source/keyboard.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // The mod's keyboard thread: a thread of its own with a low-level keyboard
 // hook, for two things - keeping the Start menu shut after a Win + mouse
@@ -3590,6 +4215,13 @@ LRESULT CALLBACK LowLevelKeyboardProc(int code, WPARAM wParam, LPARAM lParam) {
 // In place while there is a mask armed or a reason to keep it, and not a
 // moment longer.
 void UpdateKeyboardHook() {
+    // Composition detection can inspect windows. Keep it outside the short
+    // admission section shared with teardown.
+    const bool mouseWanted =
+        !g_uninitializing &&
+        (g_keepKeyboardHook ||
+         (IsElevatedProcess() && HasCompositionContentWindow()));
+    std::lock_guard admission(g_registrationMutex);
     bool wanted = !g_uninitializing && (g_keepKeyboardHook || g_winMaskArmed);
     if (wanted && !g_keyboardHook) {
         // A low-level hook procedure is called in the thread that installed
@@ -3597,7 +4229,7 @@ void UpdateKeyboardHook() {
         g_keyboardHook =
             SetWindowsHookExW(WH_KEYBOARD_LL, LowLevelKeyboardProc, nullptr, 0);
         if (!g_keyboardHook) {
-            Wh_Log(L"WH_KEYBOARD_LL hook failed (%u)", GetLastError());
+            ModLog(L"WH_KEYBOARD_LL hook failed (%u)", GetLastError());
         }
     } else if (!wanted && g_keyboardHook) {
         UnhookWindowsHookEx(g_keyboardHook);
@@ -3610,17 +4242,14 @@ void UpdateKeyboardHook() {
     // with content the message hook cannot see keeps it in the background
     // too, so that a press there finds it. Not every elevated process at all
     // times: each low-level hook is a stop every move of the mouse makes.
-    bool mouseWanted =
-        !g_uninitializing &&
-        (g_keepKeyboardHook ||
-         (IsElevatedProcess() && HasCompositionContentWindow()));
-    if (mouseWanted && !g_mouseHook) {
+    const bool keepMouse = !g_uninitializing && mouseWanted;
+    if (keepMouse && !g_mouseHook) {
         g_mouseHook =
             SetWindowsHookExW(WH_MOUSE_LL, LowLevelMouseProc, nullptr, 0);
         if (!g_mouseHook) {
-            Wh_Log(L"WH_MOUSE_LL hook failed (%u)", GetLastError());
+            ModLog(L"WH_MOUSE_LL hook failed (%u)", GetLastError());
         }
-    } else if (!mouseWanted && g_mouseHook) {
+    } else if (!keepMouse && g_mouseHook) {
         UnhookWindowsHookEx(g_mouseHook);
         g_mouseHook = nullptr;
     }
@@ -3743,9 +4372,15 @@ DWORD WINAPI KeyboardServerThread(LPVOID param) {
     wc.lpfnWndProc = KeyboardServerProc;
     wc.hInstance = instance;
     wc.lpszClassName = kKeyboardServerClass;
-    RegisterClassW(&wc);
-    HWND hwnd = CreateWindowExW(0, kKeyboardServerClass, nullptr, 0, 0, 0, 0, 0,
-                                HWND_MESSAGE, nullptr, instance, nullptr);
+    ATOM windowClass = 0;
+    {
+        std::lock_guard admission(g_registrationMutex);
+        if (!g_uninitializing) {
+            windowClass = RegisterClassW(&wc);
+        }
+    }
+    HWND hwnd = windowClass ? CreateWindowExW(0, MAKEINTATOM(windowClass),
+        nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, nullptr) : nullptr;
     if (hwnd) {
         // Gestures in processes of any integrity level ask for a mask here.
         ChangeWindowMessageFilterEx(hwnd, kMaskArm, MSGFLT_ALLOW, nullptr);
@@ -3757,6 +4392,7 @@ DWORD WINAPI KeyboardServerThread(LPVOID param) {
         g_keyboardServer = hwnd;
     }
     SetEvent(ready);
+    CloseHandle(ready);
 
     if (hwnd) {
         if (IsShellProcess()) {
@@ -3765,9 +4401,14 @@ DWORD WINAPI KeyboardServerThread(LPVOID param) {
         } else if (IsElevatedProcess()) {
             // Only the foreground changing, delivered to this thread's queue:
             // Windows does not wait for it, and nothing else comes of it.
-            g_foregroundHook = SetWinEventHook(
-                EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
-                OnForegroundChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+            {
+                std::lock_guard admission(g_registrationMutex);
+                if (!g_uninitializing) {
+                    g_foregroundHook = SetWinEventHook(
+                        EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                        OnForegroundChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+                }
+            }
             FollowForeground(GetForegroundWindow());
         }
         // A shutdown from before the queue was there is seen here instead: it
@@ -3784,7 +4425,9 @@ DWORD WINAPI KeyboardServerThread(LPVOID param) {
         DestroyWindow(hwnd);
     }
     // The class's procedure is in this image, so it has to go with it.
-    UnregisterClassW(kKeyboardServerClass, instance);
+    if (windowClass) {
+        UnregisterClassW(MAKEINTATOM(windowClass), instance);
+    }
     {
         std::lock_guard<std::mutex> lock(g_serverMutex);
         g_keyboardServer = nullptr;
@@ -3801,20 +4444,31 @@ HWND StartServer() {
     if (g_keyboardServer || g_serverThreadId || g_uninitializing) {
         return g_keyboardServer;  // up, or on its way up
     }
-    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE workerReady = nullptr;
+    HANDLE ready = CreateModReadyEvent(&workerReady);
     if (!ready) {
         return nullptr;
     }
-    if (!StartModThread(KeyboardServerThread, ready, &g_serverThreadId)) {
+    if (!StartModThread(KeyboardServerThread, workerReady, &g_serverThreadId)) {
+        CloseHandle(workerReady);
         CloseHandle(ready);
         return nullptr;
     }
     // The thread takes the lock to publish its window, so it is let go of
     // while waiting.
     lock.unlock();
-    WaitForSingleObject(ready, kServerStartWaitMs);
-    lock.lock();
+    const DWORD wait = WaitForSingleObject(ready, kServerStartWaitMs);
+    const DWORD error = wait == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
     CloseHandle(ready);
+    if (wait == WAIT_TIMEOUT) {
+        ModLog(L"Keyboard server startup timed out");
+        return nullptr;
+    }
+    if (wait != WAIT_OBJECT_0) {
+        ModLog(L"Keyboard server readiness wait failed (%u)", error);
+        return nullptr;
+    }
+    lock.lock();
     return g_keyboardServer;
 }
 
@@ -3934,7 +4588,7 @@ void ArmWinMask(bool usingWin, bool usingAlt) {
     HWND own = IsElevatedProcess() ? StartServer() : nullptr;
     WPARAM word = own && own != server ? kMaskOnWord : 0;
     if (!server || !PostMessageW(server, kMaskArm, keys | word, 0)) {
-        Wh_Log(L"No Start menu mask to arm (%u)", GetLastError());
+        ModLog(L"No Start menu mask to arm (%u)", GetLastError());
     }
     if (own && own != server) {
         PostMessageW(own, kMaskArm, keys, 0);
@@ -3953,7 +4607,7 @@ void ShutdownKeyboardServer() {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/desktops.cpp
+// Mod/Source/desktops.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Win+Tab through the virtual desktops, the way Alt+Tab goes through windows:
 // Win+Tab goes to the next desktop that has windows on it, Win+Shift+Tab to
@@ -4066,7 +4720,7 @@ bool ConnectDesktopManagers() {
                                   IID_PPV_ARGS(&shell));
     if (FAILED(hr) || !g_desktopManager) {
         // The shell may still be starting up: tried again on the next press.
-        Wh_Log(L"No immersive shell yet (0x%08X)", hr);
+        ModLog(L"No immersive shell yet (0x%08X)", hr);
         ReleaseDesktopManagers();
         return false;
     }
@@ -4080,7 +4734,7 @@ bool ConnectDesktopManagers() {
     }
     shell->Release();
     if (!g_layout) {
-        Wh_Log(L"Unknown desktop manager: Win+Tab is left to Windows");
+        ModLog(L"Unknown desktop manager: Win+Tab is left to Windows");
         g_desktopSwitchUnsupported = true;
         ReleaseDesktopManagers();
         return false;
@@ -4226,15 +4880,18 @@ constexpr int kPreviousHotkey = 1;                    // Win+Shift+Tab
 constexpr int kTaskViewHotkey = 2;                    // Win+Ctrl+Tab
 
 std::mutex g_desktopThreadMutex;
+bool g_desktopWorkerRunning;  // guarded by g_desktopThreadMutex
 std::atomic<DWORD> g_desktopThreadId;
 constexpr DWORD kDesktopThreadStartWaitMs = 2000;
+constexpr UINT kDesktopHotkeyRetryMs = 1000;
 
 // Made and destroyed on the desktop thread, and looked at by the keyboard
 // thread as well.
 std::atomic<HWND> g_frontHolder;
 
 // Only touched on the desktop thread.
-bool g_hotkeysRegistered;
+unsigned g_desktopHotkeys;
+UINT_PTR g_desktopHotkeyRetryTimer;
 bool g_holdingFront;  // the holder has the front on purpose
 bool g_bringForwardPending;
 DWORD g_switchedAt;
@@ -4409,7 +5066,7 @@ bool FindEmptyTarget(int steps, Desktops* desktops, int* target) {
     HRESULT hr = Slot<Create>(g_internalManager, g_layout->createSlot)(
         g_internalManager, &made);
     if (FAILED(hr) || !made) {
-        Wh_Log(L"CreateDesktop failed (0x%08X)", hr);
+        ModLog(L"CreateDesktop failed (0x%08X)", hr);
         return false;
     }
     desktops->ids.push_back(DesktopIdOf(made));
@@ -4446,13 +5103,13 @@ void StepDesktop(int steps) {
         return;
     }
     if (!HoldFront()) {
-        Wh_Log(L"Could not hold the front (%u)", GetLastError());
+        ModLog(L"Could not hold the front (%u)", GetLastError());
     }
     using Switch = HRESULT(STDMETHODCALLTYPE*)(void*, IUnknown*);
     HRESULT hr = Slot<Switch>(g_internalManager, kSwitchDesktopSlot)(
         g_internalManager, desktops.objects[target]);
     if (FAILED(hr)) {
-        Wh_Log(L"SwitchDesktop failed (0x%08X)", hr);
+        ModLog(L"SwitchDesktop failed (0x%08X)", hr);
         ReleaseDesktopManagers();
         BringForward();
         return;
@@ -4463,21 +5120,40 @@ void StepDesktop(int steps) {
 }
 
 // The two hotkeys of the mod's own, held while Win+Tab is the mod's.
-void UpdateHotkeys() {
-    bool wanted = g_settings.desktopWinTab && !g_desktopSwitchUnsupported &&
-                  !g_uninitializing;
-    if (wanted && !g_hotkeysRegistered) {
-        if (!RegisterHotKey(nullptr, kPreviousHotkey,
-                            MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, VK_TAB) ||
-            !RegisterHotKey(nullptr, kTaskViewHotkey,
-                            MOD_WIN | MOD_CONTROL | MOD_NOREPEAT, VK_TAB)) {
-            Wh_Log(L"RegisterHotKey failed (%u)", GetLastError());
+void UpdateHotkeys(bool enabled, bool reportFailures = true) {
+    constexpr struct {
+        int id;
+        UINT modifiers;
+        unsigned bit;
+    } hotkeys[] = {{kPreviousHotkey, MOD_SHIFT, 1u},
+                   {kTaskViewHotkey, MOD_CONTROL, 2u}};
+    std::lock_guard admission(g_registrationMutex);
+    const bool wanted = enabled && !g_desktopSwitchUnsupported && !g_uninitializing;
+    bool retry = false;
+    for (const auto& hotkey : hotkeys) {
+        if (wanted && !(g_desktopHotkeys & hotkey.bit)) {
+            if (RegisterHotKey(nullptr, hotkey.id,
+                               MOD_WIN | MOD_NOREPEAT | hotkey.modifiers, VK_TAB)) {
+                g_desktopHotkeys |= hotkey.bit;
+            } else {
+                retry = true;
+                if (reportFailures) {
+                    ModLog(L"RegisterHotKey %d failed (%u)", hotkey.id, GetLastError());
+                }
+            }
+        } else if (!wanted && (g_desktopHotkeys & hotkey.bit)) {
+            UnregisterHotKey(nullptr, hotkey.id);
+            g_desktopHotkeys &= ~hotkey.bit;
         }
-        g_hotkeysRegistered = true;
-    } else if (!wanted && g_hotkeysRegistered) {
-        UnregisterHotKey(nullptr, kPreviousHotkey);
-        UnregisterHotKey(nullptr, kTaskViewHotkey);
-        g_hotkeysRegistered = false;
+    }
+    if (retry && !g_desktopHotkeyRetryTimer) {
+        g_desktopHotkeyRetryTimer = SetTimer(nullptr, 0, kDesktopHotkeyRetryMs, nullptr);
+        if (!g_desktopHotkeyRetryTimer && reportFailures) {
+            ModLog(L"Desktop hotkey retry timer failed (%u)", GetLastError());
+        }
+    } else if (!retry && g_desktopHotkeyRetryTimer) {
+        KillTimer(nullptr, g_desktopHotkeyRetryTimer);
+        g_desktopHotkeyRetryTimer = 0;
     }
 }
 
@@ -4485,26 +5161,42 @@ DWORD WINAPI DesktopThread(LPVOID ready) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     MSG msg;
     PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE);  // the queue, before anyone posts
-    UpdateHotkeys();
-    // Only the front changing, delivered to this thread's queue.
-    g_frontChangeHook =
-        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
-                        OnFrontChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+    {
+        std::lock_guard lock(g_desktopThreadMutex);
+        if (!g_uninitializing) {
+            g_desktopThreadId = GetCurrentThreadId();
+        }
+    }
+    UpdateHotkeys(g_settings.desktopWinTab);
+    {
+        std::lock_guard admission(g_registrationMutex);
+        if (!g_uninitializing) {
+            // Only the front changing, delivered to this thread's queue.
+            g_frontChangeHook = SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                OnFrontChanged, 0, 0, WINEVENT_OUTOFCONTEXT);
+        }
+    }
     SetEvent(static_cast<HANDLE>(ready));
+    CloseHandle(static_cast<HANDLE>(ready));
     while (!g_uninitializing && GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (g_uninitializing) {
             continue;
         }
         if (msg.message == kDesktopStepMessage) {
             StepDesktop((int)msg.wParam);
-        } else if (msg.message == WM_HOTKEY && !msg.hwnd) {
+        } else if (msg.message == WM_HOTKEY && !msg.hwnd &&
+                   g_settings.desktopWinTab && !g_desktopSwitchUnsupported) {
             if (msg.wParam == kPreviousHotkey) {
                 StepDesktop(-1);
             } else if (msg.wParam == kTaskViewHotkey) {
                 ToggleTaskView();
             }
         } else if (msg.message == kDesktopSettingsMessage) {
-            UpdateHotkeys();
+            UpdateHotkeys(g_settings.desktopWinTab);
+        } else if (msg.message == WM_TIMER && !msg.hwnd &&
+                   msg.wParam == g_desktopHotkeyRetryTimer) {
+            UpdateHotkeys(g_settings.desktopWinTab, false);
         } else if (msg.message == WM_TIMER && msg.hwnd == g_frontHolder &&
                    msg.wParam == kBringForwardTimer) {
             OnBringForwardTimer();
@@ -4512,12 +5204,10 @@ DWORD WINAPI DesktopThread(LPVOID ready) {
             DispatchMessageW(&msg);
         }
         if (g_desktopSwitchUnsupported) {
-            UpdateHotkeys();
+            UpdateHotkeys(false);
         }
     }
-    UnregisterHotKey(nullptr, kPreviousHotkey);
-    UnregisterHotKey(nullptr, kTaskViewHotkey);
-    g_hotkeysRegistered = false;
+    UpdateHotkeys(false);
     if (g_frontChangeHook) {
         UnhookWinEvent(g_frontChangeHook);
         g_frontChangeHook = nullptr;
@@ -4531,29 +5221,42 @@ DWORD WINAPI DesktopThread(LPVOID ready) {
     }
     ReleaseDesktopManagers();
     CoUninitialize();
-    g_desktopThreadId = 0;
+    {
+        std::lock_guard lock(g_desktopThreadMutex);
+        g_desktopThreadId = 0;
+        g_desktopWorkerRunning = false;
+    }
     g_modRefCount--;  // the last thing this thread does in the mod's image
     return 0;
 }
 
 // Called from Wh_ModAfterInit in the shell.
 void StartDesktopThread() {
-    std::lock_guard<std::mutex> lock(g_desktopThreadMutex);
-    if (g_desktopThreadId || g_uninitializing) {
+    std::unique_lock lock(g_desktopThreadMutex);
+    if (g_desktopWorkerRunning || g_uninitializing) {
         return;
     }
-    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE workerReady = nullptr;
+    HANDLE ready = CreateModReadyEvent(&workerReady);
     if (!ready) {
         return;
     }
-    DWORD threadId = 0;
-    if (StartModThread(DesktopThread, ready, &threadId)) {
-        // Published once the thread has its queue: a step posted before that
-        // would be lost.
-        WaitForSingleObject(ready, kDesktopThreadStartWaitMs);
-        g_desktopThreadId = threadId;
+    g_desktopWorkerRunning = true;
+    if (!StartModThread(DesktopThread, workerReady)) {
+        g_desktopWorkerRunning = false;
+        CloseHandle(workerReady);
+        CloseHandle(ready);
+        return;
     }
+    lock.unlock();
+    const DWORD wait = WaitForSingleObject(ready, kDesktopThreadStartWaitMs);
+    const DWORD error = wait == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
     CloseHandle(ready);
+    if (wait == WAIT_TIMEOUT) {
+        ModLog(L"Desktop thread startup timed out");
+    } else if (wait != WAIT_OBJECT_0) {
+        ModLog(L"Desktop thread readiness wait failed (%u)", error);
+    }
 }
 
 void DesktopSettingsChanged() {
@@ -4629,7 +5332,7 @@ void BringDesktopForwardForKey(UINT vk) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/drag.cpp
+// Mod/Source/drag.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Win + mouse: moving and resizing windows through the system's own
 // move/resize loops.
@@ -4810,7 +5513,7 @@ void RequestDrag(HWND root, WPARAM kind, POINT pt) {
     // button release already on its way is seen by the loop rather than by the
     // application.
     if (!PostMessageW(root, g_msgDrag, kind, MAKELPARAM(pt.x, pt.y))) {
-        Wh_Log(L"Drag request for %p failed (%u)", root, GetLastError());
+        ModLog(L"Drag request for %p failed (%u)", root, GetLastError());
     }
 }
 
@@ -5189,10 +5892,7 @@ bool HandleDragRequest(MSG* msg) {
 
     if (msg->wParam == kDragAction) {
         auto action = (WindowAction)msg->lParam;
-        if (g_uninitializing || !CanTakeAction(root, action)) {
-            return false;
-        }
-        return TakeWindowAction(msg, action);
+        return !g_uninitializing && TakeWindowAction(msg, action);
     }
 
     // Checked again here: the request came from another thread, possibly in
@@ -5222,6 +5922,90 @@ bool HandleDragRequest(MSG* msg) {
 // Per-thread: a button-up to swallow because we swallowed its button-down.
 thread_local bool g_swallowButtonUp[2];  // [0] = left, [1] = right
 
+////////////////////////////////////////////////////////////////////////////////
+// Spotting a double click, including on windows without CS_DBLCLKS
+
+thread_local DWORD g_lastPressTick;
+thread_local POINT g_lastPressPt;
+thread_local HWND g_lastPressRoot;
+static thread_local bool g_lastPressReleased;
+static thread_local DWORD g_lastReleaseTick;
+static thread_local WindowAction g_lastPressAction;
+static thread_local DragModifier g_lastPressModifier;
+
+void ResetModifierDoubleClick() {
+    g_lastPressRoot = nullptr;
+    g_lastPressReleased = false;
+}
+
+static bool IsInDoubleClickRectangle(POINT point) {
+    return abs(point.x - g_lastPressPt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 &&
+           abs(point.y - g_lastPressPt.y) <= GetSystemMetrics(SM_CYDOUBLECLK) / 2;
+}
+
+static HWND ButtonWindowRoot(HWND hwnd) {
+    HWND root = GetAncestor(hwnd, GA_ROOT);
+    return root ? root : hwnd;
+}
+
+bool IsDoubleClickAt(HWND root, POINT pt, DWORD tick) {
+    if (g_lastPressRoot && g_lastPressRoot == root &&
+        tick - g_lastPressTick <= static_cast<DWORD>(DoubleClickTimeMs()) &&
+        IsInDoubleClickRectangle(pt)) {
+        ResetModifierDoubleClick();  // A third click starts over.
+        return true;
+    }
+    g_lastPressPt = pt;
+    g_lastPressRoot = root;
+    g_lastPressTick = tick;
+    return false;
+}
+
+void TrackModifierDoubleClickInput(const MSG* msg) {
+    if (!g_lastPressRoot || GetMessageExtraInfo() == (LPARAM)kInjectedMarker) {
+        return;
+    }
+    switch (msg->message) {
+        case WM_LBUTTONUP:
+        case WM_NCLBUTTONUP:
+            if (!g_lastPressReleased) {
+                g_lastPressReleased = ButtonWindowRoot(msg->hwnd) == g_lastPressRoot &&
+                                     msg->time - g_lastPressTick <=
+                                         static_cast<DWORD>(DoubleClickTimeMs()) &&
+                                     IsInDoubleClickRectangle(msg->pt);
+                if (g_lastPressReleased) {
+                    g_lastReleaseTick = msg->time;
+                } else {
+                    ResetModifierDoubleClick();
+                }
+            }
+            return;
+        case WM_MOUSEMOVE:
+        case WM_NCMOUSEMOVE:
+            if (!g_lastPressReleased && !IsInDoubleClickRectangle(msg->pt)) {
+                ResetModifierDoubleClick();
+            }
+            return;
+        case WM_KEYUP:
+        case WM_SYSKEYUP:
+            if (g_lastPressModifier == DragModifier::Alt
+                    ? (msg->wParam == VK_MENU || msg->wParam == VK_LMENU ||
+                       msg->wParam == VK_RMENU)
+                    : (msg->wParam == VK_LWIN || msg->wParam == VK_RWIN)) {
+                ResetModifierDoubleClick();
+            }
+            return;
+        case WM_MOUSEWHEEL:
+        case WM_MOUSEHWHEEL:
+            ResetModifierDoubleClick();
+            return;
+    }
+    const UINT button = ButtonVkForMessage(msg->message, msg->wParam);
+    if (button && button != VK_LBUTTON) {
+        ResetModifierDoubleClick();
+    }
+}
+
 bool HandleModifierButtonDown(const MSG* msg, bool right) {
     if (GetMessageExtraInfo() == (LPARAM)kInjectedMarker) {
         return false;  // a held click, handed back to the application
@@ -5238,14 +6022,13 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
     // A drag is already running on this thread: its loop pumps messages, so
     // presses during one arrive here too.
     if (g_uninitializing || IsInMoveSizeLoop() || !IsDragModifierDown()) {
+        ResetModifierDoubleClick();
         return false;
     }
 
-    HWND root = GetAncestor(msg->hwnd, GA_ROOT);
-    if (!root) {
-        root = msg->hwnd;
-    }
+    const HWND root = ButtonWindowRoot(msg->hwnd);
     if (!IsFrameWindow(root)) {
+        ResetModifierDoubleClick();
         return false;  // desktop, taskbar, menus... - normal click
     }
 
@@ -5255,26 +6038,41 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
     bool usingWin = byLeft || g_settings.dragModifier == DragModifier::Win;
     bool usingAlt = byLeft || g_settings.dragModifier == DragModifier::Alt;
 
-    // The second press of a double click is a gesture of its own rather than
-    // another drag. The first one has already started a drag by then, which
-    // is what a double click on a title bar does in Windows as well.
-    WindowAction action = g_settings.doubleClickAction;
-    if (!right && !byLeft && action != WindowAction::None &&
-        IsDoubleClickAt(root, msg->pt, GetTickCount())) {
-        Wh_Log(L"Double click on %p", root);
-        ArmWinMask(usingWin, usingAlt);
-        g_swallowButtonUp[0] = true;  // we took the press, so its release too
-        RequestWindowAction(root, action);
-        return true;
+    // The first press may have started a native drag loop. It is a click
+    // only once the matching release arrives without a drag or other input.
+    const auto action = g_settings.doubleClickAction.load();
+    const auto modifier = g_settings.dragModifier.load();
+    if (!right && !byLeft && CanTakeActionUnderCursor(root, action)) {
+        if (!g_lastPressReleased || g_lastPressAction != action ||
+            g_lastPressModifier != modifier ||
+            g_lastReleaseTick - g_lastPressTick > msg->time - g_lastPressTick) {
+            ResetModifierDoubleClick();
+        }
+        if (IsDoubleClickAt(root, msg->pt, msg->time)) {
+            ModLog(L"Double click on %p", root);
+            ArmWinMask(usingWin, usingAlt);
+            g_swallowButtonUp[0] = true;  // we took the press, so its release too
+            RequestWindowAction(root, action);
+            return true;
+        }
+        g_lastPressReleased = false;
+        g_lastPressAction = action;
+        g_lastPressModifier = modifier;
+    } else {
+        ResetModifierDoubleClick();
     }
 
     WPARAM kind = right ? kDragResize : byLeft ? kDragResizeLeft : kDragMove;
-    Wh_Log(L"%s %p", kind == kDragMove ? L"Move" : L"Resize", root);
+    ModLog(L"%s %p", kind == kDragMove ? L"Move" : L"Resize", root);
     ArmWinMask(usingWin, usingAlt);
 
     if (ClickGoesToApp()) {
         // Swallowed for now, and handed back if the mouse doesn't move.
-        return HoldPress(root, msg, right, kind);
+        if (HoldPress(root, msg, right, kind)) {
+            return true;
+        }
+        ResetModifierDoubleClick();
+        return false;
     }
     if (right) {
         // We consumed the right button-down, so swallow its matching up too:
@@ -5312,7 +6110,7 @@ bool HandleLeftButtonUp() {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/drag_fade.cpp
+// Mod/Source/drag_fade.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Fading a window to translucent while it is being dragged, the way a
 // Hyprland window dims while you move it around.
@@ -5324,8 +6122,8 @@ bool HandleLeftButtonUp() {
 // WM_STYLECHANGED, and a cross-thread send waits for however long the
 // application takes to answer, which a thread the unload waits for must not
 // risk. So the style goes on in the drag request, which already runs on the
-// window's own thread, and comes back off on that same thread, through a
-// kDragUnfade request the worker posts once it is done.
+// window's own thread, and comes back off on that same thread, through the
+// kDragUnfade request the worker sends to the fade subclass once it is done.
 
 // What a window looked like before the drag, so it can be put back exactly.
 struct DragFade {
@@ -5333,10 +6131,31 @@ struct DragFade {
     BYTE baseAlpha = 255;
     COLORREF baseKey = 0;
     DWORD baseFlags = 0;
+    UINT_PTR generation = 0;
 };
 
 std::mutex g_fadeMutex;
 std::unordered_map<HWND, DragFade> g_fades;  // windows being dragged right now
+UINT_PTR g_dragFadeGeneration;              // guarded by g_fadeMutex
+constexpr UINT_PTR kDragFadeSubclassId = 0x48596664;  // 'Hyfd'
+constexpr WCHAR kDragFadeProperty[] = L"HyprlandWindowsDragFade_" WH_MOD_ID;
+
+LRESULT CALLBACK DragFadeSubclassProc(HWND hwnd, UINT message, WPARAM wParam,
+                                      LPARAM lParam, UINT_PTR id, DWORD_PTR data) {
+    ModRef ref;
+    if (message == g_msgDrag && wParam == kDragUnfade &&
+        (static_cast<UINT_PTR>(lParam) == data || IsModTeardownRequest(lParam))) {
+        EndDragFade(hwnd);
+        return 0;
+    }
+    if (message == WM_NCDESTROY) {
+        std::lock_guard lock(g_fadeMutex);
+        RemoveWindowSubclass(hwnd, DragFadeSubclassProc, id);
+        g_fades.erase(hwnd);
+        RemovePropW(hwnd, kDragFadeProperty);
+    }
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
 
 // Everything a fade needs. The worker owns its copy, so nothing it reads can
 // change or go away underneath it.
@@ -5367,6 +6186,11 @@ BYTE FadeAlphaAt(BYTE from, BYTE to, int durationMs, int elapsedMs) {
 }
 
 void SetFadeAlpha(const DragFadeWork& work, BYTE alpha) {
+    std::lock_guard lock(g_fadeMutex);
+    const auto it = g_fades.find(work.root);
+    if (it == g_fades.end() || it->second.generation != work.fade.generation) {
+        return;
+    }
     SetLayeredWindowAttributes(work.root, work.fade.baseKey, alpha,
                                work.fade.baseFlags | LWA_ALPHA);
 }
@@ -5429,42 +6253,24 @@ void RunDragFade(DragFadeWork& work) {
     FadeOver(work, alpha, work.fade.baseAlpha,
              g_uninitializing ? 0 : work.fadeOut, false);
 
-    // Only the window's own thread may take WS_EX_LAYERED back off. During the
-    // unload the teardown asks it to (UnfadeDraggedWindows), and the window's
-    // entry stays for that. Otherwise, when the request cannot be handed over,
-    // the window keeps a layered style at full opacity, which nothing can see.
-    bool handed = !g_uninitializing && IsWindow(work.root) &&
-                  PostMessageW(work.root, g_msgDrag, kDragUnfade, 0);
-    if (!handed && (!g_uninitializing || !IsWindow(work.root))) {
-        std::lock_guard<std::mutex> lock(g_fadeMutex);
-        g_fades.erase(work.root);
+    // The owner takes its style back even if no message hook was installed.
+    // The generation keeps a late request from touching a reused HWND.
+    DWORD pid = 0;
+    if (!g_uninitializing && GetWindowThreadProcessId(work.root, &pid) == work.threadId &&
+        pid == GetCurrentProcessId()) {
+        SendNotifyMessageW(work.root, g_msgDrag, kDragUnfade,
+                           static_cast<LPARAM>(work.fade.generation));
     }
 }
 
-// The windows being dragged when the mod unloads have WS_EX_LAYERED of ours
-// on them, which only their own threads may take off. Asked here through the
-// request their message hook picks up, before that hook goes, and waited for
-// a little: a thread that does not answer leaves its window layered.
-void UnfadeDraggedWindows() {
+std::vector<HWND> SnapshotFadedWindows() {
+    std::lock_guard lock(g_fadeMutex);
     std::vector<HWND> windows;
-    {
-        std::lock_guard<std::mutex> lock(g_fadeMutex);
-        for (const auto& [hwnd, fade] : g_fades) {
-            windows.push_back(hwnd);
-        }
+    windows.reserve(g_fades.size());
+    for (const auto& [hwnd, fade] : g_fades) {
+        windows.push_back(hwnd);
     }
-    for (HWND hwnd : windows) {
-        PostMessageW(hwnd, g_msgDrag, kDragUnfade, 0);
-    }
-    for (int waited = 0; !windows.empty() && waited < 2000; waited += 20) {
-        {
-            std::lock_guard<std::mutex> lock(g_fadeMutex);
-            if (g_fades.empty()) {
-                return;
-            }
-        }
-        Sleep(20);
-    }
+    return windows;
 }
 
 DWORD WINAPI DragFadeThread(LPVOID param) {
@@ -5518,12 +6324,28 @@ void BeginDragFade(HWND root, WPARAM kind) {
     }
 
     {
-        std::lock_guard<std::mutex> lock(g_fadeMutex);
+        std::lock_guard admission(g_registrationMutex);
+        std::lock_guard lock(g_fadeMutex);
         // An earlier drag of this window is still fading back. It owns the
         // window's state until it is done, so this drag goes without.
-        if (!g_fades.emplace(root, fade).second) {
+        if (g_uninitializing || g_fades.contains(root) ||
+            GetPropW(root, kDragFadeProperty)) {
             return;
         }
+        // The high bits identify this image's address range. Another mod
+        // version may have its own fade by the time a queued request arrives.
+        constexpr UINT_PTR generationMask = 0xffff;
+        fade.generation = (reinterpret_cast<UINT_PTR>(&g_fades) & ~generationMask) |
+                          (++g_dragFadeGeneration & generationMask);
+        if (!SetPropW(root, kDragFadeProperty, reinterpret_cast<HANDLE>(fade.generation))) {
+            return;
+        }
+        if (!SetWindowSubclass(root, DragFadeSubclassProc, kDragFadeSubclassId,
+                               fade.generation)) {
+            RemovePropW(root, kDragFadeProperty);
+            return;
+        }
+        g_fades.emplace(root, fade);
     }
 
     auto* work = new DragFadeWork{root,
@@ -5557,6 +6379,7 @@ void EndDragFade(HWND hwnd) {
             return;
         }
         fade = it->second;
+        RemoveWindowSubclass(hwnd, DragFadeSubclassProc, kDragFadeSubclassId);
         g_fades.erase(it);
     }
 
@@ -5568,10 +6391,13 @@ void EndDragFade(HWND hwnd) {
         SetLayeredWindowAttributes(hwnd, fade.baseKey, fade.baseAlpha,
                                    fade.baseFlags);
     }
+    if (GetPropW(hwnd, kDragFadeProperty) == reinterpret_cast<HANDLE>(fade.generation)) {
+        RemovePropW(hwnd, kDragFadeProperty);
+    }
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/actions.cpp
+// Mod/Source/actions.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // What a mouse gesture with the modifier held does to the window under the
 // cursor, and the gesture recognition that decides one happened.
@@ -5612,6 +6438,20 @@ int DoubleClickTimeMs() {
     return configured > 0 ? configured : (int)GetDoubleClickTime();
 }
 
+static UINT MaximizeOrRestoreCommand(HWND hwnd) {
+    return IsZoomed(hwnd) || IsIconic(hwnd) ? SC_RESTORE : SC_MAXIMIZE;
+}
+
+static bool IsMenuCommandEnabled(HMENU menu, UINT command) {
+    const UINT state = GetMenuState(menu, command, MF_BYCOMMAND);
+    return state != static_cast<UINT>(-1) && !(state & (MF_DISABLED | MF_GRAYED));
+}
+
+bool IsSystemCommandEnabled(HWND hwnd, UINT command) {
+    HMENU menu = GetSystemMenu(hwnd, FALSE);
+    return menu && IsMenuCommandEnabled(menu, command);
+}
+
 // Runs on the window's own thread, in the message hook, with the request the
 // window has just retrieved. Window actions replace it with a message
 // for the application's own DispatchMessage to run, the way a drag does.
@@ -5619,13 +6459,16 @@ int DoubleClickTimeMs() {
 // its prompt with the hook still on the stack, and the mod could not unload
 // until it was answered. Returns whether msg is now that command.
 bool TakeWindowAction(MSG* msg, WindowAction action) {
+    if (!CanTakeAction(msg->hwnd, action)) {
+        return false;
+    }
     switch (action) {
         case WindowAction::ToggleMaximize:
             // Through the window's system menu rather than ShowWindow, so an
             // application that does its own thing with SC_MAXIMIZE keeps
             // doing it.
             msg->message = WM_SYSCOMMAND;
-            msg->wParam = IsZoomed(msg->hwnd) ? SC_RESTORE : SC_MAXIMIZE;
+            msg->wParam = MaximizeOrRestoreCommand(msg->hwnd);
             msg->lParam = 0;
             return true;
         case WindowAction::Close:
@@ -5648,25 +6491,44 @@ bool TakeWindowAction(MSG* msg, WindowAction action) {
     return false;
 }
 
-// Closing can target a normal top-level window without a frame, but still
-// respects the window class and the windows that cannot take focus.
-// The rest of the actions want a real frame, as a drag does.
 bool CanTakeAction(HWND root, WindowAction action) {
-    if (action == WindowAction::Minimize) {
-        return IsFrameWindow(root) && IsWindowEnabled(root) &&
-               (GetWindowLongPtrW(root, GWL_STYLE) & WS_MINIMIZEBOX);
-    }
-    if (action != WindowAction::Close) {
-        return IsFrameWindow(root);
-    }
-    if (!root || !IsWindow(root) || IsExcludedClass(root)) {
+    if (action == WindowAction::None || !IsWindow(root) ||
+        !IsWindowEnabled(root) || IsExcludedClass(root)) {
         return false;
     }
-    LONG_PTR style = GetWindowLongPtrW(root, GWL_STYLE);
-    LONG_PTR exStyle = GetWindowLongPtrW(root, GWL_EXSTYLE);
-    return !(style & (WS_CHILD | WS_DISABLED)) &&
-           !(exStyle & WS_EX_NOACTIVATE) &&
-           !(GetClassLongPtrW(root, GCL_STYLE) & CS_NOCLOSE);
+    const LONG_PTR style = GetWindowLongPtrW(root, GWL_STYLE);
+    const LONG_PTR exStyle = GetWindowLongPtrW(root, GWL_EXSTYLE);
+    if ((style & WS_CHILD) || (exStyle & WS_EX_NOACTIVATE)) {
+        return false;
+    }
+
+    switch (action) {
+        case WindowAction::Close: {
+            if (GetClassLongPtrW(root, GCL_STYLE) & CS_NOCLOSE) {
+                return false;
+            }
+            HMENU menu = GetSystemMenu(root, FALSE);
+            if (menu) {
+                return IsMenuCommandEnabled(menu, SC_CLOSE);
+            }
+            // Captionless apps without a system menu can still handle WM_CLOSE.
+            return !(style & WS_SYSMENU) && !IsFrameWindow(root);
+        }
+        case WindowAction::Minimize:
+            return (style & WS_MINIMIZEBOX) && !IsIconic(root) &&
+                   IsFrameWindow(root) && IsSystemCommandEnabled(root, SC_MINIMIZE);
+        case WindowAction::ToggleMaximize: {
+            const UINT command = MaximizeOrRestoreCommand(root);
+            return IsFrameWindow(root) &&
+                   (command == SC_RESTORE || (style & WS_MAXIMIZEBOX)) &&
+                   IsSystemCommandEnabled(root, command);
+        }
+        case WindowAction::ToggleTitleBar:
+            return IsFrameWindow(root);
+        case WindowAction::None:
+            return false;
+    }
+    return false;
 }
 
 // With the mouse, the window is the one under the cursor rather than the
@@ -5683,7 +6545,7 @@ bool CanTakeActionUnderCursor(HWND root, WindowAction action) {
 
 void RequestWindowAction(HWND root, WindowAction action) {
     if (!PostMessageW(root, g_msgDrag, kDragAction, (LPARAM)action)) {
-        Wh_Log(L"Action request for %p failed (%u)", root, GetLastError());
+        ModLog(L"Action request for %p failed (%u)", root, GetLastError());
     }
 }
 
@@ -5793,7 +6655,7 @@ bool HandleShortcutButton(const MSG* msg) {
         return false;  // desktop, taskbar, menus... - normal click
     }
 
-    Wh_Log(L"Shortcut on %p", root);
+    ModLog(L"Shortcut on %p", root);
     ArmWinMask(binding.win, binding.alt);
     g_swallowedShortcutButtons.set(vk);
     RequestWindowAction(root, action);
@@ -5807,37 +6669,6 @@ bool HandleShortcutButtonUp(const MSG* msg) {
     }
     g_swallowedShortcutButtons.reset(vk);
     return true;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// Spotting a double click
-//
-// Not from WM_LBUTTONDBLCLK: that one is only ever sent to windows whose
-// class asked for double clicks, so half the applications out there would
-// never see the gesture. The first click of the pair has also usually been
-// swallowed into a drag of ours by then, which is fine - a double click on a
-// title bar starts a zero-length caption drag in Windows too.
-
-thread_local DWORD g_lastPressTick;
-thread_local POINT g_lastPressPt;
-thread_local HWND g_lastPressRoot;
-
-// Takes the tick rather than reading the clock, so the rules can be tested
-// without waiting half a second for each of them.
-bool IsDoubleClickAt(HWND root, POINT pt, DWORD tick) {
-    // The double-click rectangle is a width and a height around the first
-    // click, so what each press may be off by is half of it.
-    bool together =
-        g_lastPressRoot == root && g_lastPressTick != 0 &&
-        (int)(tick - g_lastPressTick) <= DoubleClickTimeMs() &&
-        abs(pt.x - g_lastPressPt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 &&
-        abs(pt.y - g_lastPressPt.y) <= GetSystemMetrics(SM_CYDOUBLECLK) / 2;
-
-    g_lastPressPt = pt;
-    g_lastPressRoot = together ? nullptr : root;
-    // A third click starts over rather than counting as a second double one.
-    g_lastPressTick = together ? 0 : tick;
-    return together;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -5950,7 +6781,7 @@ void ScaleWindow(HWND root, int wheelDelta) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/mouse.cpp
+// Mod/Source/mouse.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // The presses no message hook gets to see.
 //
@@ -6151,7 +6982,9 @@ void RestoreUncovered(bool allThreads) {
     // window keeps the region it is given, so the saved one is handed back
     // rather than freed here.
     for (const Uncovered& u : closing) {
-        SetWindowRgn(u.hwnd, u.region, FALSE);
+        if (!SetWindowRgn(u.hwnd, u.region, FALSE) && u.region) {
+            DeleteObject(u.region);
+        }
     }
     // The patch goes once the closed hole is on the screen, and no later: a
     // drag about to start takes the window away from under it, and a patch
@@ -6166,6 +6999,11 @@ void RestoreUncovered(bool allThreads) {
 
 void RestoreAllUncovered() {
     RestoreUncovered(true);
+}
+
+bool HasUncoveredWindows() {
+    std::lock_guard lock(g_uncoveredMutex);
+    return !g_uncovered.empty() || !g_patches.empty();
 }
 
 // The press has come through, so the content can have its region back.
@@ -6439,12 +7277,13 @@ LRESULT CALLBACK TouchpadSubclassProc(HWND hwnd,
 
     if (uMsg == DM_POINTERHITTEST) {
         EndKeepingTouchpad(hwnd);
-        if (TouchpadGoesToWheel(wParam)) {
+        if (!g_uninitializing && TouchpadGoesToWheel(wParam)) {
             return DefWindowProcW(hwnd, uMsg, wParam, lParam);
         }
     } else if (uMsg == WM_NCDESTROY) {
         EndKeepingTouchpad(hwnd);
-    } else if (uMsg == g_msgDrag && wParam == kDragUntouch) {
+    } else if (uMsg == g_msgDrag && wParam == kDragUntouch &&
+               (lParam == 0 || IsModTeardownRequest(lParam))) {
         EndKeepingTouchpad(hwnd);
         return 0;
     }
@@ -6618,7 +7457,7 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/snap.cpp
+// Mod/Source/snap.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Magnetic edges while a window is being dragged, the aspect ratio held
 // while it is being resized, and the size the mouse wheel gives a window
@@ -6672,34 +7511,46 @@ constexpr UINT_PTR kSnapSubclassId = 0x48597073;  // 'Hyps'
 ////////////////////////////////////////////////////////////////////////////////
 // Geometry
 
-// How far the visible frame sits inside the window rectangle, which for a
-// window with a resize border is several pixels on three sides.
-//
-// DWM is the only one who knows, and it answers in physical pixels whatever
-// the process has been told about DPI - measured, see test/dpi_probe.cpp -
-// while GetWindowRect, GetCursorPos and the work areas are all virtualized
-// for a DPI-unaware process. In one of those, on a scaled monitor, the two
-// are not the same coordinates at all: the inset came out as 211 pixels in
-// the probe rather than 9. An inset that is not a small step inward is that
-// disagreement showing, and then it is better to work in window rectangles
-// than in wrong ones - windows line up a hair apart instead of exactly,
-// which is what the system's own snapping does anyway.
-constexpr int kMaxFrameInset = 32;
-
-RECT FrameInsetOf(HWND hwnd) {
-    RECT window{}, frame{};
-    if (!GetWindowRect(hwnd, &window) ||
-        FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &frame,
-                                     sizeof(frame)))) {
+// Compare DWM's physical bounds with a physical GetWindowRect. Scale the
+// resulting offsets using the caller's bounds for this window, so the frame
+// stays in the same screen coordinates as the caller's cursor and hit tests.
+RECT FrameInsetInWindowCoordinates(HWND hwnd, const RECT& window) {
+    RECT physicalWindow = window;
+    if (GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()) !=
+        DPI_AWARENESS_PER_MONITOR_AWARE) {
+        const auto previous = SetThreadDpiAwarenessContext(
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE);
+        if (!previous) {
+            return RECT{};
+        }
+        const bool gotWindow = GetWindowRect(hwnd, &physicalWindow);
+        SetThreadDpiAwarenessContext(previous);
+        if (!gotWindow) {
+            return RECT{};
+        }
+    }
+    const LONG physicalWidth = physicalWindow.right - physicalWindow.left;
+    const LONG physicalHeight = physicalWindow.bottom - physicalWindow.top;
+    RECT frame{};
+    if (physicalWidth <= 0 || physicalHeight <= 0 ||
+        FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS,
+                                     &frame, sizeof(frame))) ||
+        frame.left >= frame.right || frame.top >= frame.bottom) {
         return RECT{};
     }
-    RECT inset{frame.left - window.left, frame.top - window.top,
-               frame.right - window.right, frame.bottom - window.bottom};
-    bool sane = inset.left >= 0 && inset.left <= kMaxFrameInset &&
-                inset.top >= 0 && inset.top <= kMaxFrameInset &&
-                inset.right <= 0 && inset.right >= -kMaxFrameInset &&
-                inset.bottom <= 0 && inset.bottom >= -kMaxFrameInset;
-    return sane ? inset : RECT{};
+    const LONG width = window.right - window.left;
+    const LONG height = window.bottom - window.top;
+    return RECT{MulDiv(frame.left - physicalWindow.left, width, physicalWidth),
+                MulDiv(frame.top - physicalWindow.top, height, physicalHeight),
+                MulDiv(frame.right - physicalWindow.right, width, physicalWidth),
+                MulDiv(frame.bottom - physicalWindow.bottom, height, physicalHeight)};
+}
+
+RECT FrameInsetOf(HWND hwnd) {
+    RECT window{};
+    return GetWindowRect(hwnd, &window)
+               ? FrameInsetInWindowCoordinates(hwnd, window)
+               : RECT{};
 }
 
 RECT WindowToFrame(const RECT& rc, const RECT& inset) {
@@ -6718,7 +7569,7 @@ RECT VisibleFrameOf(HWND hwnd) {
     if (!GetWindowRect(hwnd, &window)) {
         return RECT{};
     }
-    return WindowToFrame(window, FrameInsetOf(hwnd));
+    return WindowToFrame(window, FrameInsetInWindowCoordinates(hwnd, window));
 }
 
 bool RangesOverlap(int aLow, int aHigh, int bLow, int bHigh) {
@@ -6755,8 +7606,8 @@ void CollectLines(const SnapState& state,
     int monitorGap = g_settings.snapMonitorGap;
     SnapMode mode = g_settings.snap;
     int reach = windowGap + limit;
-    int acrossLow = (horizontal ? frame.top : frame.left) - reach;
-    int acrossHigh = (horizontal ? frame.bottom : frame.right) + reach;
+    int acrossLow = horizontal ? frame.top : frame.left;
+    int acrossHigh = horizontal ? frame.bottom : frame.right;
 
     if (mode == SnapMode::Both || mode == SnapMode::Windows) {
         for (const RECT& other : state.windows) {
@@ -6764,7 +7615,7 @@ void CollectLines(const SnapState& state,
             int theirHigh = horizontal ? other.right : other.bottom;
             int theirAcrossLow = horizontal ? other.top : other.left;
             int theirAcrossHigh = horizontal ? other.bottom : other.right;
-            if (!RangesOverlap(acrossLow, acrossHigh, theirAcrossLow,
+            if (!RangesOverlap(acrossLow - reach, acrossHigh + reach, theirAcrossLow,
                                theirAcrossHigh)) {
                 continue;
             }
@@ -6777,6 +7628,12 @@ void CollectLines(const SnapState& state,
 
     if (mode == SnapMode::Both || mode == SnapMode::Monitor) {
         for (const RECT& work : state.monitors) {
+            int workAcrossLow = horizontal ? work.top : work.left;
+            int workAcrossHigh = horizontal ? work.bottom : work.right;
+            if (!RangesOverlap(acrossLow, acrossHigh, workAcrossLow,
+                               workAcrossHigh)) {
+                continue;
+            }
             int workLow = horizontal ? work.left : work.top;
             int workHigh = horizontal ? work.right : work.bottom;
             forLow->push_back(workLow + monitorGap);
@@ -7124,6 +7981,15 @@ LRESULT CALLBACK SnapSubclassProc(HWND hwnd,
                                   DWORD_PTR dwRefData) {
     ModRef ref;  // the image must not go away under this procedure
 
+    if (uMsg == g_msgDrag && wParam == kDragUnsnap &&
+        (lParam == 0 || IsModTeardownRequest(lParam))) {
+        EndDragSnap(hwnd);
+        return 0;
+    }
+    if (g_uninitializing && uMsg != WM_NCDESTROY) {
+        return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+    }
+
     switch (uMsg) {
         case WM_MOVING:
         case WM_SIZING: {
@@ -7173,15 +8039,17 @@ LRESULT CALLBACK SnapSubclassProc(HWND hwnd,
         case WM_DPICHANGED: {
             // The invisible border is measured in pixels, and the window has
             // just changed how big a pixel is.
+            const LRESULT result = DefSubclassProc(hwnd, uMsg, wParam, lParam);
+            const RECT inset = FrameInsetOf(hwnd);
             std::lock_guard<std::mutex> lock(g_snapMutex);
             auto it = g_snaps.find(hwnd);
             if (it != g_snaps.end()) {
-                it->second.inset = FrameInsetOf(hwnd);
+                it->second.inset = inset;
                 // And the loop's own size for the new scale is the one to go
                 // on with.
                 it->second.scaledWidth = it->second.scaledHeight = 0;
             }
-            break;
+            return result;
         }
 
         case WM_EXITSIZEMOVE:
@@ -7189,14 +8057,6 @@ LRESULT CALLBACK SnapSubclassProc(HWND hwnd,
             EndDragSnap(hwnd);
             break;
 
-        default:
-            if (uMsg == g_msgDrag && wParam == kDragUnsnap) {
-                // Sent rather than posted: the teardown taking the subclass
-                // off before the image goes away.
-                EndDragSnap(hwnd);
-                return 0;
-            }
-            break;
     }
 
     return DefSubclassProc(hwnd, uMsg, wParam, lParam);
@@ -7230,7 +8090,7 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
     SnapState state;
     state.kind = kind;
     state.source = source;
-    state.inset = FrameInsetOf(root);
+    state.inset = FrameInsetInWindowCoordinates(root, window);
     state.startFrame = WindowToFrame(window, state.inset);
 
     state.grabOffset = POINT{pt.x - window.left, pt.y - window.top};
@@ -7240,16 +8100,14 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
         CollectNeighbours(root, &state);
     }
 
-    {
-        std::lock_guard<std::mutex> lock(g_snapMutex);
-        if (!g_snaps.emplace(root, std::move(state)).second) {
-            return;  // a drag of this window is somehow still going on
-        }
+    std::lock_guard admission(g_registrationMutex);
+    std::lock_guard lock(g_snapMutex);
+    if (g_uninitializing || !g_snaps.emplace(root, std::move(state)).second) {
+        return;
     }
 
     if (!SetWindowSubclass(root, SnapSubclassProc, kSnapSubclassId, 0)) {
-        Wh_Log(L"SetWindowSubclass failed for %p", root);
-        std::lock_guard<std::mutex> lock(g_snapMutex);
+        ModLog(L"SetWindowSubclass failed for %p", root);
         g_snaps.erase(root);
     }
 }
@@ -7257,18 +8115,16 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
 // On the window's own thread: at the end of the drag, when the window dies,
 // or when the teardown asks for it.
 void EndDragSnap(HWND hwnd) {
-    bool had = false;
-    {
-        std::lock_guard<std::mutex> lock(g_snapMutex);
-        had = g_snaps.erase(hwnd) != 0;
-    }
-    if (had) {
+    std::lock_guard lock(g_snapMutex);
+    const auto it = g_snaps.find(hwnd);
+    if (it != g_snaps.end()) {
         RemoveWindowSubclass(hwnd, SnapSubclassProc, kSnapSubclassId);
+        g_snaps.erase(it);
     }
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/hooks.cpp
+// Mod/Source/hooks.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Every message an app retrieves passes through here, as does every window it
 // creates.
@@ -7320,8 +8176,22 @@ static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
 // Called for every message an application removes from its queue. Returns
 // with the message replaced by WM_NULL if it was consumed by the mod.
 void ProcessRetrievedMessage(MSG* msg) {
+    TrackModifierDoubleClickInput(msg);
     if (IsCaptionPanelWindow(msg->hwnd)) {
+        if (msg->message == WM_LBUTTONDOWN || msg->message == WM_LBUTTONDBLCLK) {
+            ResetModifierDoubleClick();
+        }
         return;
+    }
+    switch (msg->message) {
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONUP:
+        case WM_LBUTTONDBLCLK:
+        case WM_NCLBUTTONDOWN:
+        case WM_NCLBUTTONUP:
+        case WM_NCLBUTTONDBLCLK:
+            CancelCaptionPanelPressFromOtherWindow();
+            break;
     }
     ReleaseForcedLeftButton();
     RestoreHiddenAlt();
@@ -7368,8 +8238,12 @@ void ProcessRetrievedMessage(MSG* msg) {
         case WM_LBUTTONDBLCLK:
         case WM_NCLBUTTONDOWN:
         case WM_NCLBUTTONDBLCLK:
-            consumed =
-                HandleShortcutButton(msg) || HandleModifierButtonDown(msg, false);
+            consumed = HandleShortcutButton(msg);
+            if (consumed) {
+                ResetModifierDoubleClick();
+            } else {
+                consumed = HandleModifierButtonDown(msg, false);
+            }
             break;
 
         case WM_RBUTTONDOWN:
@@ -7476,11 +8350,6 @@ LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
         auto* msg = reinterpret_cast<MSG*>(lParam);
         if (!g_uninitializing) {
             ProcessRetrievedMessage(msg);
-        } else if (msg->message == g_msgDrag && msg->wParam == kDragUnfade) {
-            // The one request still taken during the teardown, which makes
-            // it itself: a dragged window put back the way it was.
-            EndDragFade(msg->hwnd);
-            msg->message = WM_NULL;
         }
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
@@ -7562,7 +8431,7 @@ void InstallMessageHookLocked(DWORD threadId) {
         hooks.getMessage =
             SetWindowsHookExW(WH_GETMESSAGE, GetMessageProc, nullptr, threadId);
         if (!hooks.getMessage) {
-            Wh_Log(L"WH_GETMESSAGE hook failed for thread %u (%u)", threadId,
+            ModLog(L"WH_GETMESSAGE hook failed for thread %u (%u)", threadId,
                    GetLastError());
         }
     }
@@ -7570,7 +8439,7 @@ void InstallMessageHookLocked(DWORD threadId) {
         hooks.callWndProc =
             SetWindowsHookExW(WH_CALLWNDPROC, CallWndProc, nullptr, threadId);
         if (!hooks.callWndProc) {
-            Wh_Log(L"WH_CALLWNDPROC hook failed for thread %u (%u)", threadId,
+            ModLog(L"WH_CALLWNDPROC hook failed for thread %u (%u)", threadId,
                    GetLastError());
         }
     }
@@ -7693,10 +8562,13 @@ HWND WINAPI CreateWindowExW_Hook(DWORD dwExStyle,
                                  HMENU hMenu,
                                  HINSTANCE hInstance,
                                  LPVOID lpParam) {
+    ModRef ref;
     HWND hwnd = CreateWindowExW_Original(dwExStyle, lpClassName, lpWindowName,
                                          dwStyle, X, Y, nWidth, nHeight,
                                          hWndParent, hMenu, hInstance, lpParam);
-    OnWindowCreated(hwnd, dwStyle);
+    if (!g_uninitializing) {
+        OnWindowCreated(hwnd, dwStyle);
+    }
     return hwnd;
 }
 
@@ -7713,33 +8585,67 @@ HWND WINAPI CreateWindowExA_Hook(DWORD dwExStyle,
                                  HMENU hMenu,
                                  HINSTANCE hInstance,
                                  LPVOID lpParam) {
+    ModRef ref;
     HWND hwnd = CreateWindowExA_Original(dwExStyle, lpClassName, lpWindowName,
                                          dwStyle, X, Y, nWidth, nHeight,
                                          hWndParent, hMenu, hInstance, lpParam);
-    OnWindowCreated(hwnd, dwStyle);
+    if (!g_uninitializing) {
+        OnWindowCreated(hwnd, dwStyle);
+    }
     return hwnd;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// src/mod.cpp
+// Mod/Source/mod.cpp
 ////////////////////////////////////////////////////////////////////////////////
 // Mod lifecycle: what Windhawk calls to load, reconfigure and unload us.
 
 std::atomic<bool> g_uninitializing;
+std::mutex g_registrationMutex;
+std::mutex g_modLogMutex;
 std::atomic<int> g_modRefCount;
+static thread_local unsigned g_runningModCallbacks;
+static thread_local bool g_callbackThreadRecorded;
+static std::mutex g_callbackThreadsMutex;
+static std::unordered_set<DWORD> g_callbackThreads;
+static std::atomic<bool> g_deferredTeardown;
+static bool g_modPinnedForTeardown;
 
-// Every thread of the mod is started here, and its handle kept for
-// Wh_ModUninit to wait on. The reference count alone is not enough: dropping
-// its reference is the last thing a thread does, but it still has the rest
-// of its function to return through, in the image.
+ModRef::ModRef() {
+    ++g_modRefCount;
+    if (!g_callbackThreadRecorded) {
+        std::lock_guard lock(g_callbackThreadsMutex);
+        g_callbackThreads.insert(GetCurrentThreadId());
+        g_callbackThreadRecorded = true;
+    }
+    duringShutdown = g_uninitializing;
+    if (!duringShutdown) {
+        ++g_runningModCallbacks;
+    }
+}
+
+ModRef::~ModRef() {
+    if (!duringShutdown) {
+        --g_runningModCallbacks;
+    }
+    --g_modRefCount;
+}
+
+// Every worker is started here and tracked by its thread handle. Dropping
+// its reference is the last thing a worker does before returning, so only
+// a signaled handle proves that it's left the image.
 std::mutex g_threadsMutex;
 std::vector<HANDLE> g_threads;
 
 bool StartModThread(LPTHREAD_START_ROUTINE proc, void* param, DWORD* threadId) {
+    std::lock_guard admission(g_registrationMutex);
+    if (g_uninitializing) {
+        return false;
+    }
     g_modRefCount++;  // the thread's own, dropped as it ends
     HANDLE thread = CreateThread(nullptr, 0, proc, param, 0, threadId);
     if (!thread) {
-        Wh_Log(L"CreateThread failed (%u)", GetLastError());
+        ModLog(L"CreateThread failed (%u)", GetLastError());
         g_modRefCount--;
         return false;
     }
@@ -7759,6 +8665,13 @@ bool StartModThread(LPTHREAD_START_ROUTINE proc, void* param, DWORD* threadId) {
     return true;
 }
 
+static bool ModThreadsStopped() {
+    std::lock_guard lock(g_threadsMutex);
+    return std::all_of(g_threads.begin(), g_threads.end(), [](HANDLE thread) {
+        return WaitForSingleObject(thread, 0) == WAIT_OBJECT_0;
+    });
+}
+
 void JoinModThreads() {
     std::vector<HANDLE> threads;
     {
@@ -7771,27 +8684,176 @@ void JoinModThreads() {
     }
 }
 
-// Has the window's own thread carry out a teardown request, and waits for it.
-// A subclass procedure left behind in an unmapped image crashes its
-// application the next time the window gets a message, so a window that does
-// not answer is tried again, and then waited for: hanging the unload is bad,
-// crashing the app is worse.
-void SendTeardown(HWND hwnd, UINT message, WPARAM wParam) {
-    for (int attempt = 0; attempt < 3; attempt++) {
-        DWORD_PTR result;
-        if (SendMessageTimeoutW(hwnd, message, wParam, 0,
-                                SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &result)) {
-            return;
+HANDLE CreateModReadyEvent(HANDLE* workerReady) {
+    HANDLE callerReady = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!callerReady) {
+        return nullptr;
+    }
+    HANDLE process = GetCurrentProcess();
+    if (!DuplicateHandle(process, callerReady, process, workerReady,
+                         EVENT_MODIFY_STATE, FALSE, 0)) {
+        CloseHandle(callerReady);
+        return nullptr;
+    }
+    return callerReady;
+}
+
+struct WindowTeardown {
+    HWND hwnd;
+    UINT message;
+    WPARAM action;
+};
+
+static std::vector<WindowTeardown> PendingWindowTeardowns() {
+    std::vector<WindowTeardown> pending;
+    const auto append = [&](const std::vector<HWND>& windows, UINT message,
+                            WPARAM action) {
+        for (HWND hwnd : windows) {
+            DWORD pid = 0;
+            if (GetWindowThreadProcessId(hwnd, &pid) &&
+                pid == GetCurrentProcessId()) {
+                pending.push_back({hwnd, message, action});
+            }
+        }
+    };
+    append(SnapshotFadedWindows(), g_msgDrag, kDragUnfade);
+    append(SnapshotSnappedWindows(), g_msgDrag, kDragUnsnap);
+    append(SnapshotTouchpadWindows(), g_msgDrag, kDragUntouch);
+    append(SnapshotFramelessWindows(), g_msgFrameless, kActionShow);
+    return pending;
+}
+
+static LPARAM TeardownToken() {
+    // Both message IDs are shared across mod versions and processes. A late
+    // cleanup belongs only to the copy that requested it.
+    return reinterpret_cast<LPARAM>(&g_uninitializing);
+}
+
+bool IsModTeardownRequest(LPARAM token) {
+    // A sent message can arrive inside a modal loop or a reentrant window
+    // procedure while an earlier callback on this thread is still mutating
+    // the same window. Retry after that callback has returned.
+    return MatchesModTeardownToken(token) && g_runningModCallbacks == 0;
+}
+
+bool MatchesModTeardownToken(LPARAM token) {
+    return token == TeardownToken() && g_uninitializing;
+}
+
+static void SendWindowTeardown(const WindowTeardown& request, DWORD timeout) {
+    DWORD pid = 0;
+    if (!GetWindowThreadProcessId(request.hwnd, &pid) ||
+        pid != GetCurrentProcessId()) {
+        return;
+    }
+    SendMessageTimeoutW(request.hwnd, request.message, request.action,
+                        TeardownToken(),
+                        SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
+                        timeout, nullptr);
+}
+
+static BOOL CALLBACK RememberCallbackThreadWindow(HWND hwnd, LPARAM output) {
+    *reinterpret_cast<HWND*>(output) = hwnd;
+    return FALSE;
+}
+
+static HWND FindCallbackThreadWindow(DWORD thread) {
+    HWND window = nullptr;
+    EnumThreadWindows(thread, RememberCallbackThreadWindow,
+                      reinterpret_cast<LPARAM>(&window));
+    if (window) {
+        return window;
+    }
+    for (HWND candidate = nullptr;
+         (candidate = FindWindowExW(HWND_MESSAGE, candidate, nullptr, nullptr));) {
+        if (GetWindowThreadProcessId(candidate, nullptr) == thread) {
+            return candidate;
         }
     }
-    if (IsWindow(hwnd)) {
-        Wh_Log(L"Waiting for %p to answer (%u)", hwnd, GetLastError());
-        SendMessageW(hwnd, message, wParam, 0);
+    return nullptr;
+}
+
+static bool AcknowledgeCallbackReturns(DWORD start, DWORD budget) {
+    std::vector<DWORD> threads;
+    {
+        std::lock_guard lock(g_callbackThreadsMutex);
+        threads.assign(g_callbackThreads.begin(), g_callbackThreads.end());
     }
+    for (DWORD id : threads) {
+        if (id == GetCurrentThreadId()) {
+            continue;
+        }
+        HANDLE thread = OpenThread(SYNCHRONIZE | THREAD_QUERY_LIMITED_INFORMATION, FALSE, id);
+        if (!thread) {
+            if (GetLastError() == ERROR_INVALID_PARAMETER) {
+                continue;  // the thread exited
+            }
+            return false;
+        }
+        const DWORD process = GetProcessIdOfThread(thread);
+        if (WaitForSingleObject(thread, 0) == WAIT_OBJECT_0 ||
+            (process && process != GetCurrentProcessId())) {
+            CloseHandle(thread);
+            continue;
+        }
+        const HWND window = process ? FindCallbackThreadWindow(id) : nullptr;
+        const DWORD elapsed = GetTickCount() - start;
+        // The last ModRef decrement precedes the callback's return. An owner
+        // that processes this message after the count reached zero has left
+        // that epilogue. Without an acknowledgment, take the retained path.
+        const bool acknowledged = window && elapsed < budget &&
+            GetWindowThreadProcessId(window, nullptr) == id &&
+            SendMessageTimeoutW(window, WM_NULL, 0, 0,
+                                SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
+                                std::min<DWORD>(50, budget - elapsed), nullptr);
+        const bool exited = WaitForSingleObject(thread, 0) == WAIT_OBJECT_0;
+        CloseHandle(thread);
+        if (!acknowledged && !exited) {
+            return false;
+        }
+    }
+    return g_modRefCount == 0;
+}
+
+static void FinishWindowTeardown() {
+    for (;;) {
+        const auto pending = PendingWindowTeardowns();
+        if (pending.empty()) {
+            break;
+        }
+        for (const WindowTeardown& request : pending) {
+            SendWindowTeardown(request, 50);
+        }
+        Sleep(100);
+    }
+    RestoreAllUncovered();
+    while (g_modRefCount != 0) {
+        Sleep(100);
+    }
+    JoinModThreads();
+    while (!UnregisterCaptionPanelClass()) {
+        Sleep(100);
+    }
+}
+
+static DWORD WINAPI DeferredWindowTeardownThread(void*) {
+    FinishWindowTeardown();
+    g_deferredTeardown = false;
+    return 0;
 }
 
 BOOL Wh_ModInit() {
     Wh_Log(L"Init");
+
+    if (g_deferredTeardown) {
+        Wh_Log(L"The previous instance is still restoring a window");
+        return FALSE;
+    }
+    if (g_modPinnedForTeardown) {
+        Wh_Log(L"Restart this process before loading the same mod build again");
+        return FALSE;
+    }
+    g_uninitializing = false;
 
     g_msgFrameless = RegisterWindowMessageW(L"HyprlandWindows_" WH_MOD_ID);
     g_msgDrag = RegisterWindowMessageW(L"HyprlandWindowsDrag_" WH_MOD_ID);
@@ -7840,16 +8902,14 @@ void Wh_ModBeforeUninit() {
 
     // Before anything else, so that nothing installs a hook or subclasses a
     // window behind the teardown's back.
-    g_uninitializing = true;
+    {
+        std::lock_guard admission(g_registrationMutex);
+        std::lock_guard logging(g_modLogMutex);
+        g_uninitializing = true;
+    }
 
-    // A window being dragged is put back while the hook that does it is
-    // still there.
-    UnfadeDraggedWindows();
-
-    // Take our hook procedures out before the DLL goes away, and give content
-    // a press was going through its region back.
+    // Take our hook procedures out before the DLL goes away.
     RemoveMessageHooks();
-    RestoreAllUncovered();
     ShutdownKeyboardServer();
     ShutdownDesktopThread();
 
@@ -7858,19 +8918,32 @@ void Wh_ModBeforeUninit() {
     FinishBorderFades();
     RestoreAllBorderColors();
 
-    // A drag has a subclass of ours on its window, and one whose loop never
-    // ended keeps it. Like the title bars below, it comes off on the window's
-    // own thread.
-    for (HWND hwnd : SnapshotSnappedWindows()) {
-        SendTeardown(hwnd, g_msgDrag, kDragUnsnap);
+    // Let responsive owners restore their windows now. The deadline covers
+    // the sweep as a whole, even if a process owns many blocked windows.
+    constexpr DWORD waitBudget = 200;
+    const DWORD start = GetTickCount();
+    for (const WindowTeardown& request : PendingWindowTeardowns()) {
+        const DWORD elapsed = GetTickCount() - start;
+        const bool sameThread = GetWindowThreadProcessId(request.hwnd, nullptr) ==
+                                GetCurrentThreadId();
+        if (sameThread || elapsed < waitBudget) {
+            const DWORD timeout = sameThread ? 0 : std::min<DWORD>(50, waitBudget - elapsed);
+            SendWindowTeardown(request, timeout);
+        }
     }
-    for (HWND hwnd : SnapshotTouchpadWindows()) {
-        SendTeardown(hwnd, g_msgDrag, kDragUntouch);
+    for (const WindowTeardown& request : PendingWindowTeardowns()) {
+        DWORD pid = 0;
+        const DWORD owner = GetWindowThreadProcessId(request.hwnd, &pid);
+        Wh_Log(L"Window %p (thread %u) still needs owner-thread cleanup",
+               request.hwnd, owner);
+        // A responsive owner may be inside one of our modal loops. Let every
+        // owner see the shutdown token even if the bounded sweep ran out of
+        // time before it could send to this window.
+        if (owner && owner != GetCurrentThreadId() && pid == GetCurrentProcessId()) {
+            SendNotifyMessageW(request.hwnd, request.message, request.action,
+                               TeardownToken());
+        }
     }
-    for (HWND hwnd : SnapshotFramelessWindows()) {
-        SendTeardown(hwnd, g_msgFrameless, kActionShow);
-    }
-    UnregisterCaptionPanelClass();
 }
 
 void Wh_ModUninit() {
@@ -7879,23 +8952,71 @@ void Wh_ModUninit() {
     ChangeWindowMessageFilter(g_msgFrameless, MSGFLT_REMOVE);
     ChangeWindowMessageFilter(g_msgDrag, MSGFLT_REMOVE);
 
-    // UnhookWindowsHookEx does not wait for a hook procedure that is running
-    // on another thread, and the resize watcher is a thread of ours, so the
-    // image can only be let go once both are done with it.
-    while (g_modRefCount > 0) {
-        Sleep(100);
+    // Let workers that were already asked to stop return normally. A GUI
+    // callback can be inside an application's procedure and never return,
+    // so the engine gets a bounded wait even if all subclasses are detached.
+    constexpr DWORD waitBudget = 200;
+    const DWORD start = GetTickCount();
+    do {
+        if (g_modRefCount == 0 && ModThreadsStopped() &&
+            PendingWindowTeardowns().empty() && !HasUncoveredWindows() &&
+            UnregisterCaptionPanelClass() && AcknowledgeCallbackReturns(start, waitBudget)) {
+            JoinModThreads();
+            return;
+        }
+        Sleep(10);
+    } while (GetTickCount() - start < waitBudget);
+
+    // Windhawk can now release its image reference and engine context. A
+    // callback on an unresponsive GUI thread may still have to return through
+    // this image after dropping its last reference count in a destructor.
+    // Only the exceptional path pins the DLL, until the process exits.
+    const auto address = reinterpret_cast<LPCWSTR>(&DeferredWindowTeardownThread);
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            address, &module)) {
+        Wh_Log(L"Cannot locate the mod image (%u)", GetLastError());
+        FinishWindowTeardown();
+        return;
     }
-    JoinModThreads();
+    if (module != GetModuleHandleW(nullptr)) {
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                    GET_MODULE_HANDLE_EX_FLAG_PIN,
+                                address, &module)) {
+            Wh_Log(L"Cannot retain the mod image (%u)", GetLastError());
+            FinishWindowTeardown();
+            return;
+        }
+        g_modPinnedForTeardown = true;
+        Wh_Log(L"The mod image stays mapped until the process exits");
+    }
+    g_deferredTeardown = true;
+    HANDLE thread = CreateThread(nullptr, 0, DeferredWindowTeardownThread,
+                                 nullptr, 0, nullptr);
+    if (thread) {
+        CloseHandle(thread);
+        return;
+    }
+
+    // The requests already queued may still be handled. Without a worker to
+    // confirm completion, keep the reference and reject reloading this copy.
+    Wh_Log(L"Cannot start deferred window cleanup (%u); retaining the image",
+           GetLastError());
 }
 
 void Wh_ModSettingsChanged() {
     Wh_Log(L"SettingsChanged");
 
     bool wasHidingByDefault = g_settings.hideByDefault;
+    const MenuBarMode previousMenuBarMode = g_settings.menuBarMode;
     LoadSettings();
 
     for (HWND hwnd : SnapshotFramelessWindows()) {
         ApplyCorners(hwnd);
+        if (previousMenuBarMode != g_settings.menuBarMode) {
+            RequestFrameless(hwnd, kActionRefreshMenu);
+        }
     }
     // Which windows the border colors apply to is a setting of its own, so
     // this goes over all of them rather than over the frameless ones.

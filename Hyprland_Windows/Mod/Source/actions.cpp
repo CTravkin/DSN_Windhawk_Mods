@@ -38,6 +38,20 @@ int DoubleClickTimeMs() {
     return configured > 0 ? configured : (int)GetDoubleClickTime();
 }
 
+static UINT MaximizeOrRestoreCommand(HWND hwnd) {
+    return IsZoomed(hwnd) || IsIconic(hwnd) ? SC_RESTORE : SC_MAXIMIZE;
+}
+
+static bool IsMenuCommandEnabled(HMENU menu, UINT command) {
+    const UINT state = GetMenuState(menu, command, MF_BYCOMMAND);
+    return state != static_cast<UINT>(-1) && !(state & (MF_DISABLED | MF_GRAYED));
+}
+
+bool IsSystemCommandEnabled(HWND hwnd, UINT command) {
+    HMENU menu = GetSystemMenu(hwnd, FALSE);
+    return menu && IsMenuCommandEnabled(menu, command);
+}
+
 // Runs on the window's own thread, in the message hook, with the request the
 // window has just retrieved. Window actions replace it with a message
 // for the application's own DispatchMessage to run, the way a drag does.
@@ -45,13 +59,16 @@ int DoubleClickTimeMs() {
 // its prompt with the hook still on the stack, and the mod could not unload
 // until it was answered. Returns whether msg is now that command.
 bool TakeWindowAction(MSG* msg, WindowAction action) {
+    if (!CanTakeAction(msg->hwnd, action)) {
+        return false;
+    }
     switch (action) {
         case WindowAction::ToggleMaximize:
             // Through the window's system menu rather than ShowWindow, so an
             // application that does its own thing with SC_MAXIMIZE keeps
             // doing it.
             msg->message = WM_SYSCOMMAND;
-            msg->wParam = IsZoomed(msg->hwnd) ? SC_RESTORE : SC_MAXIMIZE;
+            msg->wParam = MaximizeOrRestoreCommand(msg->hwnd);
             msg->lParam = 0;
             return true;
         case WindowAction::Close:
@@ -74,25 +91,44 @@ bool TakeWindowAction(MSG* msg, WindowAction action) {
     return false;
 }
 
-// Closing can target a normal top-level window without a frame, but still
-// respects the window class and the windows that cannot take focus.
-// The rest of the actions want a real frame, as a drag does.
 bool CanTakeAction(HWND root, WindowAction action) {
-    if (action == WindowAction::Minimize) {
-        return IsFrameWindow(root) && IsWindowEnabled(root) &&
-               (GetWindowLongPtrW(root, GWL_STYLE) & WS_MINIMIZEBOX);
-    }
-    if (action != WindowAction::Close) {
-        return IsFrameWindow(root);
-    }
-    if (!root || !IsWindow(root) || IsExcludedClass(root)) {
+    if (action == WindowAction::None || !IsWindow(root) ||
+        !IsWindowEnabled(root) || IsExcludedClass(root)) {
         return false;
     }
-    LONG_PTR style = GetWindowLongPtrW(root, GWL_STYLE);
-    LONG_PTR exStyle = GetWindowLongPtrW(root, GWL_EXSTYLE);
-    return !(style & (WS_CHILD | WS_DISABLED)) &&
-           !(exStyle & WS_EX_NOACTIVATE) &&
-           !(GetClassLongPtrW(root, GCL_STYLE) & CS_NOCLOSE);
+    const LONG_PTR style = GetWindowLongPtrW(root, GWL_STYLE);
+    const LONG_PTR exStyle = GetWindowLongPtrW(root, GWL_EXSTYLE);
+    if ((style & WS_CHILD) || (exStyle & WS_EX_NOACTIVATE)) {
+        return false;
+    }
+
+    switch (action) {
+        case WindowAction::Close: {
+            if (GetClassLongPtrW(root, GCL_STYLE) & CS_NOCLOSE) {
+                return false;
+            }
+            HMENU menu = GetSystemMenu(root, FALSE);
+            if (menu) {
+                return IsMenuCommandEnabled(menu, SC_CLOSE);
+            }
+            // Captionless apps without a system menu can still handle WM_CLOSE.
+            return !(style & WS_SYSMENU) && !IsFrameWindow(root);
+        }
+        case WindowAction::Minimize:
+            return (style & WS_MINIMIZEBOX) && !IsIconic(root) &&
+                   IsFrameWindow(root) && IsSystemCommandEnabled(root, SC_MINIMIZE);
+        case WindowAction::ToggleMaximize: {
+            const UINT command = MaximizeOrRestoreCommand(root);
+            return IsFrameWindow(root) &&
+                   (command == SC_RESTORE || (style & WS_MAXIMIZEBOX)) &&
+                   IsSystemCommandEnabled(root, command);
+        }
+        case WindowAction::ToggleTitleBar:
+            return IsFrameWindow(root);
+        case WindowAction::None:
+            return false;
+    }
+    return false;
 }
 
 // With the mouse, the window is the one under the cursor rather than the
@@ -109,7 +145,7 @@ bool CanTakeActionUnderCursor(HWND root, WindowAction action) {
 
 void RequestWindowAction(HWND root, WindowAction action) {
     if (!PostMessageW(root, g_msgDrag, kDragAction, (LPARAM)action)) {
-        Wh_Log(L"Action request for %p failed (%u)", root, GetLastError());
+        ModLog(L"Action request for %p failed (%u)", root, GetLastError());
     }
 }
 
@@ -219,7 +255,7 @@ bool HandleShortcutButton(const MSG* msg) {
         return false;  // desktop, taskbar, menus... - normal click
     }
 
-    Wh_Log(L"Shortcut on %p", root);
+    ModLog(L"Shortcut on %p", root);
     ArmWinMask(binding.win, binding.alt);
     g_swallowedShortcutButtons.set(vk);
     RequestWindowAction(root, action);
@@ -233,37 +269,6 @@ bool HandleShortcutButtonUp(const MSG* msg) {
     }
     g_swallowedShortcutButtons.reset(vk);
     return true;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// Spotting a double click
-//
-// Not from WM_LBUTTONDBLCLK: that one is only ever sent to windows whose
-// class asked for double clicks, so half the applications out there would
-// never see the gesture. The first click of the pair has also usually been
-// swallowed into a drag of ours by then, which is fine - a double click on a
-// title bar starts a zero-length caption drag in Windows too.
-
-thread_local DWORD g_lastPressTick;
-thread_local POINT g_lastPressPt;
-thread_local HWND g_lastPressRoot;
-
-// Takes the tick rather than reading the clock, so the rules can be tested
-// without waiting half a second for each of them.
-bool IsDoubleClickAt(HWND root, POINT pt, DWORD tick) {
-    // The double-click rectangle is a width and a height around the first
-    // click, so what each press may be off by is half of it.
-    bool together =
-        g_lastPressRoot == root && g_lastPressTick != 0 &&
-        (int)(tick - g_lastPressTick) <= DoubleClickTimeMs() &&
-        abs(pt.x - g_lastPressPt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 &&
-        abs(pt.y - g_lastPressPt.y) <= GetSystemMetrics(SM_CYDOUBLECLK) / 2;
-
-    g_lastPressPt = pt;
-    g_lastPressRoot = together ? nullptr : root;
-    // A third click starts over rather than counting as a second double one.
-    g_lastPressTick = together ? 0 : tick;
-    return together;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

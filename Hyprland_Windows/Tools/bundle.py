@@ -10,10 +10,10 @@ Because every cross-file declaration is in common.h, the concatenation order
 does not affect correctness - it is fixed only so the output is reproducible
 and reads top-down.
 
-    python tools/bundle.py                  -> build/<id>.wh.cpp
-    python tools/bundle.py -o dist          -> dist/<id>.wh.cpp
-    python tools/bundle.py --print-name     -> just print the output file name
-    python tools/bundle.py --print-version  -> just print @version
+    python Tools/bundle.py                  -> build/<id>.wh.cpp
+    python Tools/bundle.py -o dist          -> dist/<id>.wh.cpp
+    python Tools/bundle.py --print-name     -> just print the output file name
+    python Tools/bundle.py --print-version  -> just print @version
 """
 
 from __future__ import annotations
@@ -101,16 +101,16 @@ def bundle() -> tuple[str, str, str]:
     parts = [
         metadata.rstrip("\n"),
         "",
-        "// Assembled by tools/bundle.py from the modules in src/ -",
+        "// Assembled by Tools/bundle.py from the modules in Mod/Source/ -",
         "// https://github.com/HiWord9/hyprland-windows",
         "",
-        banner("src/common.h"),
+        banner("Mod/Source/common.h"),
         strip_scaffolding(HEADER.read_text(encoding="utf-8")),
     ]
     for name in MODULES:
         parts += [
             "",
-            banner(f"src/{name}"),
+            banner(f"Mod/Source/{name}"),
             strip_scaffolding((SRC / name).read_text(encoding="utf-8")),
         ]
 
