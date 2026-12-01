@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.3.1
+// @version         1.3.2
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 115
+// Build: 116
 
 // ==WindhawkModReadme==
 /*
@@ -102,18 +102,18 @@ feedback is welcome.
 /*
 - drag:
   - modifier: win
-    $name: Modifier key
+    $name: Drag modifier
     $description: >-
-      Hold it and drag with the left mouse button to move a window, or with
-      the right one to resize it
+      Hold this key and drag with the left mouse button to move a window or
+      the right button to resize it
     $options:
     - win: Win (Super)
     - alt: Alt
   - keepAspect: shift
-    $name: Keep the shape while resizing
+    $name: Keep aspect ratio
     $description: >-
-      Hold this key while resizing to keep the window's proportions. The
-      magnet steps aside while it is held.
+      Hold this key while resizing to keep the window's proportions and
+      temporarily disable magnetic edges
     $options:
     - shift: Shift
     - ctrl: Ctrl
@@ -121,168 +121,158 @@ feedback is welcome.
     - none: Off
   - translucency: fade
     $name: Translucency while dragging
-    $description: >-
-      Fade a window to translucent while it is dragged, the way Hyprland does
+    $description: Choose which gestures use the opacity and fade times below
     $options:
-    - fade: While moving and while resizing
-    - move: While moving only
-    - opaque: Never
+    - fade: Moving and resizing
+    - move: Moving only
+    - opaque: Off
   - opacity: 85
     $name: Opacity while dragging
-    $description: In percent - 100 is fully opaque, 10 is barely there
+    $description: Window opacity from 10% (nearly transparent) to 100% (fully opaque)
   - fadeIn: 120
     $name: Fade-in time
-    $description: How long the window takes to fade, in milliseconds
+    $description: Time in milliseconds to reach the selected opacity when a drag starts
   - fadeOut: 60
     $name: Fade-out time
-    $description: How long it takes to come back once the drag ends, in milliseconds
+    $description: Time in milliseconds to restore the original opacity when a drag ends
   - click: auto
-    $name: Modifier + click without moving
+    $name: Modifier + click without dragging
     $options:
-    - auto: Goes to the app with Alt, grabs the window with Win
-    - app: Goes to the app
-    - window: Grabs the window
+    - auto: Pass the click to the app with Alt or grab the window with Win
+    - app: Pass the click to the app
+    - window: Grab the window
   - wheel: true
-    $name: Modifier + mouse wheel
+    $name: Resize with modifier + mouse wheel
     $description: >-
-      Turning the wheel over a window with the modifier key held makes it
-      larger or smaller
+      Hold the drag modifier and scroll over a window to resize it
   - wheelStep: 10
-    $name: Mouse wheel step
-    $description: How much larger or smaller each notch makes the window, in percent
+    $name: Wheel resize step
+    $description: Resize step per wheel notch, as a percentage
   - wheelAround: center
-    $name: What the mouse wheel scales around
+    $name: Wheel resize anchor
+    $description: Point that stays in place as the wheel resizes the window
     $options:
-    - center: >-
-        The window's center - and while it is dragged, the point the cursor
-        holds it by
-    - cursor: The cursor
-    - centerAlways: The window's center, even while it is dragged
+    - center: Window center (grab point while dragging)
+    - cursor: Pointer (grab point while dragging)
+    - centerAlways: Window center at all times
   - leftResize: false
-    $name: Resize with the left button too
+    $name: Resize with the left mouse button
     $description: >-
-      With the other one of Win and Alt held as well, dragging with the left
-      button resizes the window instead of moving it - for a touchpad, where
-      the right button can't be held down through a drag. Not while Alt is
-      also the key for keeping the shape or for the magnet.
+      Hold Win and Alt and drag with the left button to resize, leaving Alt
+      unassigned to aspect ratio or snapping if Win is the drag modifier
   $name: Moving and resizing
 - snap:
   - mode: both
-    $name: Magnetic edges
+    $name: Snap targets
     $description: >-
-      A window being moved or resized sticks to the edges of other windows and
-      of the screen when it comes close, the way a floating window does in
-      Hyprland
+      Snap a window to nearby edges while moving or resizing it
     $options:
-    - both: To other windows and to the screen
-    - windows: To other windows only
-    - monitor: To the screen only
+    - both: Window and screen edges
+    - windows: Window edges only
+    - monitor: Screen edges only
     - none: Off
   - modifier: ctrl
-    $name: Extra key
+    $name: Magnetic edges modifier
     $description: >-
-      A key held along with the modifier key, so that edges are only magnetic
-      when you want them to be
+      Hold this key with the drag modifier to control when edges snap
     $options:
     - ctrl: Ctrl
     - shift: Shift
     - alt: Alt
-    - none: No extra key - always magnetic
+    - none: Snap without an extra key
   - modifierWhen: hold
-    $name: What the extra key does
+    $name: When to snap
     $options:
-    - hold: The edges are magnetic only while it is held
-    - suppress: The edges are magnetic unless it is held
+    - hold: While the magnetic edges modifier is held
+    - suppress: Unless the magnetic edges modifier is held
   - distance: 12
-    $name: Magnet strength
-    $description: How close an edge has to come before it sticks, in pixels at 100% scaling
+    $name: Snap distance
+    $description: Maximum distance between edges for snapping, in pixels at 100% scaling
   - windowGap: 0
     $name: Gap between windows
-    $description: Room left between windows that stick together, in pixels
+    $description: Gap in pixels after snapping to another window
   - monitorGap: 0
-    $name: Gap at the screen edge
-    $description: Room left at the edge of the screen, in pixels
+    $name: Gap at screen edges
+    $description: Gap in pixels after snapping to a screen edge
   $name: Magnetic edges
 - gestures:
   - doubleClickAction: maximize
-    $name: Modifier + double click
+    $name: Modifier + double-click action
     $description: >-
-      What a double click with the modifier key held does to the window under
-      the cursor - handy once there is no title bar left to double click
+      Double-click a window while holding the drag modifier to run the selected action
     $options:
-    - maximize: Maximize the window, or restore it
+    - maximize: Maximize or restore the window
     - minimize: Minimize the window
-    - titleBar: Hide the window's title bar, or bring it back
+    - titleBar: Hide or restore the title bar
     - close: Close the window
-    - none: Nothing
+    - none: Do nothing
   - doubleClickTime: 0
-    $name: Double click speed
+    $name: Double-click interval
     $description: >-
-      How long the second click may take, in milliseconds. 0 follows the
-      Windows mouse settings.
+      Maximum time between clicks in milliseconds, with 0 using the Windows mouse setting
   - shortcut: Win+MButton
-    $name: Window shortcut
+    $name: Single window shortcut
     $description: >-
-      A mouse button acts on the window under the cursor, a key on the focused
-      one - for example Win+MButton, Alt+XButton1 or Win+Q. A key wins over a
-      Windows shortcut on the same keys, such as Win+W. "none" turns it off.
+      Keyboard shortcuts target the focused window and mouse shortcuts target
+      the window under the pointer, with "none" turning the shortcut off
   - shortcutAction: close
-    $name: What the window shortcut does
+    $name: Single window shortcut action
     $options:
     - close: Close the window
-    - maximize: Maximize the window, or restore it
+    - maximize: Maximize or restore the window
     - minimize: Minimize the window
-    - titleBar: Hide the window's title bar, or bring it back
-    - none: Nothing
+    - titleBar: Hide or restore the title bar
+    - none: Do nothing
   - useShortcutList: false
     $name: Use additional shortcuts
     $description: >-
-      Use the list below. An empty list disables these shortcuts. Turn this
-      setting off to use the single window shortcut above.
+      Switch from the single shortcut to the list below, with an empty list
+      turning window shortcuts off
   - shortcuts:
     - - shortcut: ""
         $name: Shortcut
-        $description: A key or mouse button with optional modifiers, such as Alt+Q or Win+MButton.
       - action: none
         $name: Action
         $options:
         - close: Close the window
-        - maximize: Maximize the window, or restore it
+        - maximize: Maximize or restore the window
         - minimize: Minimize the window
-        - titleBar: Hide the window's title bar, or bring it back
-        - none: Nothing
+        - titleBar: Hide or restore the title bar
+        - none: Do nothing
     $name: Additional shortcuts
-    $description: The first matching shortcut in the list takes priority.
+    $description: >-
+      Keyboard shortcuts such as Alt+Q act on the focused window and mouse
+      shortcuts such as Win+MButton act on the window under the pointer, with
+      the first matching entry taking priority
   $name: Gestures
 - titleBar:
   - hotkey: Ctrl+Alt+H
-    $name: Hotkey
+    $name: Title bar shortcut
     $description: >-
-      Hides or restores the title bar of the focused window, for example
-      Ctrl+Alt+H or Win+Shift+T. It wins over a Windows shortcut on the same
-      keys. "none" turns it off.
+      Keyboard shortcut for hiding or restoring the focused window's title bar,
+      with "none" turning it off
   - hideByDefault: false
     $name: Hide title bars by default
     $description: >-
-      Every new window opens without a title bar; the hotkey brings it back
+      Hide title bars on eligible new windows outside the exception list, with
+      the title bar shortcut available to restore them
   - exclude:
     - mspaint.exe
     - SnippingTool.exe
-    $name: Keep the title bar in these programs
+    $name: Apps excluded from automatic hiding
     $description: >-
-      By file name. Paint and the Snipping Tool are here because Win + mouse
-      can't move them, which leaves nothing to grab them by without a title
-      bar.
+      Enter the executable names of apps that should keep their title bars
+      when automatic hiding is enabled
   - menuBar: hide
-    $name: Windows with a menu bar
-    $description: What to do with windows that have a classic menu bar (File, Edit, ...)
+    $name: Windows with a classic menu bar
+    $description: Choose which bars stay visible in windows with menus like File and Edit
     $options:
-    - hide: Hide the menu bar too (Alt / F10 still reach it)
-    - keepMenu: Keep the menu bar, remove only the title bar
-    - skip: Don't touch such windows
+    - hide: Hide both bars (use Alt or F10 to open the menu)
+    - keepMenu: Keep the menu bar
+    - skip: Keep both bars
   - corners: default
-    $name: Corners
-    $description: Of windows whose title bar is hidden
+    $name: Window corners
+    $description: Corner style for windows with a hidden title bar
     $options:
     - default: System default
     - round: Rounded
@@ -291,41 +281,37 @@ feedback is welcome.
   - topEdgeResize: false
     $name: Resize from the top edge
     $description: >-
-      The top few pixels of the window become a resize handle, like the other
-      edges - at the cost of whatever the app draws there
+      Use the top few pixels as a resize handle when the title bar is hidden,
+      taking precedence over app controls in that strip
   $name: Title bar
 - border:
   - active: ""
-    $name: Active window
-    $description: >-
-      "#RRGGBB" for a color, "accent" for the Windows accent color, "none" for
-      no border, empty for the system default
+    $name: Active window border
   - inactive: ""
-    $name: Inactive windows
-    $description: The same, for every other window
+    $name: Inactive window border
   - framelessOnly: false
     $name: Only windows with a hidden title bar
-    $description: Off, the colors go to every window with a frame
+    $description: Turn this off to apply the colors to all framed windows
   - fadeDuration: 150
-    $name: Fade time
+    $name: Border color fade time
     $description: >-
-      How long the color takes to change when a window gains or loses focus,
-      in milliseconds. 0 changes it at once.
+      Time in milliseconds for the color to change when focus moves, with 0 for
+      an instant change
   $name: Border colors
+  $description: >-
+    Use #RRGGBB for a custom color, "accent" for the Windows accent color,
+    "none" for no border or a blank field for the system default
 - desktops:
   - winTab: true
-    $name: Win+Tab switches desktops
+    $name: Switch desktops with Win+Tab
     $description: >-
-      Win+Tab goes to the next virtual desktop that has windows on it, at once,
-      and Win+Shift+Tab to the previous one - round and round, the way Alt+Tab
-      goes round windows. Task View, which Win+Tab opens in Windows, is on
-      Win+Ctrl+Tab then. Off, Win+Tab is left alone.
+      Use Win+Tab and Win+Shift+Tab to cycle between desktops that have windows
+      and Win+Ctrl+Tab to open Task View
   - toEmpty: true
-    $name: With nowhere to go, an empty desktop
+    $name: Switch to an empty desktop
     $description: >-
-      While no other desktop has windows, Win+Tab goes to an empty one - a new
-      one, if there is no other desktop at all, which stays like one made with
-      Win+Ctrl+D. Off, Win+Tab opens Task View then.
+      When no other desktop has windows, switch to an empty desktop and create
+      one if needed, or open Task View when this setting is off
   $name: Virtual desktops
 */
 // ==/WindhawkModSettings==
