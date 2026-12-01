@@ -281,6 +281,7 @@ constexpr UINT_PTR kSubclassId = 0x48597072;  // 'Hypr'
 constexpr DWORD_PTR kRefKeepMenu = 1;
 
 bool IsFrameless(HWND hwnd);
+void TrackFramelessEdgeChild(HWND child);
 void MarkDwmTouched(HWND hwnd);
 bool IsDwmTouched(HWND hwnd);
 std::vector<HWND> SnapshotFramelessWindows();

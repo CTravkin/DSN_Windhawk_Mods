@@ -273,6 +273,7 @@ static std::atomic<int> g_fadeMinAlpha;
 // release that ends a resize can be on its way during that gap, and the test
 // window can stand in for such an application by waiting here.
 static std::atomic<int> g_sizeCommandDelayMs;
+static thread_local bool g_testAppSetsCaptionCursor;
 
 static LRESULT CALLBACK TestWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
@@ -285,6 +286,12 @@ static LRESULT CALLBACK TestWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         case WM_MOUSEMOVE:
             g_mouseMovesSeen++;
+            break;
+        case WM_NCMOUSEMOVE:
+            if (g_testAppSetsCaptionCursor) {
+                SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+                return 0;
+            }
             break;
         case WM_SYSCOMMAND:
             if ((wp & 0xFFF0) == SC_SIZE && g_sizeCommandDelayMs > 0) {
@@ -1328,6 +1335,12 @@ static void TestTopEdgeDrag() {
         SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd),
                      cursorMessage);
         CHECK(GetCursor() == move, "the drag strip uses the system move cursor when enabled");
+        g_testAppSetsCaptionCursor = true;
+        SendMessageW(hwnd, WM_NCMOUSEMOVE, HTCAPTION, MAKELPARAM(pointer.x, pointer.y));
+        CHECK(GetCursor() == move, "the drag strip keeps its cursor after an application's mouse move");
+        SendMessageW(hwnd, WM_NCMOUSEMOVE, HTCAPTION, MAKELPARAM(pointer.x, pointer.y + 60));
+        CHECK(GetCursor() == arrow, "the application's cursor is kept outside the drag strip");
+        g_testAppSetsCaptionCursor = false;
         SetCursor(previousCursor);
         g_testIntSettings.erase(L"titleBar.topEdgeDragCursor");
         LoadSettings();
@@ -1365,6 +1378,60 @@ static void TestTopEdgeDrag() {
         CHECK(false, "create the classic-menu test window");
     }
     restoreSettings();
+}
+
+static void TestChildInTopEdge() {
+    printf("\n== top edge with a native toolbar ==\n");
+    HWND hwnd = CreateTestWindow(L"Hypr top edge toolbar", false, 120, 120);
+    if (!hwnd) {
+        CHECK(false, "create the toolbar test window");
+        return;
+    }
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
+    InitCommonControlsEx(&controls);
+    auto toolbar = [hwnd] {
+        return CreateWindowExW(0, TOOLBARCLASSNAMEW, L"",
+            WS_CHILD | WS_VISIBLE | CCS_NOPARENTALIGN | CCS_NORESIZE,
+            0, 0, 440, 40, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    };
+    HWND child = toolbar();
+    g_settings.topEdgeResize = true;
+    g_settings.topEdgeDrag = true;
+    g_settings.topEdgeDragHeight = 8;
+    MakeFrameless(hwnd, false);
+    RECT bounds{};
+    GetWindowRect(hwnd, &bounds);
+    const int resizeHeight = (ResizeHandleHeight(hwnd) + 1) / 2;
+    const LONG x = bounds.left + 200;
+    const POINT resize{x, bounds.top + resizeHeight - 1};
+    const POINT move{x, bounds.top + resizeHeight + 1};
+    const POINT command{x, bounds.top + resizeHeight + 14};
+    CHECK(child && WindowFromPoint(resize) == hwnd && WindowFromPoint(move) == hwnd,
+          "a same-thread toolbar defers the resize and drag strips to its frame");
+    CHECK(WindowFromPoint(command) == child,
+          "the toolbar still receives its ordinary client area");
+    if (child) {
+        DestroyWindow(child);
+    }
+    child = toolbar();
+    if (child) {
+        OnWindowCreated(child, WS_CHILD);
+        CHECK(WindowFromPoint(resize) == hwnd && WindowFromPoint(move) == hwnd,
+              "a toolbar created after hiding the title bar also defers the edge");
+        g_settings.topEdgeResize = false;
+        g_settings.topEdgeDrag = false;
+        CHECK(WindowFromPoint(move) == child, "disabling both features restores the toolbar area");
+    } else {
+        CHECK(false, "create a toolbar while the title bar is hidden");
+    }
+    RestoreFrame(hwnd);
+    {
+        std::lock_guard lock(g_windowsMutex);
+        CHECK(!g_edgeChildren.contains(child),
+              "restoring the title bar also releases the toolbar hit-test hook");
+    }
+    DestroyWindow(hwnd);
+    LoadSettings();
 }
 
 static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
@@ -4724,6 +4791,7 @@ int main(int argc, char** argv) {
             TestTitleBarDragFade();
         } else if (onlyTopEdge) {
             TestTopEdgeDrag();
+            TestChildInTopEdge();
         } else if (onlyGestures) {
             TestGestures();
             TestShortcutConfiguration(!noInput);

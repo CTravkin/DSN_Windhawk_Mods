@@ -16,10 +16,89 @@ struct FramelessState {
 };
 std::mutex g_windowsMutex;
 std::unordered_map<HWND, FramelessState> g_windows;
+static std::unordered_map<HWND, HWND> g_edgeChildren;
 
 bool IsFrameless(HWND hwnd) {
     std::lock_guard<std::mutex> lock(g_windowsMutex);
     return g_windows.count(hwnd) != 0;
+}
+
+static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
+                                          LPARAM lp, UINT_PTR id, DWORD_PTR refData) {
+    ModRef ref;
+    HWND root = reinterpret_cast<HWND>(refData);
+    if (message == WM_NCHITTEST && !g_uninitializing &&
+        (g_settings.topEdgeDrag || g_settings.topEdgeResize) &&
+        GetAncestor(child, GA_ROOT) == root) {
+        const auto hit = AdjustHitTest(root, HTCLIENT, lp, false);
+        if (hit == HTTOP || hit == HTTOPLEFT || hit == HTTOPRIGHT || hit == HTCAPTION) {
+            // Let Windows continue the hit test in the parent on this thread.
+            return HTTRANSPARENT;
+        }
+    } else if (message == WM_NCDESTROY) {
+        RemoveWindowSubclass(child, EdgeChildSubclass, id);
+        std::lock_guard lock(g_windowsMutex);
+        g_edgeChildren.erase(child);
+    }
+    return DefSubclassProc(child, message, wp, lp);
+}
+
+void TrackFramelessEdgeChild(HWND child) {
+    if (g_uninitializing) {
+        return;
+    }
+    HWND root = GetAncestor(child, GA_ROOT);
+    if (!root || root == child) {
+        return;
+    }
+    {
+        std::lock_guard lock(g_windowsMutex);
+        const auto it = g_edgeChildren.find(child);
+        if (!g_windows.contains(root) || (it != g_edgeChildren.end() && it->second == root)) {
+            return;
+        }
+    }
+    const DWORD thread = GetCurrentThreadId();
+    if (GetWindowThreadProcessId(root, nullptr) != thread ||
+        GetWindowThreadProcessId(child, nullptr) != thread) {
+        return;
+    }
+    if (!SetWindowSubclass(child, EdgeChildSubclass, kSubclassId,
+                           reinterpret_cast<DWORD_PTR>(root))) {
+        return;
+    }
+    {
+        std::lock_guard lock(g_windowsMutex);
+        if (g_windows.contains(root)) {
+            g_edgeChildren[child] = root;
+            return;
+        }
+    }
+    RemoveWindowSubclass(child, EdgeChildSubclass, kSubclassId);
+    std::lock_guard lock(g_windowsMutex);
+    g_edgeChildren.erase(child);
+}
+
+static BOOL CALLBACK TrackFramelessEdgeChildProc(HWND child, LPARAM) {
+    TrackFramelessEdgeChild(child);
+    return TRUE;
+}
+
+static void RemoveEdgeChildren(HWND root) {
+    std::vector<HWND> children;
+    {
+        std::lock_guard lock(g_windowsMutex);
+        std::erase_if(g_edgeChildren, [&](const auto& entry) {
+            if (entry.second != root) {
+                return false;
+            }
+            children.push_back(entry.first);
+            return true;
+        });
+    }
+    for (HWND child : children) {
+        RemoveWindowSubclass(child, EdgeChildSubclass, kSubclassId);
+    }
 }
 
 void MarkDwmTouched(HWND hwnd) {
@@ -312,11 +391,27 @@ LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             break;
         }
 
+        case WM_NCMOUSEMOVE:
+            if (wParam == HTCAPTION && g_settings.topEdgeDrag &&
+                g_settings.topEdgeDragCursor && inTopEdgeDragStrip(lParam)) {
+                // Some custom title bars choose a cursor again on mouse move.
+                const auto result = DefSubclassProc(hwnd, uMsg, wParam, lParam);
+                const auto move = LoadCursorW(nullptr, IDC_SIZEALL);
+                if (move && GetCursor() != move) {
+                    SetCursor(move);
+                }
+                return result;
+            }
+            break;
+
         case WM_NCDESTROY: {
             DismissCaptionPanel(hwnd);
             RemoveWindowSubclass(hwnd, FramelessSubclassProc, uIdSubclass);
-            std::lock_guard<std::mutex> lock(g_windowsMutex);
-            g_windows.erase(hwnd);
+            {
+                std::lock_guard lock(g_windowsMutex);
+                g_windows.erase(hwnd);
+            }
+            RemoveEdgeChildren(hwnd);
             break;
         }
 
@@ -374,6 +469,8 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
         g_windows[hwnd] = state;
     }
 
+    EnumChildWindows(hwnd, TrackFramelessEdgeChildProc, 0);
+
     if (removedStyle) {
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         SetWindowLongPtrW(hwnd, GWL_STYLE, style & ~(LONG_PTR)removedStyle);
@@ -402,6 +499,7 @@ void RestoreFrame(HWND hwnd) {
         g_windows.erase(it);
     }
 
+    RemoveEdgeChildren(hwnd);
     RemoveWindowSubclass(hwnd, FramelessSubclassProc, kSubclassId);
     if (state.removedStyle) {
         LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
