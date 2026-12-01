@@ -39,14 +39,6 @@ void ProcessRetrievedMessage(MSG* msg) {
     RestoreHiddenAlt();
     RestoreUncoveredAfterReplay();
 
-    if (g_settings.captionPanelEnabled && msg->hwnd &&
-        HandleCaptionPanelMouseButton(*msg)) {
-        msg->message = WM_NULL;
-        msg->wParam = 0;
-        msg->lParam = 0;
-        return;
-    }
-
     bool consumed = false;
 
     switch (msg->message) {

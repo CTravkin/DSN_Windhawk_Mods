@@ -290,8 +290,6 @@ void RefreshFrame(HWND hwnd);
 bool MakeFrameless(HWND hwnd, bool autoHidden);
 void RestoreFrame(HWND hwnd);
 bool IsCaptionPanelWindow(HWND hwnd);
-HWND CaptionPanelAtPoint(HWND owner, POINT point);
-bool HandleCaptionPanelMouseButton(const MSG& msg);
 void OnCaptionPanelMouseMove(HWND hwnd, POINT point);
 void DismissCaptionPanel(HWND owner);
 void UnregisterCaptionPanelClass();

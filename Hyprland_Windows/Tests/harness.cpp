@@ -583,11 +583,12 @@ static void TestCaptionPanel() {
     const RECT frame{-600, -320, 0, 240};
     const auto layout96 = MakeCaptionPanelLayout(frame, 96);
     const auto layout144 = MakeCaptionPanelLayout(frame, 144);
-    CHECK(layout96.buttonWidth == 46 && layout144.buttonWidth == 69 &&
+    CHECK(layout96.buttonWidth == GetSystemMetricsForDpi(SM_CXSIZE, 96) &&
+              layout144.buttonWidth == GetSystemMetricsForDpi(SM_CXSIZE, 144) &&
               layout144.bounds.right == frame.right &&
               layout144.bounds.top == frame.top &&
               layout144.bounds.bottom > layout96.bounds.bottom,
-          "DPI changes button size and keeps the panel anchored on a negative-coordinate monitor");
+          "system caption metrics scale with DPI and preserve the panel anchor");
     CHECK(layout96.reveal.bottom - frame.top == 8 &&
               layout96.reveal.left == layout96.bounds.left &&
               layout144.reveal.bottom - frame.top == 12,
@@ -614,10 +615,10 @@ static void TestCaptionPanel() {
     MakeFrameless(owner, false);
     g_settings.captionPanelFadeIn = 0;
     g_settings.captionPanelFadeOut = 0;
-    auto pointer = [owner](int button) {
+    auto pointer = [owner](int button, bool belowReveal = false) {
         const auto layout = GetCaptionPanelLayout(owner);
         return POINT{layout.bounds.left + button * layout.buttonWidth + layout.buttonWidth / 2,
-                     layout.bounds.top + 2};
+                     belowReveal ? layout.bounds.bottom - 2 : layout.bounds.top + 2};
     };
     auto hover = [&](int button) {
         MSG mouse{};
@@ -627,16 +628,16 @@ static void TestCaptionPanel() {
         ProcessRetrievedMessage(&mouse);
     };
     auto click = [&](int button) {
-        MSG mouse{};
-        mouse.hwnd = owner;
-        mouse.pt = pointer(button);
-        mouse.message = WM_NCLBUTTONDOWN;
-        ProcessRetrievedMessage(&mouse);
-        bool handled = mouse.message == WM_NULL;
-        mouse.message = WM_NCLBUTTONUP;
-        ProcessRetrievedMessage(&mouse);
-        CHECK(handled && mouse.message == WM_NULL,
-              "the owner routes the button's transparent click area to the panel");
+        POINT point = pointer(button, true);
+        HWND hit = WindowFromPoint(point);
+        const bool ownHit = g_captionPanel && hit == g_captionPanel->window;
+        CHECK(ownHit, "Windows targets the panel below the reveal strip");
+        if (!ownHit || !ScreenToClient(hit, &point)) {
+            return;
+        }
+        const LPARAM client = MAKELPARAM(point.x, point.y);
+        SendMessageW(hit, WM_LBUTTONDOWN, MK_LBUTTON, client);
+        SendMessageW(hit, WM_LBUTTONUP, 0, client);
         Pump(80);
     };
 
@@ -680,15 +681,34 @@ static void TestCaptionPanel() {
                   surface.pixels[surface.size.cx - 1] == 0 &&
                   surface.pixels[surface.size.cx * (surface.size.cy - 1)] == 0,
               "the pixels around the icons are fully transparent");
+        HWND visual = g_captionPanel->visual;
         CHECK(GetWindow(panel, GW_OWNER) == owner &&
+                  GetWindow(visual, GW_OWNER) == panel && IsWindowVisible(visual) &&
                   (GetWindowLongPtrW(panel, GWL_EXSTYLE) &
                    (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)) ==
                       (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW),
               "owned panel stays out of Alt+Tab and the taskbar");
+        const POINT blank{g_captionPanel->layout.bounds.left + 1,
+                          g_captionPanel->layout.bounds.bottom - 2};
         CHECK(SendMessageW(panel, WM_MOUSEACTIVATE, (WPARAM)owner, 0) == MA_NOACTIVATE &&
-                  WindowFromPoint(pointer(2)) == owner &&
-                  CaptionPanelAtPoint(owner, pointer(2)) == panel,
-              "blank pixels hit the underlying window and the panel does not take focus");
+                  WindowFromPoint(pointer(2)) == panel && WindowFromPoint(blank) == panel,
+              "the entire visible panel receives input without taking focus");
+        const DWORD hoverStart = g_captionPanel->glyphFade[0].start;
+        const UINT dpi = g_captionPanel->layout.dpi;
+        const int normalGlyph = MulDiv(10, dpi, USER_DEFAULT_SCREEN_DPI);
+        const int largeGlyph = MulDiv(12, dpi, USER_DEFAULT_SCREEN_DPI);
+        CHECK(g_captionPanel->glyphHeight[0] == normalGlyph,
+              "a glyph starts growing at its normal size");
+        UpdateCaptionPanel(*g_captionPanel, pointer(0, true), hoverStart + kCaptionPanelHoverTime);
+        CHECK(g_captionPanel->glyphHeight[0] == largeGlyph &&
+                  g_captionPanel->glyphHeight[1] == normalGlyph &&
+                  g_captionPanel->glyphHeight[2] == normalGlyph,
+              "only the hovered glyph grows even when the pointer is below the reveal strip");
+        UpdateCaptionPanel(*g_captionPanel, pointer(2, true), hoverStart + kCaptionPanelHoverTime);
+        UpdateCaptionPanel(*g_captionPanel, pointer(2, true), hoverStart + 2 * kCaptionPanelHoverTime);
+        CHECK(g_captionPanel->glyphHeight[0] == normalGlyph &&
+                  g_captionPanel->glyphHeight[2] == largeGlyph,
+              "moving between buttons restores the previous glyph and grows the new one");
         hover(2);
         BOOL dark = FALSE;
         DwmSetWindowAttribute(owner, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
@@ -741,7 +761,8 @@ static void TestCaptionPanel() {
         HWND panel = g_captionPanel->window;
         const auto rect = g_captionPanel->layout.bounds;
         OnCaptionPanelMouseMove(owner, {rect.left - 1, rect.bottom + 1});
-        CHECK(!IsWindow(panel), "an instant fade-out removes the panel from hit testing");
+        CHECK(!IsWindow(panel) && WindowFromPoint(pointer(2, true)) == owner,
+              "an instant fade-out removes the panel from hit testing");
     }
     hover(2);
     SendMessageW(owner, WM_NCACTIVATE, FALSE, 0);
