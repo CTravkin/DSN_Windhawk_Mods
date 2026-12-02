@@ -113,6 +113,7 @@ static std::vector<WindowTeardown> PendingWindowTeardowns() {
             }
         }
     };
+    append(SnapshotModifierDragWindows(), g_msgDrag, kDragStop);
     append(SnapshotFadedWindows(), g_msgDrag, kDragUnfade);
     append(SnapshotSnappedWindows(), g_msgDrag, kDragUnsnap);
     append(SnapshotTouchpadWindows(), g_msgDrag, kDragUntouch);
@@ -248,6 +249,7 @@ void Wh_ModBeforeUninit() {
         std::lock_guard logging(g_modLogMutex);
         g_uninitializing = true;
     }
+    ClearModifierDragReadiness();
 
     // The message hooks now only service owner-thread cleanup. They are
     // detached before the final acknowledgment in Wh_ModUninit.

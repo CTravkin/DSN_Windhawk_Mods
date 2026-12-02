@@ -477,13 +477,17 @@ static LRESULT ForwardMouseButton(int code, WPARAM message, LPARAM data, int but
     return next;
 }
 
-static void SendLateMouseRelease(int button) {
+static INPUT LateMouseReleaseInput(int button) {
     INPUT input{};
     input.type = INPUT_MOUSE;
     input.mi.dwFlags = kUpFlag[button];
     input.mi.mouseData = kXButton[button];
     input.mi.dwExtraInfo = kReplayMarker;
-    if (!SendInput(1, &input, sizeof(input))) {
+    return input;
+}
+
+static void SendLateMouseReleases(INPUT* inputs, UINT count) {
+    if (SendInput(count, inputs, sizeof(INPUT)) != count) {
         ModLog(L"Mouse replay release failed (%u)", GetLastError());
     }
 }
@@ -491,15 +495,23 @@ static void SendLateMouseRelease(int button) {
 static void CALLBACK LateReleaseTimer(HWND, UINT, UINT_PTR id, DWORD) {
     const int button = TakeLateMouseRelease(id);
     if (button >= 0) {
-        SendLateMouseRelease(button);
+        INPUT input = LateMouseReleaseInput(button);
+        SendLateMouseReleases(&input, 1);
     }
 }
 
 void FlushLateMouseReleases() {
+    if (g_lateMouseReleases.empty()) {
+        return;
+    }
+    std::vector<INPUT> inputs;
+    inputs.reserve(g_lateMouseReleases.size());
     for (const LateMouseRelease& release : std::exchange(g_lateMouseReleases, {})) {
         KillTimer(nullptr, release.timer);
-        SendLateMouseRelease(release.button);
+        inputs.push_back(LateMouseReleaseInput(release.button));
     }
+    // SendInput inserts a batch without interleaving other mouse input.
+    SendLateMouseReleases(inputs.data(), static_cast<UINT>(inputs.size()));
 }
 
 // Two fingers on a touchpad, over a program that scrolls with them itself -

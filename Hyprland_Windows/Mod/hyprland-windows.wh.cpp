@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.9
+// @version         1.10.10
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 143
+// Build: 144
 
 // ==WindhawkModReadme==
 /*
@@ -784,6 +784,10 @@ enum DragKind : WPARAM {
     // A resize, with the left button held rather than the right - see
     // drag.cpp.
     kDragResizeLeft = 9,
+    // A private queue packet rewritten by the owner after removing it.
+    // Code 10 was used by an earlier release and is retired.
+    kDragDispatch = 11,
+    kDragStop = 12,
 };
 
 bool IsDragModifierDown();
@@ -805,12 +809,14 @@ int PhysicalButtonVk(bool right);
 void ForceLeftButtonDown();
 UINT ResizeEdgeForPoint(const RECT& rc, POINT pt);
 bool RequestDrag(HWND root, WPARAM kind, POINT pt);
-bool AreModifierDragHooksReady(DWORD threadId);
-bool PrepareModifierDrag(HWND root, WPARAM kind);
-void CancelPendingModifierDrag();
-bool TrackModifierDrag(HWND root, WPARAM kind, POINT pt, const MSG* command);
+bool CanRequestModifierDrag(HWND root);
+bool QueueModifierDragDispatch(MSG* msg);
+bool MakeModifierDragCommand(HWND root, WPARAM kind, POINT point, WPARAM* command);
 bool PrepareModifierDragInput(WPARAM kind);
+bool RestoreModifierDragPreparation();
 void BeginModifierDrag(HWND root, WPARAM kind, POINT pt);
+std::vector<HWND> SnapshotModifierDragWindows();
+void ClearModifierDragReadiness();
 
 // Runs on the target window's thread and rewrites the request into the system
 // command that starts a move or size loop. Returns false if there is nothing
@@ -5386,19 +5392,10 @@ void BringDesktopForwardForKey(UINT vk) {
 // Win + mouse: moving and resizing windows through the system's own
 // move/resize loops.
 //
-// The mod never runs such a loop itself. A drag is requested by posting
-// g_msgDrag to the window that is to be moved or resized, and when that
-// window's own thread retrieves the request, the message is rewritten into the
-// system command the loop starts from. The loop then runs where a title-bar
-// drag would run it - inside the application's DispatchMessage - instead of
-// inside the mod's message hook, which matters twice:
-//
-//   * A drag can last minutes. With the loop below one of our frames, the mod
-//     could not be unloaded for as long as it lasts: the image would go away
-//     under a thread that still has to return into it.
-//   * A request survives crossing a thread or a process boundary, which a
-//     WM_SYSCOMMAND posted into another process would not - the UIPI message
-//     filter drops that one.
+// The posted request stays private through retrieval and dispatch. Its
+// owner-thread handler sends the system command to the target window while
+// the initiating button is still held. The mod can end this native loop
+// during unload; an application-held copy of the request cannot start one.
 //
 // Neither drag touches the global mouse state. The only thing the loops want
 // that a Win + mouse drag cannot give them is the left mouse button: they
@@ -5492,7 +5489,8 @@ static bool RestoreForcedLeftButtonState() {
 }
 
 void ReleaseForcedLeftButton() {
-    if (g_leftButtonForced && !IsInMoveSizeLoop()) {
+    if (g_leftButtonForced && !IsInMoveSizeLoop() &&
+        !(GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000)) {
         RestoreForcedLeftButtonState();
     }
 }
@@ -5575,6 +5573,10 @@ bool RestoreDragInput() {
     if (IsInMoveSizeLoop()) {
         return false;
     }
+    return RestoreModifierDragPreparation();
+}
+
+bool RestoreModifierDragPreparation() {
     const bool restoredLeft = RestoreForcedLeftButtonState();
     return RestoreHiddenAltState() && restoredLeft;
 }
@@ -5605,24 +5607,6 @@ bool RequestDrag(HWND root, WPARAM kind, POINT pt) {
 ////////////////////////////////////////////////////////////////////////////////
 // Move
 
-bool StartMove(HWND root, POINT pt, MSG* msg) {
-    if (IsIconic(root)) {
-        return false;
-    }
-    if (!(GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000)) {
-        return false;  // released already; the loop would stick to the cursor
-    }
-    // The system's own caption-drag loop, so the drag gives everything a
-    // title-bar drag would: Aero Snap at the screen edges, the Windows 11
-    // snap-layouts flyout when the cursor reaches the top, and automatic
-    // restore of a maximized window.
-    msg->message = WM_SYSCOMMAND;
-    msg->wParam = SC_MOVE | HTCAPTION;
-    msg->lParam = MAKELPARAM(pt.x, pt.y);
-    return true;
-}
-
-////////////////////////////////////////////////////////////////////////////////
 // Resize
 //
 // Started from where the cursor is rather than from the corner, so the grab
@@ -5723,23 +5707,24 @@ static void StartResizeRelease(HWND root) {
 
 // With the left button held for it instead, the loop has the button it wants
 // and ends on its release, the way a move does: nothing to wait for or post.
-bool StartResize(HWND root, POINT pt, MSG* msg, bool byLeft) {
-    if (IsIconic(root) || IsZoomed(root)) {
+bool MakeModifierDragCommand(HWND root, WPARAM kind, POINT pt, WPARAM* command) {
+    if (!IsFrameWindow(root) || !IsWindowEnabled(root) || IsIconic(root) ||
+        !(GetAsyncKeyState(PhysicalButtonVk(kind == kDragResize)) & 0x8000)) {
         return false;
     }
-    if (!(GetWindowLongPtrW(root, GWL_STYLE) & WS_THICKFRAME)) {
-        return false;  // fixed-size window
+    if (kind == kDragMove) {
+        *command = SC_MOVE | HTCAPTION;
+        return true;
+    }
+    if ((kind != kDragResize && kind != kDragResizeLeft) || IsZoomed(root) ||
+        !(GetWindowLongPtrW(root, GWL_STYLE) & WS_THICKFRAME)) {
+        return false;
     }
     RECT rc;
     if (!GetWindowRect(root, &rc)) {
         return false;
     }
-    if (!(GetAsyncKeyState(PhysicalButtonVk(!byLeft)) & 0x8000)) {
-        return false;  // released already; the loop would stick to the cursor
-    }
-    msg->message = WM_SYSCOMMAND;
-    msg->wParam = SC_SIZE | ResizeEdgeForPoint(rc, pt);
-    msg->lParam = MAKELPARAM(pt.x, pt.y);
+    *command = SC_SIZE | ResizeEdgeForPoint(rc, pt);
     return true;
 }
 
@@ -5795,6 +5780,7 @@ struct HeldPress {
     UINT message;
     WPARAM wParam;
     LPARAM lParam;
+    std::shared_ptr<std::atomic_bool> dragRequested;
 };
 thread_local HeldPress g_heldPress[2];  // [0] = left, [1] = right
 
@@ -5803,6 +5789,7 @@ struct PressWatch {
     POINT pt;
     WPARAM kind;
     int buttonVk;
+    std::shared_ptr<std::atomic_bool> dragRequested;
 };
 
 // Waits for the mouse to move past the drag threshold, and asks for the drag
@@ -5817,7 +5804,7 @@ DWORD WINAPI PressWatchThread(LPVOID param) {
             POINT pt;
             GetCursorPos(&pt);
             if (abs(pt.x - watch->pt.x) > cx || abs(pt.y - watch->pt.y) > cy) {
-                RequestDrag(watch->root, watch->kind, watch->pt);
+                *watch->dragRequested = RequestDrag(watch->root, watch->kind, watch->pt);
                 break;
             }
             Sleep(kResizePollMs);
@@ -5828,14 +5815,16 @@ DWORD WINAPI PressWatchThread(LPVOID param) {
 }
 
 bool HoldPress(HWND root, const MSG* msg, bool right, WPARAM kind) {
-    auto* watch = new PressWatch{root, msg->pt, kind, PhysicalButtonVk(right)};
+    auto requested = std::make_shared<std::atomic_bool>();
+    auto* watch = new PressWatch{root, msg->pt, kind, PhysicalButtonVk(right), requested};
     if (!StartModThread(PressWatchThread, watch)) {
         delete watch;
         return false;
     }
     g_heldPress[right] = {true,
                           GetMessageExtraInfo() == (LPARAM)kReplayMarker,
-                          msg->hwnd, msg->message, msg->wParam, msg->lParam};
+                          msg->hwnd, msg->message, msg->wParam, msg->lParam,
+                          std::move(requested)};
     return true;
 }
 
@@ -5847,6 +5836,10 @@ bool ReplayHeldPress(MSG* msg, bool right) {
         return false;
     }
     g_heldPress[right].active = false;
+    if (press.dragRequested && *press.dragRequested) {
+        msg->message = WM_NULL;
+        return true;
+    }
 
     if (press.replayed) {
         // It went through a hole in content that takes its input past the
@@ -5933,7 +5926,6 @@ bool HandleScaleTimer(const MSG* msg) {
 
 bool HandleDragRequest(MSG* msg) {
     HWND root = msg->hwnd;
-    POINT pt{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
 
     if (msg->wParam == kDragUnfade) {
         EndDragFade(root);
@@ -5991,30 +5983,18 @@ bool HandleDragRequest(MSG* msg) {
         return !g_uninitializing && TakeWindowAction(msg, action);
     }
 
-    // Checked again here: the request came from another thread, possibly in
-    // another process, so the window may no longer be what it was.
-    if (g_uninitializing || !IsFrameWindow(root) || IsInMoveSizeLoop() ||
-        !AreModifierDragHooksReady(GetCurrentThreadId())) {
+    if (msg->wParam != kDragMove && msg->wParam != kDragResize && msg->wParam != kDragResizeLeft) {
         return false;
     }
-    // Kept, because starting the drag is what overwrites it with the system
-    // command the loop needs.
-    WPARAM kind = msg->wParam;
-    bool resize = kind == kDragResize || kind == kDragResizeLeft;
-    bool started = resize ? StartResize(root, pt, msg, kind == kDragResizeLeft)
-                          : StartMove(root, pt, msg);
-    if (started && !TrackModifierDrag(root, kind, pt, msg)) {
+    const bool right = msg->wParam == kDragResize;
+    if (!QueueModifierDragDispatch(msg)) {
         return false;
     }
-    if (started) {
-        // A held press is a drag after all, and the release is the loop's -
-        // or, for a resize with the right button, the mod's to swallow.
-        g_heldPress[kind == kDragResize].active = false;
-        if (kind == kDragResize) {
-            g_swallowButtonUp[1] = true;
-        }
+    g_heldPress[right].active = false;
+    if (right) {
+        g_swallowButtonUp[1] = true;
     }
-    return started;
+    return true;
 }
 
 // Per-thread: a button-up to swallow because we swallowed its button-down.
@@ -6125,7 +6105,7 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
     }
 
     const HWND root = ButtonWindowRoot(msg->hwnd);
-    if (!IsFrameWindow(root) || !AreModifierDragHooksReady(GetCurrentThreadId())) {
+    if (!IsFrameWindow(root) || !CanRequestModifierDrag(root)) {
         ResetModifierDoubleClick();
         return false;  // desktop, taskbar, menus... - normal click
     }
@@ -6161,7 +6141,8 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
     }
 
     WPARAM kind = right ? kDragResize : byLeft ? kDragResizeLeft : kDragMove;
-    if (!PrepareModifierDrag(root, kind)) {
+    WPARAM command = 0;
+    if (!MakeModifierDragCommand(root, kind, msg->pt, &command)) {
         ResetModifierDoubleClick();
         return false;
     }
@@ -6173,12 +6154,10 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
             ArmWinMask(usingWin, usingAlt);
             return true;
         }
-        CancelPendingModifierDrag();
         ResetModifierDoubleClick();
         return false;
     }
     if (!RequestDrag(root, kind, msg->pt)) {
-        CancelPendingModifierDrag();
         ResetModifierDoubleClick();
         return false;
     }
@@ -7370,13 +7349,17 @@ static LRESULT ForwardMouseButton(int code, WPARAM message, LPARAM data, int but
     return next;
 }
 
-static void SendLateMouseRelease(int button) {
+static INPUT LateMouseReleaseInput(int button) {
     INPUT input{};
     input.type = INPUT_MOUSE;
     input.mi.dwFlags = kUpFlag[button];
     input.mi.mouseData = kXButton[button];
     input.mi.dwExtraInfo = kReplayMarker;
-    if (!SendInput(1, &input, sizeof(input))) {
+    return input;
+}
+
+static void SendLateMouseReleases(INPUT* inputs, UINT count) {
+    if (SendInput(count, inputs, sizeof(INPUT)) != count) {
         ModLog(L"Mouse replay release failed (%u)", GetLastError());
     }
 }
@@ -7384,15 +7367,23 @@ static void SendLateMouseRelease(int button) {
 static void CALLBACK LateReleaseTimer(HWND, UINT, UINT_PTR id, DWORD) {
     const int button = TakeLateMouseRelease(id);
     if (button >= 0) {
-        SendLateMouseRelease(button);
+        INPUT input = LateMouseReleaseInput(button);
+        SendLateMouseReleases(&input, 1);
     }
 }
 
 void FlushLateMouseReleases() {
+    if (g_lateMouseReleases.empty()) {
+        return;
+    }
+    std::vector<INPUT> inputs;
+    inputs.reserve(g_lateMouseReleases.size());
     for (const LateMouseRelease& release : std::exchange(g_lateMouseReleases, {})) {
         KillTimer(nullptr, release.timer);
-        SendLateMouseRelease(release.button);
+        inputs.push_back(LateMouseReleaseInput(release.button));
     }
+    // SendInput inserts a batch without interleaving other mouse input.
+    SendLateMouseReleases(inputs.data(), static_cast<UINT>(inputs.size()));
 }
 
 // Two fingers on a touchpad, over a program that scrolls with them itself -
@@ -8313,7 +8304,8 @@ void EndDragSnap(HWND hwnd) {
 // then cannot unload the mod without those threads eventually returning into
 // freed memory, which crashed every process with a message loop (shell
 // included) on every disable. A hook procedure only runs for the moment the
-// message is handed over, so nothing of ours stays on the stack.
+// message is handed over. A modifier drag uses a separate owner-thread
+// dispatch and cancels its own modal loop before unloading.
 
 #include <tlhelp32.h>
 
@@ -8324,133 +8316,259 @@ struct NativeCaptionMove {
     POINT grab{};
 };
 
-struct PendingModifierDrag {
-    HWND hwnd = nullptr;
-    POINT grab{};
-    WPARAM kind = kDragMove;
-    HHOOK hook = nullptr;
-    DWORD threadId = 0;
-    WPARAM command = 0;
-    LPARAM position = 0;
-    bool cancelled = false;
-    bool entering = false;
-};
-
 static thread_local NativeCaptionMove g_captionMove;
-static thread_local PendingModifierDrag g_pendingModifierDrag;
-
+static bool AreModifierDragHooksReady(DWORD threadId);
 static HHOOK InstallModifierDragHook(DWORD threadId);
 static void RemoveModifierDragHook(DWORD threadId, HHOOK hook);
 
-void CancelPendingModifierDrag() {
-    const auto drag = std::exchange(g_pendingModifierDrag, PendingModifierDrag{});
-    if (drag.hook) {
-        RemoveModifierDragHook(drag.threadId, drag.hook);
-    }
-    if (drag.entering) {
-        RestoreDragInput();
-    }
-}
+namespace {
+constexpr UINT_PTR kModifierDragDispatchSubclass = 1;
+constexpr PCWSTR kModifierDragReadyProperty = L"HyprlandWindows.ModifierDragReady_" WH_MOD_ID;
 
-bool PrepareModifierDrag(HWND root, WPARAM kind) {
-    const DWORD threadId = GetWindowThreadProcessId(root, nullptr);
-    if (!threadId || (threadId != GetCurrentThreadId() &&
-                      !AreModifierDragHooksReady(GetCurrentThreadId()))) {
-        return false;
-    }
-    CancelPendingModifierDrag();
-    const HHOOK hook = InstallModifierDragHook(threadId);
+struct ModifierDrag {
+    HWND hwnd;
+    POINT grab;
+    WPARAM kind;
+    UINT_PTR cookie;
+};
+
+struct ActiveModifierDrag {
+    ModifierDrag request;
+    WPARAM command;
+    LPARAM position;
+    bool attempted = false;
+    bool prepared = false;
+    bool entered = false;
+    bool stopPosted = false;
+};
+
+std::mutex g_modifierDragWindowsMutex;
+std::unordered_set<HWND> g_modifierDragWindows;
+thread_local ModifierDrag g_queuedModifierDrag{};
+thread_local ActiveModifierDrag* g_activeModifierDrag;
+
+bool ProbeModifierDragHook(DWORD owner) {
+    const HHOOK hook = InstallModifierDragHook(owner);
     if (!hook) {
         return false;
     }
-    g_pendingModifierDrag = {.hwnd = root, .kind = kind, .hook = hook, .threadId = threadId};
+    RemoveModifierDragHook(owner, hook);
     return true;
 }
 
-bool TrackModifierDrag(HWND root, WPARAM kind, POINT point, const MSG* command) {
-    const DWORD id = GetCurrentThreadId();
-    if (GetWindowThreadProcessId(root, nullptr) != id ||
-        !AreModifierDragHooksReady(id)) {
+LRESULT CALLBACK ModifierDragDispatchProc(HWND hwnd, UINT message, WPARAM wParam,
+                                         LPARAM lParam, UINT_PTR id, DWORD_PTR data);
+
+void ForgetModifierDragWindow(HWND hwnd) {
+    std::lock_guard lock(g_modifierDragWindowsMutex);
+    g_modifierDragWindows.erase(hwnd);
+}
+
+bool DiscardQueuedModifierDrag(bool keepTracked = false) {
+    auto& request = g_queuedModifierDrag;
+    if (!request.hwnd) {
+        return true;
+    }
+    request.cookie = 0;
+    const HWND hwnd = request.hwnd;
+    if (IsWindow(hwnd) &&
+        !RemoveWindowSubclass(hwnd, ModifierDragDispatchProc, kModifierDragDispatchSubclass)) {
         return false;
     }
-    if ((!g_pendingModifierDrag.hook || g_pendingModifierDrag.hwnd != root ||
-         g_pendingModifierDrag.kind != kind ||
-         g_pendingModifierDrag.cancelled) && !PrepareModifierDrag(root, kind)) {
-        return false;
+    request = {};
+    if (!keepTracked) {
+        ForgetModifierDragWindow(hwnd);
     }
-    g_pendingModifierDrag.grab = point;
-    g_pendingModifierDrag.command = command->wParam;
-    g_pendingModifierDrag.position = command->lParam;
     return true;
 }
 
-static void ExpireModifierDragButton(bool right) {
-    auto& drag = g_pendingModifierDrag;
-    if (!drag.hwnd || (drag.kind == kDragResize) != right) {
+void ExpireQueuedModifierDrag(bool right) {
+    const auto& request = g_queuedModifierDrag;
+    if (request.hwnd && (request.kind == kDragResize) == right) {
+        DiscardQueuedModifierDrag();
+    }
+}
+
+bool IsMovingOrSizingWindow(HWND hwnd) {
+    GUITHREADINFO info{sizeof(info)};
+    return GetGUIThreadInfo(GetCurrentThreadId(), &info) &&
+           (info.flags & GUI_INMOVESIZE) && info.hwndMoveSize == hwnd;
+}
+
+WPARAM ModifierDragStopReleaseMarker() {
+    return reinterpret_cast<WPARAM>(&g_modifierDragWindows);
+}
+
+void StopActiveModifierDrag(HWND hwnd) {
+    auto* drag = g_activeModifierDrag;
+    if (drag && !drag->stopPosted && drag->request.hwnd == hwnd && IsMovingOrSizingWindow(hwnd)) {
+        // The native loop consumes a left-button release. With no HWND the
+        // packet cannot reach a window procedure if the loop has ended.
+        drag->stopPosted = PostThreadMessageW(GetCurrentThreadId(), WM_LBUTTONUP,
+                                              ModifierDragStopReleaseMarker(),
+                                              static_cast<LPARAM>(drag->request.cookie));
+    }
+}
+
+bool FilterModifierDragStopRelease(MSG* msg) {
+    if (msg->hwnd || msg->message != WM_LBUTTONUP ||
+        msg->wParam != ModifierDragStopReleaseMarker()) {
+        return false;
+    }
+    auto* drag = g_activeModifierDrag;
+    if (!drag || drag->request.cookie != static_cast<UINT_PTR>(msg->lParam) ||
+        !IsMovingOrSizingWindow(drag->request.hwnd)) {
+        msg->message = WM_NULL;
+    } else {
+        drag->stopPosted = false;
+    }
+    msg->wParam = 0;
+    msg->lParam = 0;
+    return true;
+}
+
+void AdmitModifierDrag(HWND hwnd) {
+    auto* drag = g_activeModifierDrag;
+    if (!drag || !drag->attempted || drag->entered || !IsMovingOrSizingWindow(hwnd)) {
         return;
     }
-    if (!drag.command || drag.entering) {
-        CancelPendingModifierDrag();
+    if (drag->request.hwnd != hwnd) {
+        // An app can call DefWindowProc for another HWND while it handles
+        // our sent system command. CBT does not report that HWND.
+        RestoreModifierDragPreparation();
+        drag->attempted = false;
+        drag->prepared = false;
+        return;
+    }
+    drag->entered = true;
+    if (g_uninitializing || !drag->prepared) {
+        StopActiveModifierDrag(hwnd);
     } else {
-        // The app may still hold the returned SC_SIZE. Without the CBT veto
-        // it could start a keyboard resize after the physical right-up.
-        drag.cancelled = true;
+        BeginModifierDrag(hwnd, drag->request.kind, drag->request.grab);
     }
 }
 
-static LRESULT CALLBACK ModifierDragCbtProc(int code, WPARAM command, LPARAM position) {
+LRESULT CALLBACK ModifierDragCbtProc(int code, WPARAM command, LPARAM position) {
     ModRef ref;
     const LRESULT next = CallNextHookEx(nullptr, code, command, position);
-    auto& drag = g_pendingModifierDrag;
-    if (code != HCBT_SYSCOMMAND || !drag.command || drag.entering) {
+    auto* drag = g_activeModifierDrag;
+    if (next || !drag || code != HCBT_SYSCOMMAND || drag->entered || drag->attempted ||
+        (command & 0xFFF0) != (drag->command & 0xFFF0) ||
+        static_cast<DWORD>(position) != static_cast<DWORD>(drag->position)) {
         return next;
     }
-    // CBT receives the normalized system command, but keeps its original
-    // coordinates. The actual loop's target is checked at WM_ENTERSIZEMOVE.
-    const WPARAM kind = command & 0xFFF0;
-    if (kind != (drag.command & 0xFFF0) ||
-        static_cast<DWORD>(position) != static_cast<DWORD>(drag.position)) {
-        if (kind == SC_MOVE || kind == SC_SIZE) {
-            CancelPendingModifierDrag();
-        }
-        return next;
+    drag->attempted = true;
+    WPARAM currentCommand = 0;
+    if (!g_uninitializing &&
+        MakeModifierDragCommand(drag->request.hwnd, drag->request.kind,
+                                drag->request.grab, &currentCommand)) {
+        drag->prepared = PrepareModifierDragInput(drag->request.kind);
     }
-    if (next || g_uninitializing || drag.cancelled ||
-        GetWindowThreadProcessId(drag.hwnd, nullptr) != drag.threadId ||
-        !IsFrameWindow(drag.hwnd) || !IsWindowEnabled(drag.hwnd) || IsIconic(drag.hwnd) ||
-        (drag.kind != kDragMove && IsZoomed(drag.hwnd)) ||
-        !(GetAsyncKeyState(PhysicalButtonVk(drag.kind == kDragResize)) & 0x8000)) {
-        CancelPendingModifierDrag();
-        return next ? next : 1;
-    }
-
-    RemoveModifierDragHook(drag.threadId, drag.hook);
-    drag.hook = nullptr;
-    drag.entering = true;
-    g_captionMove = {};
-    if (!PrepareModifierDragInput(drag.kind)) {
-        CancelPendingModifierDrag();
-        return 1;
-    }
-    return 0;
+    return next;
 }
 
-static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position, bool sent) {
+void ExecuteModifierDrag(const ModifierDrag& request) {
+    const DWORD owner = GetCurrentThreadId();
+    WPARAM command = 0;
+    if (g_uninitializing || g_activeModifierDrag || IsInMoveSizeLoop() ||
+        GetWindowThreadProcessId(request.hwnd, nullptr) != owner ||
+        !MakeModifierDragCommand(request.hwnd, request.kind, request.grab, &command)) {
+        return;
+    }
+    const HHOOK hook = InstallModifierDragHook(owner);
+    if (!hook) {
+        return;
+    }
+    ActiveModifierDrag active{request, command, MAKELPARAM(request.grab.x, request.grab.y)};
+    g_activeModifierDrag = &active;
+    g_captionMove = {};
+    if (!g_uninitializing) {
+        SendMessageW(request.hwnd, WM_SYSCOMMAND, command, active.position);
+    }
+    g_activeModifierDrag = nullptr;
+    RemoveModifierDragHook(owner, hook);
+    if (active.entered && !g_uninitializing) {
+        ReleaseForcedLeftButton();
+        RestoreHiddenAlt();
+    } else {
+        RestoreModifierDragPreparation();
+    }
+}
+
+LRESULT CALLBACK ModifierDragDispatchProc(HWND hwnd, UINT message, WPARAM wParam,
+                                         LPARAM lParam, UINT_PTR id, DWORD_PTR) {
+    ModRef ref;
+    if (message == g_msgDrag && wParam == kDragDispatch) {
+        const auto request = g_queuedModifierDrag;
+        if (request.hwnd == hwnd && request.cookie && request.cookie == static_cast<UINT_PTR>(lParam) &&
+            DiscardQueuedModifierDrag(true)) {
+            ExecuteModifierDrag(request);
+            ForgetModifierDragWindow(hwnd);
+        }
+        return 0;
+    }
+    if (message == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, ModifierDragDispatchProc, id);
+        g_queuedModifierDrag = {};
+        ForgetModifierDragWindow(hwnd);
+    } else if (hwnd == g_queuedModifierDrag.hwnd &&
+               (message == WM_CANCELMODE || (message == g_msgDrag && wParam == kDragStop &&
+                                             IsModTeardownRequest(lParam)))) {
+        DiscardQueuedModifierDrag();
+    }
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
+}  // namespace
+
+bool QueueModifierDragDispatch(MSG* msg) {
+    WPARAM command = 0;
+    const DWORD owner = GetCurrentThreadId();
+    const POINT point{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
+    if (g_activeModifierDrag || IsInMoveSizeLoop() ||
+        GetWindowThreadProcessId(msg->hwnd, nullptr) != owner ||
+        !MakeModifierDragCommand(msg->hwnd, msg->wParam, point, &command) ||
+        !ProbeModifierDragHook(owner) || !DiscardQueuedModifierDrag()) {
+        return false;
+    }
+    std::lock_guard admission(g_registrationMutex);
+    if (g_uninitializing ||
+        !SetWindowSubclass(msg->hwnd, ModifierDragDispatchProc, kModifierDragDispatchSubclass, 0)) {
+        return false;
+    }
+    static std::atomic<UINT_PTR> nextCookie{[] {
+        LARGE_INTEGER counter{};
+        QueryPerformanceCounter(&counter);
+        return static_cast<UINT_PTR>(counter.QuadPart);
+    }()};
+    UINT_PTR cookie = ++nextCookie;
+    if (!cookie) {
+        cookie = ++nextCookie;
+    }
+    g_queuedModifierDrag = {msg->hwnd, point, msg->wParam, cookie};
+    {
+        std::lock_guard lock(g_modifierDragWindowsMutex);
+        g_modifierDragWindows.insert(msg->hwnd);
+    }
+    msg->wParam = kDragDispatch;
+    msg->lParam = static_cast<LPARAM>(cookie);
+    return true;
+}
+
+std::vector<HWND> SnapshotModifierDragWindows() {
+    std::lock_guard lock(g_modifierDragWindowsMutex);
+    return {g_modifierDragWindows.begin(), g_modifierDragWindows.end()};
+}
+
+static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
     const WPARAM kind = command & 0xFFF0;
     if (kind != SC_MOVE && kind != SC_SIZE) {
         return;
     }
 
-    if (g_pendingModifierDrag.command &&
-        (g_pendingModifierDrag.command & 0xFFF0) == kind &&
-        static_cast<DWORD>(g_pendingModifierDrag.position) == static_cast<DWORD>(position)) {
-        if (sent && g_pendingModifierDrag.hwnd == hwnd &&
-            g_pendingModifierDrag.command == command) {
-            return;  // the app can forward our returned command via SendMessage
-        }
-        // The CBT notification carries no HWND and drops the low command
-        // bits. A different command seen here must not claim this intent.
-        CancelPendingModifierDrag();
+    if (g_activeModifierDrag && g_activeModifierDrag->request.hwnd == hwnd &&
+        command == g_activeModifierDrag->command &&
+        static_cast<DWORD>(position) == static_cast<DWORD>(g_activeModifierDrag->position)) {
+        return;
     }
 
     // Native captions and apps with custom chrome both use this mouse
@@ -8475,24 +8593,6 @@ static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position, bool se
     }
 }
 
-static void AdmitModifierDrag(HWND hwnd) {
-    if (!g_pendingModifierDrag.entering) {
-        return;
-    }
-    GUITHREADINFO info{sizeof(info)};
-    if (!GetGUIThreadInfo(GetCurrentThreadId(), &info) ||
-        !(info.flags & GUI_INMOVESIZE) || info.hwndMoveSize != hwnd) {
-        return;
-    }
-    if (g_pendingModifierDrag.hwnd != hwnd) {
-        CancelPendingModifierDrag();
-        return;
-    }
-
-    const auto drag = std::exchange(g_pendingModifierDrag, PendingModifierDrag{});
-    BeginModifierDrag(hwnd, drag.kind, drag.grab);
-}
-
 // Called for every message an application removes from its queue. Returns
 // with the message replaced by WM_NULL if it was consumed by the mod.
 void ProcessRetrievedMessage(MSG* msg) {
@@ -8513,11 +8613,11 @@ void ProcessRetrievedMessage(MSG* msg) {
             CancelCaptionPanelPressFromOtherWindow();
             break;
     }
-    if (g_pendingModifierDrag.hwnd && !g_pendingModifierDrag.command &&
-        !(GetAsyncKeyState(PhysicalButtonVk(g_pendingModifierDrag.kind == kDragResize)) & 0x8000)) {
-        CancelPendingModifierDrag();
+    if (g_queuedModifierDrag.hwnd &&
+        !(GetAsyncKeyState(PhysicalButtonVk(g_queuedModifierDrag.kind == kDragResize)) & 0x8000)) {
+        DiscardQueuedModifierDrag();
     }
-    if (!g_pendingModifierDrag.entering) {
+    if (!g_activeModifierDrag) {
         ReleaseForcedLeftButton();
         RestoreHiddenAlt();
     }
@@ -8543,7 +8643,7 @@ void ProcessRetrievedMessage(MSG* msg) {
             break;
 
         case WM_SYSCOMMAND:
-            TrackCaptionMove(msg->hwnd, msg->wParam, msg->lParam, false);
+            TrackCaptionMove(msg->hwnd, msg->wParam, msg->lParam);
             break;
 
         case WM_TIMER:
@@ -8593,7 +8693,7 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_LBUTTONUP:
         case WM_NCLBUTTONUP:
-            ExpireModifierDragButton(false);
+            ExpireQueuedModifierDrag(false);
             g_captionMove = {};
             if (ReplayHeldPress(msg, false)) {
                 break;
@@ -8603,7 +8703,7 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_RBUTTONUP:
         case WM_NCRBUTTONUP:
-            ExpireModifierDragButton(true);
+            ExpireQueuedModifierDrag(true);
             if (ReplayHeldPress(msg, true)) {
                 break;
             }
@@ -8687,8 +8787,7 @@ static bool RestoreCallbackThreadInput() {
         return false;
     }
     CancelPendingScale();
-    CancelPendingModifierDrag();
-    return RestoreDragInput();
+    return DiscardQueuedModifierDrag() && RestoreDragInput();
 }
 
 static void PrepareCallbackThreadTeardown(bool sent) {
@@ -8733,6 +8832,9 @@ LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
     // we must not consume it.
     if (code == HC_ACTION && (wParam & PM_REMOVE) && lParam) {
         auto* msg = reinterpret_cast<MSG*>(lParam);
+        if (FilterModifierDragStopRelease(msg)) {
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        }
         if (g_uninitializing) {
             if (!msg->hwnd && msg->message == WM_NULL &&
                 msg->wParam == CallbackTeardownMarker()) {
@@ -8753,11 +8855,17 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
 
     if (code == HC_ACTION && lParam) {
         auto* sent = reinterpret_cast<CWPSTRUCT*>(lParam);
+        if (sent->message == WM_NCDESTROY && GetPropW(sent->hwnd, kModifierDragReadyProperty)) {
+            RemovePropW(sent->hwnd, kModifierDragReadyProperty);
+        }
         if (g_uninitializing) {
             if (sent->message == WM_NULL && sent->wParam == CallbackTeardownMarker()) {
                 PrepareCallbackThreadTeardown(true);
             } else if (sent->message == WM_ENTERSIZEMOVE) {
                 AdmitModifierDrag(sent->hwnd);
+            } else if (sent->message == g_msgDrag && sent->wParam == kDragStop &&
+                       MatchesModTeardownToken(sent->lParam)) {
+                StopActiveModifierDrag(sent->hwnd);
             }
             return CallNextHookEx(nullptr, code, wParam, lParam);
         }
@@ -8770,7 +8878,7 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
                 }
                 break;
             case WM_SYSCOMMAND:
-                TrackCaptionMove(sent->hwnd, sent->wParam, sent->lParam, true);
+                TrackCaptionMove(sent->hwnd, sent->wParam, sent->lParam);
                 break;
             case WM_ENTERSIZEMOVE:
                 AdmitModifierDrag(sent->hwnd);
@@ -8800,28 +8908,20 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
                 ForgetBorderColor(sent->hwnd);
                 [[fallthrough]];
             case WM_EXITSIZEMOVE:
-                if (sent->hwnd == g_pendingModifierDrag.hwnd) {
-                    CancelPendingModifierDrag();
-                }
                 if (sent->hwnd == g_captionMove.hwnd) {
                     g_captionMove = {};
                 }
                 break;
-            case WM_CANCELMODE:
-                if (sent->hwnd == g_pendingModifierDrag.hwnd) {
-                    ExpireModifierDragButton(g_pendingModifierDrag.kind == kDragResize);
-                }
-                break;
             case WM_LBUTTONUP:
             case WM_NCLBUTTONUP:
-                ExpireModifierDragButton(false);
+                ExpireQueuedModifierDrag(false);
                 if (sent->hwnd == g_captionMove.hwnd) {
                     g_captionMove = {};
                 }
                 break;
             case WM_RBUTTONUP:
             case WM_NCRBUTTONUP:
-                ExpireModifierDragButton(true);
+                ExpireQueuedModifierDrag(true);
                 break;
             case DM_POINTERHITTEST:
                 // Two fingers on a touchpad, about to go to the app.
@@ -8985,9 +9085,44 @@ static bool ModifierDragHooksReadyLocked(const decltype(g_messageHooks)::iterato
            WaitForSingleObject(it->second.owner.get(), 0) == WAIT_TIMEOUT;
 }
 
-bool AreModifierDragHooksReady(DWORD threadId) {
+static bool AreModifierDragHooksReady(DWORD threadId) {
     std::lock_guard lock(g_messageHooksMutex);
     return ModifierDragHooksReadyLocked(g_messageHooks.find(threadId));
+}
+
+bool CanRequestModifierDrag(HWND root) {
+    DWORD pid = 0;
+    const DWORD owner = GetWindowThreadProcessId(root, &pid);
+    if (!owner || !AreModifierDragHooksReady(GetCurrentThreadId())) {
+        return false;
+    }
+    // We can verify a temporary hook synchronously on the current thread.
+    // Another owner checks the hook itself before it hands out a dispatch
+    // token. The property is the cross-process readiness notification.
+    if (owner == GetCurrentThreadId()) {
+        return !g_activeModifierDrag && ProbeModifierDragHook(owner);
+    }
+    return pid == GetCurrentProcessId() ? AreModifierDragHooksReady(owner)
+                                       : GetPropW(root, kModifierDragReadyProperty) != nullptr;
+}
+
+static void PublishModifierDragReadiness(HWND root, DWORD owner) {
+    std::lock_guard admission(g_registrationMutex);
+    if (AreModifierDragHooksReady(owner)) {
+        SetPropW(root, kModifierDragReadyProperty, reinterpret_cast<HANDLE>(1));
+    }
+}
+
+static BOOL CALLBACK ClearModifierDragReadinessForWindow(HWND hwnd, LPARAM pid) {
+    DWORD ownerPid = 0;
+    if (GetWindowThreadProcessId(hwnd, &ownerPid) && ownerPid == static_cast<DWORD>(pid)) {
+        RemovePropW(hwnd, kModifierDragReadyProperty);
+    }
+    return TRUE;
+}
+
+void ClearModifierDragReadiness() {
+    EnumWindows(ClearModifierDragReadinessForWindow, GetCurrentProcessId());
 }
 
 static HHOOK InstallModifierDragHook(DWORD threadId) {
@@ -9015,8 +9150,11 @@ BOOL CALLBACK InstallHookEnumProc(HWND hwnd, LPARAM lParam) {
         return TRUE;
     }
 
-    std::lock_guard<std::mutex> lock(g_messageHooksMutex);
-    InstallMessageHookLocked(threadId);
+    {
+        std::lock_guard<std::mutex> lock(g_messageHooksMutex);
+        InstallMessageHookLocked(threadId);
+    }
+    PublishModifierDragReadiness(hwnd, threadId);
     return TRUE;
 }
 
@@ -9217,6 +9355,7 @@ void OnWindowCreated(HWND hwnd, DWORD dwStyle) {
         TrackFramelessEdgeChild(hwnd);
         return;
     }
+    PublishModifierDragReadiness(hwnd, GetCurrentThreadId());
     StartKeyboardServerForWindow();
 
     if (CanAutomaticallyHide(hwnd) && IsWindowVisible(hwnd)) {
@@ -9396,6 +9535,7 @@ static std::vector<WindowTeardown> PendingWindowTeardowns() {
             }
         }
     };
+    append(SnapshotModifierDragWindows(), g_msgDrag, kDragStop);
     append(SnapshotFadedWindows(), g_msgDrag, kDragUnfade);
     append(SnapshotSnappedWindows(), g_msgDrag, kDragUnsnap);
     append(SnapshotTouchpadWindows(), g_msgDrag, kDragUntouch);
@@ -9531,6 +9671,7 @@ void Wh_ModBeforeUninit() {
         std::lock_guard logging(g_modLogMutex);
         g_uninitializing = true;
     }
+    ClearModifierDragReadiness();
 
     // The message hooks now only service owner-thread cleanup. They are
     // detached before the final acknowledgment in Wh_ModUninit.

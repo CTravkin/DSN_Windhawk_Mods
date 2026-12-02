@@ -90,7 +90,11 @@ static thread_local bool g_testSnapKeyDown;
 static thread_local bool g_testSwapButtons;
 static thread_local bool g_testPhysicalPrimaryDown;
 static thread_local UINT g_testSendInputResult = static_cast<UINT>(-1);
-static thread_local DWORD* g_testInjectedMouseFlags;
+struct TestMouseInjection {
+    UINT calls = 0;
+    DWORD flags = 0;
+};
+static thread_local TestMouseInjection* g_testMouseInjection;
 
 static HWND TestGetForegroundWindow() {
     return g_testForegroundWindow ? g_testForegroundWindow : GetForegroundWindow();
@@ -127,14 +131,16 @@ static int TestGetSystemMetrics(int index) {
 }
 
 static UINT TestSendInput(UINT count, LPINPUT inputs, int size) {
-    if (g_testSendInputResult != static_cast<UINT>(-1)) {
-        if (g_testInjectedMouseFlags) {
-            for (UINT i = 0; i < std::min(count, g_testSendInputResult); ++i) {
-                if (inputs[i].type == INPUT_MOUSE) {
-                    *g_testInjectedMouseFlags |= inputs[i].mi.dwFlags;
-                }
+    if (g_testMouseInjection) {
+        ++g_testMouseInjection->calls;
+        for (UINT i = 0; i < count; ++i) {
+            if (inputs[i].type == INPUT_MOUSE) {
+                g_testMouseInjection->flags |= inputs[i].mi.dwFlags;
             }
         }
+        return count;
+    }
+    if (g_testSendInputResult != static_cast<UINT>(-1)) {
         return g_testSendInputResult;
     }
     return SendInput(count, inputs, size);
@@ -5134,11 +5140,23 @@ static void TestShortcutConfiguration(bool testFocusedKeyboardHook) {
 ////////////////////////////////////////////////////////////////////////////////
 // The release that ends a resize
 
-static LRESULT CALLBACK DeclineTestResize(HWND hwnd, UINT message, WPARAM wp, LPARAM lp,
-                                           UINT_PTR, DWORD_PTR data) {
-    if (message == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_SIZE) {
-        *reinterpret_cast<bool*>(data) = true;
-        return 0;
+struct TestDragCommands {
+    int moves = 0;
+    int resizes = 0;
+};
+
+static LRESULT CALLBACK DeclineTestDrag(HWND hwnd, UINT message, WPARAM wp, LPARAM lp,
+                                       UINT_PTR, DWORD_PTR data) {
+    if (message == WM_SYSCOMMAND) {
+        auto& commands = *reinterpret_cast<TestDragCommands*>(data);
+        if ((wp & 0xFFF0) == SC_SIZE) {
+            ++commands.resizes;
+            return 0;
+        }
+        if ((wp & 0xFFF0) == SC_MOVE) {
+            ++commands.moves;
+            return 0;
+        }
     }
     return DefSubclassProc(hwnd, message, wp, lp);
 }
@@ -5147,9 +5165,9 @@ static void TestResizeRelease() {
     printf("\n== resize release ==\n");
 
     HWND hwnd = CreateTestWindow(L"Hypr release test", false, 260, 200);
-    bool declined = false;
-    if (!hwnd || !SetWindowSubclass(hwnd, DeclineTestResize, 1,
-                                    reinterpret_cast<DWORD_PTR>(&declined))) {
+    TestDragCommands commands{};
+    if (!hwnd || !SetWindowSubclass(hwnd, DeclineTestDrag, 1,
+                                    reinterpret_cast<DWORD_PTR>(&commands))) {
         CHECK(false, "create a window that handles the resize request itself");
         if (hwnd) DestroyWindow(hwnd);
         return;
@@ -5164,25 +5182,45 @@ static void TestResizeRelease() {
     const int refs0 = g_modRefCount;
     const SHORT leftState = GetKeyState(VK_LBUTTON);
     g_pendingRelease = false;
+    const LPARAM position = MAKELPARAM(pt.x, pt.y);
     MSG resize{};
-    const bool received = PostMessageW(hwnd, g_msgDrag, kDragResize, MAKELPARAM(pt.x, pt.y)) &&
+    const bool received = PostMessageW(hwnd, g_msgDrag, kDragResize, position) &&
                           PeekMessageW(&resize, hwnd, g_msgDrag, g_msgDrag, PM_REMOVE);
 
-    CHECK(received && resize.message == WM_SYSCOMMAND &&
-              (resize.wParam & 0xFFF0) == SC_SIZE,
-          "the mod offers the resize to the window");
+    CHECK(received && resize.message == g_msgDrag,
+          "the application's queue only receives a private request before dispatch");
     CHECK(!g_pendingRelease && g_modRefCount == refs0 && !IsSnapping(hwnd) &&
               !IsDragFading(hwnd) && GetKeyState(VK_LBUTTON) == leftState,
           "no watcher, effects or synthetic button before dispatch");
     if (received) DispatchMessageW(&resize);
-    g_testDragCursor = nullptr;
     MSG up{};
     CHECK(!PeekMessageW(&up, hwnd, WM_LBUTTONUP, WM_LBUTTONUP, PM_REMOVE),
           "no mouse release is posted before a modal resize loop starts");
     Pump(50);
-    CHECK(declined && !g_pendingRelease && g_modRefCount == refs0 &&
+    CHECK(commands.resizes == 1 && !g_pendingRelease && g_modRefCount == refs0 &&
               !IsSnapping(hwnd) && !IsDragFading(hwnd) && GetKeyState(VK_LBUTTON) == leftState,
           "a declined resize leaves no watcher, pending release, effects or synthetic button");
+
+    MSG delayed{};
+    const bool receivedDelayed = PostMessageW(hwnd, g_msgDrag, kDragResize, position) &&
+                                 PeekMessageW(&delayed, hwnd, g_msgDrag, g_msgDrag, PM_REMOVE);
+    g_testSnapKeyDown = false;
+    if (receivedDelayed) DispatchMessageW(&delayed);
+    CHECK(receivedDelayed && commands.resizes == 1,
+          "a resize dispatched after the right button is released is harmless");
+
+    // Older builds posted action 10 to expire a drag. A queue can retain the
+    // marker across an update while the physical primary button is held.
+    g_testSnapKey = PhysicalButtonVk(false);
+    g_testSnapKeyDown = true;
+    MSG oldMarker{};
+    const bool receivedMarker = PostMessageW(hwnd, g_msgDrag, 10, 1) &&
+                                PeekMessageW(&oldMarker, hwnd, g_msgDrag, g_msgDrag, PM_REMOVE);
+    if (receivedMarker) DispatchMessageW(&oldMarker);
+    CHECK(receivedMarker && commands.moves == 0,
+          "an old expiration marker cannot turn into a move");
+
+    g_testDragCursor = nullptr;
     g_testSnapKeyDown = false;
     g_settings.snap = previousSnap;
 
@@ -5418,27 +5456,34 @@ static void TestMouseReplayAtShutdown() {
         return;
     }
 
-    MSLLHOOKSTRUCT mouse{};
-    mouse.dwExtraInfo = kReplayMarker;
-    const LPARAM input = reinterpret_cast<LPARAM>(&mouse);
-    g_taken[0] = {true, true, GetTickCount(), hwnd};
-    g_taken[1] = {true, true, GetTickCount(), hwnd};
-    const bool left = LowLevelMouseProc(HC_ACTION, WM_LBUTTONDOWN, input) == 0;
-    const bool right = LowLevelMouseProc(HC_ACTION, WM_RBUTTONDOWN, input) == 0;
-    CHECK(left && right, "two forwarded replays owe their respective releases");
+    for (bool freshPress : {true, false}) {
+        g_uninitializing = false;
+        MSLLHOOKSTRUCT mouse{};
+        mouse.dwExtraInfo = kReplayMarker;
+        const LPARAM input = reinterpret_cast<LPARAM>(&mouse);
+        g_taken[0] = {true, true, GetTickCount(), hwnd};
+        g_taken[1] = {true, true, GetTickCount(), hwnd};
+        const bool left = LowLevelMouseProc(HC_ACTION, WM_LBUTTONDOWN, input) == 0;
+        const bool right = LowLevelMouseProc(HC_ACTION, WM_RBUTTONDOWN, input) == 0;
+        CHECK(left && right, "two forwarded replays owe their respective releases");
 
-    g_uninitializing = true;
-    mouse.dwExtraInfo = 0;
-    CHECK(LowLevelMouseProc(HC_ACTION, WM_LBUTTONDOWN, input) == 0,
-          "shutdown forwards a new physical press");
-    DWORD released{};
-    g_testSendInputResult = 1;
-    g_testInjectedMouseFlags = &released;
-    FlushLateMouseReleases();
-    g_testInjectedMouseFlags = nullptr;
-    g_testSendInputResult = static_cast<UINT>(-1);
-    CHECK(released == MOUSEEVENTF_RIGHTUP,
-          "teardown releases only the button without a newer press (flags=%lu)", released);
+        g_uninitializing = true;
+        if (freshPress) {
+            mouse.dwExtraInfo = 0;
+            CHECK(LowLevelMouseProc(HC_ACTION, WM_LBUTTONDOWN, input) == 0,
+                  "shutdown forwards a new physical press");
+        }
+        TestMouseInjection release{};
+        g_testMouseInjection = &release;
+        FlushLateMouseReleases();
+        g_testMouseInjection = nullptr;
+        const DWORD expected = freshPress ? MOUSEEVENTF_RIGHTUP
+                                          : (MOUSEEVENTF_LEFTUP | MOUSEEVENTF_RIGHTUP);
+        CHECK(release.flags == expected,
+              "teardown releases only the buttons with pending ups (flags=%lu)", release.flags);
+        CHECK(release.calls == 1,
+              "teardown submits all pending ups in one input batch (calls=%u)", release.calls);
+    }
 
     DestroyWindow(hwnd);
 }

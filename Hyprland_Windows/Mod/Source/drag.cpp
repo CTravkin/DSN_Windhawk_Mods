@@ -1,19 +1,10 @@
 // Win + mouse: moving and resizing windows through the system's own
 // move/resize loops.
 //
-// The mod never runs such a loop itself. A drag is requested by posting
-// g_msgDrag to the window that is to be moved or resized, and when that
-// window's own thread retrieves the request, the message is rewritten into the
-// system command the loop starts from. The loop then runs where a title-bar
-// drag would run it - inside the application's DispatchMessage - instead of
-// inside the mod's message hook, which matters twice:
-//
-//   * A drag can last minutes. With the loop below one of our frames, the mod
-//     could not be unloaded for as long as it lasts: the image would go away
-//     under a thread that still has to return into it.
-//   * A request survives crossing a thread or a process boundary, which a
-//     WM_SYSCOMMAND posted into another process would not - the UIPI message
-//     filter drops that one.
+// The posted request stays private through retrieval and dispatch. Its
+// owner-thread handler sends the system command to the target window while
+// the initiating button is still held. The mod can end this native loop
+// during unload; an application-held copy of the request cannot start one.
 //
 // Neither drag touches the global mouse state. The only thing the loops want
 // that a Win + mouse drag cannot give them is the left mouse button: they
@@ -108,7 +99,8 @@ static bool RestoreForcedLeftButtonState() {
 }
 
 void ReleaseForcedLeftButton() {
-    if (g_leftButtonForced && !IsInMoveSizeLoop()) {
+    if (g_leftButtonForced && !IsInMoveSizeLoop() &&
+        !(GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000)) {
         RestoreForcedLeftButtonState();
     }
 }
@@ -191,6 +183,10 @@ bool RestoreDragInput() {
     if (IsInMoveSizeLoop()) {
         return false;
     }
+    return RestoreModifierDragPreparation();
+}
+
+bool RestoreModifierDragPreparation() {
     const bool restoredLeft = RestoreForcedLeftButtonState();
     return RestoreHiddenAltState() && restoredLeft;
 }
@@ -221,24 +217,6 @@ bool RequestDrag(HWND root, WPARAM kind, POINT pt) {
 ////////////////////////////////////////////////////////////////////////////////
 // Move
 
-bool StartMove(HWND root, POINT pt, MSG* msg) {
-    if (IsIconic(root)) {
-        return false;
-    }
-    if (!(GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000)) {
-        return false;  // released already; the loop would stick to the cursor
-    }
-    // The system's own caption-drag loop, so the drag gives everything a
-    // title-bar drag would: Aero Snap at the screen edges, the Windows 11
-    // snap-layouts flyout when the cursor reaches the top, and automatic
-    // restore of a maximized window.
-    msg->message = WM_SYSCOMMAND;
-    msg->wParam = SC_MOVE | HTCAPTION;
-    msg->lParam = MAKELPARAM(pt.x, pt.y);
-    return true;
-}
-
-////////////////////////////////////////////////////////////////////////////////
 // Resize
 //
 // Started from where the cursor is rather than from the corner, so the grab
@@ -339,23 +317,24 @@ static void StartResizeRelease(HWND root) {
 
 // With the left button held for it instead, the loop has the button it wants
 // and ends on its release, the way a move does: nothing to wait for or post.
-bool StartResize(HWND root, POINT pt, MSG* msg, bool byLeft) {
-    if (IsIconic(root) || IsZoomed(root)) {
+bool MakeModifierDragCommand(HWND root, WPARAM kind, POINT pt, WPARAM* command) {
+    if (!IsFrameWindow(root) || !IsWindowEnabled(root) || IsIconic(root) ||
+        !(GetAsyncKeyState(PhysicalButtonVk(kind == kDragResize)) & 0x8000)) {
         return false;
     }
-    if (!(GetWindowLongPtrW(root, GWL_STYLE) & WS_THICKFRAME)) {
-        return false;  // fixed-size window
+    if (kind == kDragMove) {
+        *command = SC_MOVE | HTCAPTION;
+        return true;
+    }
+    if ((kind != kDragResize && kind != kDragResizeLeft) || IsZoomed(root) ||
+        !(GetWindowLongPtrW(root, GWL_STYLE) & WS_THICKFRAME)) {
+        return false;
     }
     RECT rc;
     if (!GetWindowRect(root, &rc)) {
         return false;
     }
-    if (!(GetAsyncKeyState(PhysicalButtonVk(!byLeft)) & 0x8000)) {
-        return false;  // released already; the loop would stick to the cursor
-    }
-    msg->message = WM_SYSCOMMAND;
-    msg->wParam = SC_SIZE | ResizeEdgeForPoint(rc, pt);
-    msg->lParam = MAKELPARAM(pt.x, pt.y);
+    *command = SC_SIZE | ResizeEdgeForPoint(rc, pt);
     return true;
 }
 
@@ -411,6 +390,7 @@ struct HeldPress {
     UINT message;
     WPARAM wParam;
     LPARAM lParam;
+    std::shared_ptr<std::atomic_bool> dragRequested;
 };
 thread_local HeldPress g_heldPress[2];  // [0] = left, [1] = right
 
@@ -419,6 +399,7 @@ struct PressWatch {
     POINT pt;
     WPARAM kind;
     int buttonVk;
+    std::shared_ptr<std::atomic_bool> dragRequested;
 };
 
 // Waits for the mouse to move past the drag threshold, and asks for the drag
@@ -433,7 +414,7 @@ DWORD WINAPI PressWatchThread(LPVOID param) {
             POINT pt;
             GetCursorPos(&pt);
             if (abs(pt.x - watch->pt.x) > cx || abs(pt.y - watch->pt.y) > cy) {
-                RequestDrag(watch->root, watch->kind, watch->pt);
+                *watch->dragRequested = RequestDrag(watch->root, watch->kind, watch->pt);
                 break;
             }
             Sleep(kResizePollMs);
@@ -444,14 +425,16 @@ DWORD WINAPI PressWatchThread(LPVOID param) {
 }
 
 bool HoldPress(HWND root, const MSG* msg, bool right, WPARAM kind) {
-    auto* watch = new PressWatch{root, msg->pt, kind, PhysicalButtonVk(right)};
+    auto requested = std::make_shared<std::atomic_bool>();
+    auto* watch = new PressWatch{root, msg->pt, kind, PhysicalButtonVk(right), requested};
     if (!StartModThread(PressWatchThread, watch)) {
         delete watch;
         return false;
     }
     g_heldPress[right] = {true,
                           GetMessageExtraInfo() == (LPARAM)kReplayMarker,
-                          msg->hwnd, msg->message, msg->wParam, msg->lParam};
+                          msg->hwnd, msg->message, msg->wParam, msg->lParam,
+                          std::move(requested)};
     return true;
 }
 
@@ -463,6 +446,10 @@ bool ReplayHeldPress(MSG* msg, bool right) {
         return false;
     }
     g_heldPress[right].active = false;
+    if (press.dragRequested && *press.dragRequested) {
+        msg->message = WM_NULL;
+        return true;
+    }
 
     if (press.replayed) {
         // It went through a hole in content that takes its input past the
@@ -549,7 +536,6 @@ bool HandleScaleTimer(const MSG* msg) {
 
 bool HandleDragRequest(MSG* msg) {
     HWND root = msg->hwnd;
-    POINT pt{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
 
     if (msg->wParam == kDragUnfade) {
         EndDragFade(root);
@@ -607,30 +593,18 @@ bool HandleDragRequest(MSG* msg) {
         return !g_uninitializing && TakeWindowAction(msg, action);
     }
 
-    // Checked again here: the request came from another thread, possibly in
-    // another process, so the window may no longer be what it was.
-    if (g_uninitializing || !IsFrameWindow(root) || IsInMoveSizeLoop() ||
-        !AreModifierDragHooksReady(GetCurrentThreadId())) {
+    if (msg->wParam != kDragMove && msg->wParam != kDragResize && msg->wParam != kDragResizeLeft) {
         return false;
     }
-    // Kept, because starting the drag is what overwrites it with the system
-    // command the loop needs.
-    WPARAM kind = msg->wParam;
-    bool resize = kind == kDragResize || kind == kDragResizeLeft;
-    bool started = resize ? StartResize(root, pt, msg, kind == kDragResizeLeft)
-                          : StartMove(root, pt, msg);
-    if (started && !TrackModifierDrag(root, kind, pt, msg)) {
+    const bool right = msg->wParam == kDragResize;
+    if (!QueueModifierDragDispatch(msg)) {
         return false;
     }
-    if (started) {
-        // A held press is a drag after all, and the release is the loop's -
-        // or, for a resize with the right button, the mod's to swallow.
-        g_heldPress[kind == kDragResize].active = false;
-        if (kind == kDragResize) {
-            g_swallowButtonUp[1] = true;
-        }
+    g_heldPress[right].active = false;
+    if (right) {
+        g_swallowButtonUp[1] = true;
     }
-    return started;
+    return true;
 }
 
 // Per-thread: a button-up to swallow because we swallowed its button-down.
@@ -741,7 +715,7 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
     }
 
     const HWND root = ButtonWindowRoot(msg->hwnd);
-    if (!IsFrameWindow(root) || !AreModifierDragHooksReady(GetCurrentThreadId())) {
+    if (!IsFrameWindow(root) || !CanRequestModifierDrag(root)) {
         ResetModifierDoubleClick();
         return false;  // desktop, taskbar, menus... - normal click
     }
@@ -777,7 +751,8 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
     }
 
     WPARAM kind = right ? kDragResize : byLeft ? kDragResizeLeft : kDragMove;
-    if (!PrepareModifierDrag(root, kind)) {
+    WPARAM command = 0;
+    if (!MakeModifierDragCommand(root, kind, msg->pt, &command)) {
         ResetModifierDoubleClick();
         return false;
     }
@@ -789,12 +764,10 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
             ArmWinMask(usingWin, usingAlt);
             return true;
         }
-        CancelPendingModifierDrag();
         ResetModifierDoubleClick();
         return false;
     }
     if (!RequestDrag(root, kind, msg->pt)) {
-        CancelPendingModifierDrag();
         ResetModifierDoubleClick();
         return false;
     }
