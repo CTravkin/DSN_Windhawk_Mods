@@ -18,6 +18,7 @@
 //   --shutdown-active  same cleanup with the UI blocked inside the subclass chain
 //   --shutdown-responsive  verifies the acknowledged synchronous cleanup path
 //   --shutdown-windowless  verifies teardown and timer cleanup after the last window closes
+//   --shutdown-mouse       verifies pending releases when a new press arrives during teardown
 static int TestGetIntSetting(PCWSTR format, ...);
 static PCWSTR TestGetStringSetting(PCWSTR format, ...);
 static HWND TestGetForegroundWindow();
@@ -89,6 +90,7 @@ static thread_local bool g_testSnapKeyDown;
 static thread_local bool g_testSwapButtons;
 static thread_local bool g_testPhysicalPrimaryDown;
 static thread_local UINT g_testSendInputResult = static_cast<UINT>(-1);
+static thread_local DWORD* g_testInjectedMouseFlags;
 
 static HWND TestGetForegroundWindow() {
     return g_testForegroundWindow ? g_testForegroundWindow : GetForegroundWindow();
@@ -126,6 +128,13 @@ static int TestGetSystemMetrics(int index) {
 
 static UINT TestSendInput(UINT count, LPINPUT inputs, int size) {
     if (g_testSendInputResult != static_cast<UINT>(-1)) {
+        if (g_testInjectedMouseFlags) {
+            for (UINT i = 0; i < std::min(count, g_testSendInputResult); ++i) {
+                if (inputs[i].type == INPUT_MOUSE) {
+                    *g_testInjectedMouseFlags |= inputs[i].mi.dwFlags;
+                }
+            }
+        }
         return g_testSendInputResult;
     }
     return SendInput(count, inputs, size);
@@ -5146,31 +5155,35 @@ static void TestResizeRelease() {
         return;
     }
 
+    InstallMessageHooks();
     const SnapMode previousSnap = g_settings.snap.exchange(SnapMode::Both);
     const POINT pt{300, 240};
-    MSG resize{hwnd, g_msgDrag, kDragResize, MAKELPARAM(pt.x, pt.y)};
     g_testDragCursor = &pt;
     g_testSnapKey = PhysicalButtonVk(true);
     g_testSnapKeyDown = true;
     const int refs0 = g_modRefCount;
+    const SHORT leftState = GetKeyState(VK_LBUTTON);
     g_pendingRelease = false;
-    const bool dispatched = HandleDragRequest(&resize);
-    g_testDragCursor = nullptr;
+    MSG resize{};
+    const bool received = PostMessageW(hwnd, g_msgDrag, kDragResize, MAKELPARAM(pt.x, pt.y)) &&
+                          PeekMessageW(&resize, hwnd, g_msgDrag, g_msgDrag, PM_REMOVE);
 
-    CHECK(dispatched && resize.message == WM_SYSCOMMAND &&
+    CHECK(received && resize.message == WM_SYSCOMMAND &&
               (resize.wParam & 0xFFF0) == SC_SIZE,
           "the mod offers the resize to the window");
     CHECK(!g_pendingRelease && g_modRefCount == refs0 && !IsSnapping(hwnd) &&
-              !IsDragFading(hwnd),
-          "no watcher or effects start while the resize request is only prepared");
-    if (dispatched) DispatchMessageW(&resize);
+              !IsDragFading(hwnd) && GetKeyState(VK_LBUTTON) == leftState,
+          "no watcher, effects or synthetic button before dispatch");
+    if (received) DispatchMessageW(&resize);
+    g_testDragCursor = nullptr;
     MSG up{};
     CHECK(!PeekMessageW(&up, hwnd, WM_LBUTTONUP, WM_LBUTTONUP, PM_REMOVE),
           "no mouse release is posted before a modal resize loop starts");
     Pump(50);
     CHECK(declined && !g_pendingRelease && g_modRefCount == refs0 &&
-              !IsSnapping(hwnd) && !IsDragFading(hwnd),
-          "a declined resize leaves no watcher, pending release or effects");
+              !IsSnapping(hwnd) && !IsDragFading(hwnd) && GetKeyState(VK_LBUTTON) == leftState,
+          "a declined resize leaves no watcher, pending release, effects or synthetic button");
+    g_testSnapKeyDown = false;
     g_settings.snap = previousSnap;
 
     // A flag left over from a resize whose loop never started must not eat
@@ -5395,7 +5408,40 @@ static LRESULT CALLBACK BlockInsideWindowHandler(HWND hwnd, UINT message, WPARAM
     return DefSubclassProc(hwnd, message, wp, lp);
 }
 
-enum class ShutdownTestMode { Busy, InsideCallback, Responsive, Windowless };
+enum class ShutdownTestMode { Busy, InsideCallback, Responsive, Windowless, MouseReplay };
+
+static void TestMouseReplayAtShutdown() {
+    printf("\n== pending mouse releases at teardown ==\n");
+    HWND hwnd = CreateTestWindow(L"Hypr mouse replay teardown", false, 120, 120);
+    if (!hwnd) {
+        CHECK(false, "create the mouse replay test window");
+        return;
+    }
+
+    MSLLHOOKSTRUCT mouse{};
+    mouse.dwExtraInfo = kReplayMarker;
+    const LPARAM input = reinterpret_cast<LPARAM>(&mouse);
+    g_taken[0] = {true, true, GetTickCount(), hwnd};
+    g_taken[1] = {true, true, GetTickCount(), hwnd};
+    const bool left = LowLevelMouseProc(HC_ACTION, WM_LBUTTONDOWN, input) == 0;
+    const bool right = LowLevelMouseProc(HC_ACTION, WM_RBUTTONDOWN, input) == 0;
+    CHECK(left && right, "two forwarded replays owe their respective releases");
+
+    g_uninitializing = true;
+    mouse.dwExtraInfo = 0;
+    CHECK(LowLevelMouseProc(HC_ACTION, WM_LBUTTONDOWN, input) == 0,
+          "shutdown forwards a new physical press");
+    DWORD released{};
+    g_testSendInputResult = 1;
+    g_testInjectedMouseFlags = &released;
+    FlushLateMouseReleases();
+    g_testInjectedMouseFlags = nullptr;
+    g_testSendInputResult = static_cast<UINT>(-1);
+    CHECK(released == MOUSEEVENTF_RIGHTUP,
+          "teardown releases only the button without a newer press (flags=%lu)", released);
+
+    DestroyWindow(hwnd);
+}
 
 static void TestWindowlessTeardown() {
     printf("\n== teardown after the owner's last window closes ==\n");
@@ -5560,6 +5606,10 @@ int main(int argc, char** argv) {
             onlyShutdown = true;
             shutdownMode = ShutdownTestMode::Windowless;
         }
+        if (!strcmp(argv[i], "--shutdown-mouse")) {
+            onlyShutdown = true;
+            shutdownMode = ShutdownTestMode::MouseReplay;
+        }
         if (!strcmp(argv[i], "--new-desktop")) g_makeDesktop = true;
     }
     if (!dpiUnaware) {
@@ -5585,7 +5635,9 @@ int main(int argc, char** argv) {
 
     if (onlyDesktops || onlyGestures || onlyTopEdge || onlyTitleBarFade ||
         onlyCaptionPanel || onlyAutoHide || onlyReview || onlyShutdown) {
-        if (onlyShutdown && shutdownMode == ShutdownTestMode::Windowless) {
+        if (onlyShutdown && shutdownMode == ShutdownTestMode::MouseReplay) {
+            TestMouseReplayAtShutdown();
+        } else if (onlyShutdown && shutdownMode == ShutdownTestMode::Windowless) {
             TestWindowlessTeardown();
         } else if (onlyShutdown) {
             TestWindowTeardown(shutdownMode);

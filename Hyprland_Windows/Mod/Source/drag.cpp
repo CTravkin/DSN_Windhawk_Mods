@@ -206,14 +206,16 @@ UINT ResizeEdgeForPoint(const RECT& rc, POINT pt) {
     return left ? WMSZ_BOTTOMLEFT : WMSZ_BOTTOMRIGHT;
 }
 
-void RequestDrag(HWND root, WPARAM kind, POINT pt) {
+bool RequestDrag(HWND root, WPARAM kind, POINT pt) {
     // Posted, not sent: the loop has to run on the window's own thread. It
     // also means the request is retrieved before any input still queued, so a
     // button release already on its way is seen by the loop rather than by the
     // application.
     if (!PostMessageW(root, g_msgDrag, kind, MAKELPARAM(pt.x, pt.y))) {
         ModLog(L"Drag request for %p failed (%u)", root, GetLastError());
+        return false;
     }
+    return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -226,11 +228,6 @@ bool StartMove(HWND root, POINT pt, MSG* msg) {
     if (!(GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000)) {
         return false;  // released already; the loop would stick to the cursor
     }
-    ForceLeftButtonDown();
-    if (g_settings.dragModifier == DragModifier::Alt) {
-        HideAlt();
-    }
-
     // The system's own caption-drag loop, so the drag gives everything a
     // title-bar drag would: Aero Snap at the screen edges, the Windows 11
     // snap-layouts flyout when the cursor reaches the top, and automatic
@@ -356,16 +353,29 @@ bool StartResize(HWND root, POINT pt, MSG* msg, bool byLeft) {
     if (!(GetAsyncKeyState(PhysicalButtonVk(!byLeft)) & 0x8000)) {
         return false;  // released already; the loop would stick to the cursor
     }
-    ForceLeftButtonDown();
     msg->message = WM_SYSCOMMAND;
     msg->wParam = SC_SIZE | ResizeEdgeForPoint(rc, pt);
     msg->lParam = MAKELPARAM(pt.x, pt.y);
     return true;
 }
 
+bool PrepareModifierDragInput(WPARAM kind) {
+    ForceLeftButtonDown();
+    if (GetKeyState(VK_LBUTTON) >= 0) {
+        return false;
+    }
+    if (kind == kDragMove && g_settings.dragModifier == DragModifier::Alt) {
+        HideAlt();
+    }
+    return true;
+}
+
 void BeginModifierDrag(HWND root, WPARAM kind, POINT pt) {
     if (kind == kDragResize) {
         StartResizeRelease(root);
+    }
+    if (g_uninitializing) {
+        return;
     }
     if (kind == kDragMove && g_altHidden) {
         g_restoreAltAfterMove = true;
@@ -599,7 +609,8 @@ bool HandleDragRequest(MSG* msg) {
 
     // Checked again here: the request came from another thread, possibly in
     // another process, so the window may no longer be what it was.
-    if (g_uninitializing || !IsFrameWindow(root)) {
+    if (g_uninitializing || !IsFrameWindow(root) || IsInMoveSizeLoop() ||
+        !AreModifierDragHooksReady(GetCurrentThreadId())) {
         return false;
     }
     // Kept, because starting the drag is what overwrites it with the system
@@ -608,8 +619,7 @@ bool HandleDragRequest(MSG* msg) {
     bool resize = kind == kDragResize || kind == kDragResizeLeft;
     bool started = resize ? StartResize(root, pt, msg, kind == kDragResizeLeft)
                           : StartMove(root, pt, msg);
-    if (started && !TrackModifierDrag(root, kind, pt)) {
-        RestoreDragInput();
+    if (started && !TrackModifierDrag(root, kind, pt, msg)) {
         return false;
     }
     if (started) {
@@ -731,7 +741,7 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
     }
 
     const HWND root = ButtonWindowRoot(msg->hwnd);
-    if (!IsFrameWindow(root)) {
+    if (!IsFrameWindow(root) || !AreModifierDragHooksReady(GetCurrentThreadId())) {
         ResetModifierDoubleClick();
         return false;  // desktop, taskbar, menus... - normal click
     }
@@ -767,17 +777,28 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
     }
 
     WPARAM kind = right ? kDragResize : byLeft ? kDragResizeLeft : kDragMove;
+    if (!PrepareModifierDrag(root, kind)) {
+        ResetModifierDoubleClick();
+        return false;
+    }
     ModLog(L"%s %p", kind == kDragMove ? L"Move" : L"Resize", root);
-    ArmWinMask(usingWin, usingAlt);
 
     if (ClickGoesToApp()) {
         // Swallowed for now, and handed back if the mouse doesn't move.
         if (HoldPress(root, msg, right, kind)) {
+            ArmWinMask(usingWin, usingAlt);
             return true;
         }
+        CancelPendingModifierDrag();
         ResetModifierDoubleClick();
         return false;
     }
+    if (!RequestDrag(root, kind, msg->pt)) {
+        CancelPendingModifierDrag();
+        ResetModifierDoubleClick();
+        return false;
+    }
+    ArmWinMask(usingWin, usingAlt);
     if (right) {
         // We consumed the right button-down, so swallow its matching up too:
         // the resize loop ends on the release the mod posts, not on the
@@ -786,7 +807,6 @@ bool HandleModifierButtonDown(const MSG* msg, bool right) {
     }
     // The loop consumes the physical left-up itself, so a drag with the left
     // button leaves nothing to swallow.
-    RequestDrag(root, kind, msg->pt);
     return true;
 }
 

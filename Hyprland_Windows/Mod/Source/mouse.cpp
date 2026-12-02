@@ -468,6 +468,15 @@ static void CancelLateMouseReleases(int button) {
     });
 }
 
+static LRESULT ForwardMouseButton(int code, WPARAM message, LPARAM data, int button) {
+    const LRESULT next = CallNextHookEx(nullptr, code, message, data);
+    if (!next) {
+        // A forwarded up balances the replay. A new down owns the next up.
+        CancelLateMouseReleases(button);
+    }
+    return next;
+}
+
 static void SendLateMouseRelease(int button) {
     INPUT input{};
     input.type = INPUT_MOUSE;
@@ -640,8 +649,18 @@ bool TakeWheel(const MSLLHOOKSTRUCT* info) {
 LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam) {
     ModRef ref;  // the image must not go away under this procedure
 
-    auto* info = reinterpret_cast<MSLLHOOKSTRUCT*>(lParam);
-    if (code != HC_ACTION || g_uninitializing) {
+    if (code != HC_ACTION || !lParam) {
+        return CallNextHookEx(nullptr, code, wParam, lParam);
+    }
+    const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lParam);
+    if (g_uninitializing) {
+        // Let ordinary input through while the server is draining. A newer
+        // button transition must still supersede this process's pending up.
+        const int button = ButtonIndex(wParam, info->mouseData);
+        if (button >= 0 && info->dwExtraInfo != kReplayMarker &&
+            info->dwExtraInfo != kInjectedMarker) {
+            return ForwardMouseButton(code, wParam, lParam, button);
+        }
         return CallNextHookEx(nullptr, code, wParam, lParam);
     }
     // The cursor stays put between a press taken and the press again: moved
@@ -718,11 +737,5 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam) {
             return 1;  // let go of before it went in again: it comes after
         }
     }
-    const LRESULT next = CallNextHookEx(nullptr, code, wParam, lParam);
-    if (!next) {
-        // A release going through already balances the replay. A new press
-        // going through takes over the button until its own release.
-        CancelLateMouseReleases(button);
-    }
-    return next;
+    return ForwardMouseButton(code, wParam, lParam, button);
 }

@@ -397,8 +397,6 @@ enum DragKind : WPARAM {
     // A resize, with the left button held rather than the right - see
     // drag.cpp.
     kDragResizeLeft = 9,
-    // Expires an unaccepted move/resize intent on the target thread.
-    kDragExpireIntent = 10,
 };
 
 bool IsDragModifierDown();
@@ -419,8 +417,12 @@ bool IsInMoveSizeLoop();
 int PhysicalButtonVk(bool right);
 void ForceLeftButtonDown();
 UINT ResizeEdgeForPoint(const RECT& rc, POINT pt);
-void RequestDrag(HWND root, WPARAM kind, POINT pt);
-bool TrackModifierDrag(HWND root, WPARAM kind, POINT pt);
+bool RequestDrag(HWND root, WPARAM kind, POINT pt);
+bool AreModifierDragHooksReady(DWORD threadId);
+bool PrepareModifierDrag(HWND root, WPARAM kind);
+void CancelPendingModifierDrag();
+bool TrackModifierDrag(HWND root, WPARAM kind, POINT pt, const MSG* command);
+bool PrepareModifierDragInput(WPARAM kind);
 void BeginModifierDrag(HWND root, WPARAM kind, POINT pt);
 
 // Runs on the target window's thread and rewrites the request into the system

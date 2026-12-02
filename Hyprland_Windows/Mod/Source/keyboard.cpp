@@ -278,7 +278,7 @@ void UpdateKeyboardHook() {
         if (!g_mouseHook) {
             ModLog(L"WH_MOUSE_LL hook failed (%u)", GetLastError());
         }
-    } else if (!keepMouse && g_mouseHook) {
+    } else if (!keepMouse && g_mouseHook && !g_uninitializing) {
         UnhookWindowsHookEx(g_mouseHook);
         g_mouseHook = nullptr;
     }
@@ -449,9 +449,18 @@ DWORD WINAPI KeyboardServerThread(LPVOID param) {
             UnhookWinEvent(g_foregroundHook);
             g_foregroundHook = nullptr;
         }
-        g_keepKeyboardHook = false;
-        DisarmMask(hwnd);  // which takes the hook down with it
+        // Process already-sent mouse notifications before draining releases.
+        // The hook continues to observe forwarded buttons while shutting down.
+        if (g_mouseHook) {
+            PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        }
         FlushLateMouseReleases();
+        g_keepKeyboardHook = false;
+        DisarmMask(hwnd);
+        if (g_mouseHook) {
+            UnhookWindowsHookEx(g_mouseHook);
+            g_mouseHook = nullptr;
+        }
         DestroyWindow(hwnd);
     }
     // The class's procedure is in this image, so it has to go with it.

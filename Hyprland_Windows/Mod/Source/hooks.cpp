@@ -11,6 +11,10 @@
 // message is handed over, so nothing of ours stays on the stack.
 #include "common.h"
 
+#include <tlhelp32.h>
+
+#include <cstddef>
+
 struct NativeCaptionMove {
     HWND hwnd = nullptr;
     POINT grab{};
@@ -20,42 +24,133 @@ struct PendingModifierDrag {
     HWND hwnd = nullptr;
     POINT grab{};
     WPARAM kind = kDragMove;
-    UINT_PTR marker = 0;
+    HHOOK hook = nullptr;
+    DWORD threadId = 0;
+    WPARAM command = 0;
+    LPARAM position = 0;
+    bool cancelled = false;
+    bool entering = false;
 };
 
 static thread_local NativeCaptionMove g_captionMove;
 static thread_local PendingModifierDrag g_pendingModifierDrag;
-static thread_local UINT_PTR g_nextDragMarker;
 
-bool TrackModifierDrag(HWND root, WPARAM kind, POINT pt) {
-    // The system can retrieve mouse input before it sends WM_ENTERSIZEMOVE.
-    // An ordinary posted message expires the intent when the app next pumps
-    // those messages. A serial keeps an older marker from expiring a new drag.
-    g_captionMove = {};
-    const UINT_PTR marker = ++g_nextDragMarker;
-    if (!PostMessageW(root, g_msgDrag, kDragExpireIntent, marker)) {
-        return false;
+static HHOOK InstallModifierDragHook(DWORD threadId);
+static void RemoveModifierDragHook(DWORD threadId, HHOOK hook);
+
+void CancelPendingModifierDrag() {
+    const auto drag = std::exchange(g_pendingModifierDrag, PendingModifierDrag{});
+    if (drag.hook) {
+        RemoveModifierDragHook(drag.threadId, drag.hook);
     }
-    g_pendingModifierDrag = {root, pt, kind, marker};
-    return true;
-}
-
-static void CancelPendingModifierDrag() {
-    if (g_pendingModifierDrag.hwnd) {
-        g_pendingModifierDrag = {};
+    if (drag.entering) {
         RestoreDragInput();
     }
 }
 
-static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
+bool PrepareModifierDrag(HWND root, WPARAM kind) {
+    const DWORD threadId = GetWindowThreadProcessId(root, nullptr);
+    if (!threadId || (threadId != GetCurrentThreadId() &&
+                      !AreModifierDragHooksReady(GetCurrentThreadId()))) {
+        return false;
+    }
+    CancelPendingModifierDrag();
+    const HHOOK hook = InstallModifierDragHook(threadId);
+    if (!hook) {
+        return false;
+    }
+    g_pendingModifierDrag = {.hwnd = root, .kind = kind, .hook = hook, .threadId = threadId};
+    return true;
+}
+
+bool TrackModifierDrag(HWND root, WPARAM kind, POINT point, const MSG* command) {
+    const DWORD id = GetCurrentThreadId();
+    if (GetWindowThreadProcessId(root, nullptr) != id ||
+        !AreModifierDragHooksReady(id)) {
+        return false;
+    }
+    if ((!g_pendingModifierDrag.hook || g_pendingModifierDrag.hwnd != root ||
+         g_pendingModifierDrag.kind != kind ||
+         g_pendingModifierDrag.cancelled) && !PrepareModifierDrag(root, kind)) {
+        return false;
+    }
+    g_pendingModifierDrag.grab = point;
+    g_pendingModifierDrag.command = command->wParam;
+    g_pendingModifierDrag.position = command->lParam;
+    return true;
+}
+
+static void ExpireModifierDragButton(bool right) {
+    auto& drag = g_pendingModifierDrag;
+    if (!drag.hwnd || (drag.kind == kDragResize) != right) {
+        return;
+    }
+    if (!drag.command || drag.entering) {
+        CancelPendingModifierDrag();
+    } else {
+        // The app may still hold the returned SC_SIZE. Without the CBT veto
+        // it could start a keyboard resize after the physical right-up.
+        drag.cancelled = true;
+    }
+}
+
+static LRESULT CALLBACK ModifierDragCbtProc(int code, WPARAM command, LPARAM position) {
+    ModRef ref;
+    const LRESULT next = CallNextHookEx(nullptr, code, command, position);
+    auto& drag = g_pendingModifierDrag;
+    if (code != HCBT_SYSCOMMAND || !drag.command || drag.entering) {
+        return next;
+    }
+    // CBT receives the normalized system command, but keeps its original
+    // coordinates. The actual loop's target is checked at WM_ENTERSIZEMOVE.
+    const WPARAM kind = command & 0xFFF0;
+    if (kind != (drag.command & 0xFFF0) ||
+        static_cast<DWORD>(position) != static_cast<DWORD>(drag.position)) {
+        if (kind == SC_MOVE || kind == SC_SIZE) {
+            CancelPendingModifierDrag();
+        }
+        return next;
+    }
+    if (next || g_uninitializing || drag.cancelled ||
+        GetWindowThreadProcessId(drag.hwnd, nullptr) != drag.threadId ||
+        !IsFrameWindow(drag.hwnd) || !IsWindowEnabled(drag.hwnd) || IsIconic(drag.hwnd) ||
+        (drag.kind != kDragMove && IsZoomed(drag.hwnd)) ||
+        !(GetAsyncKeyState(PhysicalButtonVk(drag.kind == kDragResize)) & 0x8000)) {
+        CancelPendingModifierDrag();
+        return next ? next : 1;
+    }
+
+    RemoveModifierDragHook(drag.threadId, drag.hook);
+    drag.hook = nullptr;
+    drag.entering = true;
+    g_captionMove = {};
+    if (!PrepareModifierDragInput(drag.kind)) {
+        CancelPendingModifierDrag();
+        return 1;
+    }
+    return 0;
+}
+
+static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position, bool sent) {
     const WPARAM kind = command & 0xFFF0;
     if (kind != SC_MOVE && kind != SC_SIZE) {
         return;
     }
 
+    if (g_pendingModifierDrag.command &&
+        (g_pendingModifierDrag.command & 0xFFF0) == kind &&
+        static_cast<DWORD>(g_pendingModifierDrag.position) == static_cast<DWORD>(position)) {
+        if (sent && g_pendingModifierDrag.hwnd == hwnd &&
+            g_pendingModifierDrag.command == command) {
+            return;  // the app can forward our returned command via SendMessage
+        }
+        // The CBT notification carries no HWND and drops the low command
+        // bits. A different command seen here must not claim this intent.
+        CancelPendingModifierDrag();
+    }
+
     // Native captions and apps with custom chrome both use this mouse
     // variant of SC_MOVE. It can be sent directly or passed through the queue.
-    CancelPendingModifierDrag();
     g_captionMove = {};
     if (command != (SC_MOVE | HTCAPTION) ||
         (!g_settings.titleBarDragEffects && !g_settings.topEdgeDragEffects) ||
@@ -77,12 +172,16 @@ static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
 }
 
 static void AdmitModifierDrag(HWND hwnd) {
-    if (g_pendingModifierDrag.hwnd != hwnd) {
+    if (!g_pendingModifierDrag.entering) {
         return;
     }
     GUITHREADINFO info{sizeof(info)};
     if (!GetGUIThreadInfo(GetCurrentThreadId(), &info) ||
         !(info.flags & GUI_INMOVESIZE) || info.hwndMoveSize != hwnd) {
+        return;
+    }
+    if (g_pendingModifierDrag.hwnd != hwnd) {
+        CancelPendingModifierDrag();
         return;
     }
 
@@ -93,16 +192,6 @@ static void AdmitModifierDrag(HWND hwnd) {
 // Called for every message an application removes from its queue. Returns
 // with the message replaced by WM_NULL if it was consumed by the mod.
 void ProcessRetrievedMessage(MSG* msg) {
-    if (msg->message == g_msgDrag && msg->wParam == kDragExpireIntent) {
-        if (msg->hwnd == g_pendingModifierDrag.hwnd &&
-            static_cast<UINT_PTR>(msg->lParam) == g_pendingModifierDrag.marker) {
-            CancelPendingModifierDrag();
-        }
-        msg->message = WM_NULL;
-        msg->wParam = 0;
-        msg->lParam = 0;
-        return;
-    }
     TrackModifierDoubleClickInput(msg);
     if (IsCaptionPanelWindow(msg->hwnd)) {
         if (msg->message == WM_LBUTTONDOWN || msg->message == WM_LBUTTONDBLCLK) {
@@ -120,7 +209,11 @@ void ProcessRetrievedMessage(MSG* msg) {
             CancelCaptionPanelPressFromOtherWindow();
             break;
     }
-    if (!g_pendingModifierDrag.hwnd) {
+    if (g_pendingModifierDrag.hwnd && !g_pendingModifierDrag.command &&
+        !(GetAsyncKeyState(PhysicalButtonVk(g_pendingModifierDrag.kind == kDragResize)) & 0x8000)) {
+        CancelPendingModifierDrag();
+    }
+    if (!g_pendingModifierDrag.entering) {
         ReleaseForcedLeftButton();
         RestoreHiddenAlt();
     }
@@ -146,7 +239,7 @@ void ProcessRetrievedMessage(MSG* msg) {
             break;
 
         case WM_SYSCOMMAND:
-            TrackCaptionMove(msg->hwnd, msg->wParam, msg->lParam);
+            TrackCaptionMove(msg->hwnd, msg->wParam, msg->lParam, false);
             break;
 
         case WM_TIMER:
@@ -196,9 +289,7 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_LBUTTONUP:
         case WM_NCLBUTTONUP:
-            if (g_pendingModifierDrag.kind != kDragResize) {
-                CancelPendingModifierDrag();
-            }
+            ExpireModifierDragButton(false);
             g_captionMove = {};
             if (ReplayHeldPress(msg, false)) {
                 break;
@@ -208,9 +299,7 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_RBUTTONUP:
         case WM_NCRBUTTONUP:
-            if (g_pendingModifierDrag.kind == kDragResize) {
-                CancelPendingModifierDrag();
-            }
+            ExpireModifierDragButton(true);
             if (ReplayHeldPress(msg, true)) {
                 break;
             }
@@ -229,10 +318,6 @@ void ProcessRetrievedMessage(MSG* msg) {
                 break;
             }
             if (msg->message == g_msgDrag) {
-                if (msg->wParam == kDragMove || msg->wParam == kDragResize ||
-                    msg->wParam == kDragResizeLeft) {
-                    CancelPendingModifierDrag();
-                }
                 consumed = !HandleDragRequest(msg);
             } else if (msg->message == g_msgFrameless) {
                 if (msg->wParam == kActionCaptionHover) {
@@ -269,6 +354,7 @@ struct ThreadHooks {
     std::shared_ptr<void> owner;
     HHOOK getMessage = nullptr;
     HHOOK callWndProc = nullptr;
+    HHOOK modifierDrag = nullptr;
     HWND teardownWindow = nullptr;
     bool teardownPosted = false;
     bool teardownSent = false;
@@ -278,10 +364,10 @@ struct ThreadHooks {
 
 std::mutex g_messageHooksMutex;
 std::unordered_map<DWORD, ThreadHooks> g_messageHooks;
-// A failed ModRef registration still owes a return proof. Only that same
-// thread can resolve the miss by obtaining a stable handle on a later call.
-static size_t g_pendingCallbackThreadRegistrations;
-static thread_local bool g_callbackThreadRegistrationPending;
+// A callback without a thread handle still owes a return proof. Keep its ID
+// until we can track the current owner of that ID or prove the callback's
+// thread exited.
+static std::unordered_set<DWORD> g_pendingCallbackThreadRegistrations;
 
 // Set once per thread, so the common case - a thread that has its hook
 // already - costs nothing. With "*" as the include pattern this runs for every
@@ -297,6 +383,7 @@ static bool RestoreCallbackThreadInput() {
         return false;
     }
     CancelPendingScale();
+    CancelPendingModifierDrag();
     return RestoreDragInput();
 }
 
@@ -365,6 +452,8 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
         if (g_uninitializing) {
             if (sent->message == WM_NULL && sent->wParam == CallbackTeardownMarker()) {
                 PrepareCallbackThreadTeardown(true);
+            } else if (sent->message == WM_ENTERSIZEMOVE) {
+                AdmitModifierDrag(sent->hwnd);
             }
             return CallNextHookEx(nullptr, code, wParam, lParam);
         }
@@ -377,7 +466,7 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
                 }
                 break;
             case WM_SYSCOMMAND:
-                TrackCaptionMove(sent->hwnd, sent->wParam, sent->lParam);
+                TrackCaptionMove(sent->hwnd, sent->wParam, sent->lParam, true);
                 break;
             case WM_ENTERSIZEMOVE:
                 AdmitModifierDrag(sent->hwnd);
@@ -406,8 +495,6 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
                 ForgetManuallyShownWindow(sent->hwnd);
                 ForgetBorderColor(sent->hwnd);
                 [[fallthrough]];
-            case WM_LBUTTONUP:
-            case WM_NCLBUTTONUP:
             case WM_EXITSIZEMOVE:
                 if (sent->hwnd == g_pendingModifierDrag.hwnd) {
                     CancelPendingModifierDrag();
@@ -415,6 +502,22 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
                 if (sent->hwnd == g_captionMove.hwnd) {
                     g_captionMove = {};
                 }
+                break;
+            case WM_CANCELMODE:
+                if (sent->hwnd == g_pendingModifierDrag.hwnd) {
+                    ExpireModifierDragButton(g_pendingModifierDrag.kind == kDragResize);
+                }
+                break;
+            case WM_LBUTTONUP:
+            case WM_NCLBUTTONUP:
+                ExpireModifierDragButton(false);
+                if (sent->hwnd == g_captionMove.hwnd) {
+                    g_captionMove = {};
+                }
+                break;
+            case WM_RBUTTONUP:
+            case WM_NCRBUTTONUP:
+                ExpireModifierDragButton(true);
                 break;
             case DM_POINTERHITTEST:
                 // Two fingers on a touchpad, about to go to the app.
@@ -438,51 +541,95 @@ static HANDLE OpenCallbackThread(DWORD id) {
     return OpenThread(access, FALSE, id);
 }
 
-static ThreadHooks* ConfirmCallbackThreadRegistration(DWORD id, ThreadHooks& hooks) {
-    if (g_callbackThreadRegistrationPending && id == GetCurrentThreadId()) {
-        g_callbackThreadRegistrationPending = false;
-        --g_pendingCallbackThreadRegistrations;
-    }
-    return &hooks;
-}
-
 // Holding the thread object prevents an old registration from being mistaken
 // for a fresh thread that happens to get the same ID.
-static ThreadHooks* RegisterCallbackThreadLocked(DWORD id) {
+static ThreadHooks* RegisterCallbackThreadLocked(DWORD id, bool* exited = nullptr) {
     auto it = g_messageHooks.find(id);
     if (it != g_messageHooks.end()) {
         const DWORD wait = WaitForSingleObject(it->second.owner.get(), 0);
         if (wait != WAIT_OBJECT_0) {
-            return wait == WAIT_TIMEOUT
-                ? ConfirmCallbackThreadRegistration(id, it->second) : nullptr;
+            return wait == WAIT_TIMEOUT ? &it->second : nullptr;
         }
     }
     std::erase_if(g_messageHooks, [](const auto& entry) {
         return WaitForSingleObject(entry.second.owner.get(), 0) == WAIT_OBJECT_0;
     });
     HANDLE owner = OpenCallbackThread(id);
-    if (!owner || GetProcessIdOfThread(owner) != GetCurrentProcessId() ||
-        WaitForSingleObject(owner, 0) != WAIT_TIMEOUT) {
-        if (owner) {
-            CloseHandle(owner);
+    if (!owner) {
+        return nullptr;
+    }
+    const DWORD process = GetCurrentProcessId();
+    const DWORD ownerProcess = GetProcessIdOfThread(owner);
+    const DWORD wait = WaitForSingleObject(owner, 0);
+    if (ownerProcess != process || wait != WAIT_TIMEOUT) {
+        if (exited) {
+            // A live TID is system-wide unique. A foreign or terminated
+            // thread at this ID proves that the original owner cannot run.
+            *exited = (ownerProcess && ownerProcess != process) || wait == WAIT_OBJECT_0;
         }
+        CloseHandle(owner);
         return nullptr;
     }
     auto& hooks = g_messageHooks[id];
     hooks.owner = std::shared_ptr<void>(owner, CloseHandle);
-    return ConfirmCallbackThreadRegistration(id, hooks);
+    return &hooks;
 }
 
 bool RecordModCallbackThread() {
     std::lock_guard lock(g_messageHooksMutex);
-    if (RegisterCallbackThreadLocked(GetCurrentThreadId())) {
+    const DWORD id = GetCurrentThreadId();
+    if (RegisterCallbackThreadLocked(id)) {
+        g_pendingCallbackThreadRegistrations.erase(id);
         return true;
     }
-    if (!g_callbackThreadRegistrationPending) {
-        g_callbackThreadRegistrationPending = true;
-        ++g_pendingCallbackThreadRegistrations;
-    }
+    g_pendingCallbackThreadRegistrations.insert(id);
     return false;
+}
+
+static void ReconcilePendingCallbackThreadsLocked() {
+    std::erase_if(g_pendingCallbackThreadRegistrations, [](DWORD id) {
+        bool exited = false;
+        // A live same-process successor goes through the same return barrier
+        // as the original owner. The stable handle follows that thread object.
+        return RegisterCallbackThreadLocked(id, &exited) || exited;
+    });
+    if (g_pendingCallbackThreadRegistrations.empty()) {
+        return;
+    }
+
+    // OpenThread can fail while the thread is still alive. Only a complete
+    // snapshot taken after these registrations can prove a PID/TID is gone.
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    const DWORD process = GetCurrentProcessId();
+    const DWORD coordinator = GetCurrentThreadId();
+    std::unordered_set<DWORD> present;
+    bool foundCoordinator = false;
+    THREADENTRY32 thread{sizeof(thread)};
+    BOOL haveThread = Thread32First(snapshot, &thread);
+    constexpr size_t ownerFieldEnd = offsetof(THREADENTRY32, th32OwnerProcessID) +
+                                     sizeof(thread.th32OwnerProcessID);
+    while (haveThread && thread.dwSize >= ownerFieldEnd) {
+        if (thread.th32OwnerProcessID == process) {
+            const DWORD id = thread.th32ThreadID;
+            foundCoordinator |= id == coordinator;
+            if (g_pendingCallbackThreadRegistrations.contains(id)) {
+                present.insert(id);
+            }
+        }
+        thread.dwSize = sizeof(thread);
+        haveThread = Thread32Next(snapshot, &thread);
+    }
+    const bool complete = !haveThread && GetLastError() == ERROR_NO_MORE_FILES &&
+                          foundCoordinator;
+    CloseHandle(snapshot);
+    if (complete) {
+        std::erase_if(g_pendingCallbackThreadRegistrations, [&](DWORD id) {
+            return !present.contains(id);
+        });
+    }
 }
 
 // Callers hold g_messageHooksMutex. Publish the owner before allowing Windows
@@ -495,6 +642,7 @@ void InstallMessageHookLocked(DWORD threadId) {
     if (!registered) {
         return;
     }
+    g_pendingCallbackThreadRegistrations.erase(threadId);
     // A thread hook on a thread of this process wants no module handle.
     ThreadHooks& hooks = *registered;
     if (!hooks.getMessage) {
@@ -527,6 +675,33 @@ void InstallMessageHookForThread() {
     InstallMessageHookLocked(GetCurrentThreadId());
 }
 
+static bool ModifierDragHooksReadyLocked(const decltype(g_messageHooks)::iterator& it) {
+    return !g_uninitializing && it != g_messageHooks.end() &&
+           it->second.getMessage && it->second.callWndProc &&
+           WaitForSingleObject(it->second.owner.get(), 0) == WAIT_TIMEOUT;
+}
+
+bool AreModifierDragHooksReady(DWORD threadId) {
+    std::lock_guard lock(g_messageHooksMutex);
+    return ModifierDragHooksReadyLocked(g_messageHooks.find(threadId));
+}
+
+static HHOOK InstallModifierDragHook(DWORD threadId) {
+    std::lock_guard lock(g_messageHooksMutex);
+    const auto it = g_messageHooks.find(threadId);
+    if (!ModifierDragHooksReadyLocked(it)) {
+        return nullptr;
+    }
+    auto& hook = it->second.modifierDrag;
+    if (!hook) {
+        hook = SetWindowsHookExW(WH_CBT, ModifierDragCbtProc, nullptr, threadId);
+        if (!hook) {
+            ModLog(L"Modifier drag WH_CBT hook failed for thread %u (%u)", threadId, GetLastError());
+        }
+    }
+    return hook;
+}
+
 // Covers the threads that already had windows when the mod was loaded; threads
 // that come later are caught when they create their first window.
 BOOL CALLBACK InstallHookEnumProc(HWND hwnd, LPARAM lParam) {
@@ -554,10 +729,19 @@ static bool RemoveMessageHook(HHOOK& hook) {
     return true;
 }
 
+static void RemoveModifierDragHook(DWORD threadId, HHOOK hook) {
+    std::lock_guard lock(g_messageHooksMutex);
+    const auto it = g_messageHooks.find(threadId);
+    if (it != g_messageHooks.end() && it->second.modifierDrag == hook) {
+        RemoveMessageHook(it->second.modifierDrag);
+    }
+}
+
 static bool RemoveThreadMessageHooks(ThreadHooks& hooks) {
+    const bool removedDrag = RemoveMessageHook(hooks.modifierDrag);
     const bool removedSent = RemoveMessageHook(hooks.callWndProc);
     const bool removedPosted = RemoveMessageHook(hooks.getMessage);
-    return removedSent && removedPosted;
+    return removedDrag && removedSent && removedPosted;
 }
 
 void RemoveMessageHooks() {
@@ -615,6 +799,7 @@ bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowled
     std::vector<std::pair<DWORD, std::shared_ptr<void>>> owners;
     {
         std::lock_guard lock(g_messageHooksMutex);
+        ReconcilePendingCallbackThreadsLocked();
         for (const auto& [id, hooks] : g_messageHooks) {
             if (!hooks.acknowledged) {
                 owners.emplace_back(id, hooks.owner);
@@ -706,7 +891,7 @@ bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowled
     }
 
     std::lock_guard lock(g_messageHooksMutex);
-    return complete && !g_pendingCallbackThreadRegistrations && g_modRefCount == 0 &&
+    return complete && g_pendingCallbackThreadRegistrations.empty() && g_modRefCount == 0 &&
            std::all_of(g_messageHooks.begin(), g_messageHooks.end(), [](const auto& entry) {
                const auto& hooks = entry.second;
                return hooks.acknowledged ||
