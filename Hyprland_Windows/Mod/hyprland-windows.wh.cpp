@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.11
+// @version         1.10.12
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 145
+// Build: 146
 
 // ==WindhawkModReadme==
 /*
@@ -8619,21 +8619,30 @@ static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
 // with the message replaced by WM_NULL if it was consumed by the mod.
 void ProcessRetrievedMessage(MSG* msg) {
     TrackModifierDoubleClickInput(msg);
-    if (IsCaptionPanelWindow(msg->hwnd)) {
+    const bool onCaptionPanel = IsCaptionPanelWindow(msg->hwnd);
+    switch (msg->message) {
+        case WM_RBUTTONUP:
+        case WM_NCRBUTTONUP:
+            ObserveModifierDragRelease(*msg, true);
+            break;
+        case WM_LBUTTONUP:
+        case WM_NCLBUTTONUP:
+            ObserveModifierDragRelease(*msg, false);
+            [[fallthrough]];
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK:
+        case WM_NCLBUTTONDOWN:
+        case WM_NCLBUTTONDBLCLK:
+            if (!onCaptionPanel) {
+                CancelCaptionPanelPressFromOtherWindow();
+            }
+            break;
+    }
+    if (onCaptionPanel) {
         if (msg->message == WM_LBUTTONDOWN || msg->message == WM_LBUTTONDBLCLK) {
             ResetModifierDoubleClick();
         }
         return;
-    }
-    switch (msg->message) {
-        case WM_LBUTTONDOWN:
-        case WM_LBUTTONUP:
-        case WM_LBUTTONDBLCLK:
-        case WM_NCLBUTTONDOWN:
-        case WM_NCLBUTTONUP:
-        case WM_NCLBUTTONDBLCLK:
-            CancelCaptionPanelPressFromOtherWindow();
-            break;
     }
     if (g_queuedModifierDrag.hwnd &&
         !(GetAsyncKeyState(PhysicalButtonVk(g_queuedModifierDrag.kind == kDragResize)) & 0x8000)) {
@@ -8715,7 +8724,6 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_LBUTTONUP:
         case WM_NCLBUTTONUP:
-            ObserveModifierDragRelease(*msg, false);
             g_captionMove = {};
             if (ReplayHeldPress(msg, false)) {
                 break;
@@ -8725,7 +8733,6 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_RBUTTONUP:
         case WM_NCRBUTTONUP:
-            ObserveModifierDragRelease(*msg, true);
             if (ReplayHeldPress(msg, true)) {
                 break;
             }
