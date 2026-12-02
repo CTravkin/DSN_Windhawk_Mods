@@ -1146,7 +1146,7 @@ static void TestTitleBarDragFade() {
         g_testStringSettings[L"snap.modifier"] = L"ctrl";
         g_testStringSettings[L"snap.modifierWhen"] = L"hold";
         LoadSettings();
-        RefreshCallWndProcHooks();
+        InstallMessageHooks();
     };
     auto button = [hwnd](UINT message, WPARAM part) {
         MSG click{};
@@ -1187,7 +1187,6 @@ static void TestTitleBarDragFade() {
     finish();
 
     configure(true, L"move");
-    CHECK(CallWndProcHookWanted(), "title bar translucency installs the hook on its own");
     move();
     CHECK(!IsDragFading(hwnd), "a move without a mouse move command does not fade");
     command(SC_SIZE);
@@ -1274,7 +1273,7 @@ static void TestTitleBarDragFade() {
     g_testStringSettings.erase(L"snap.modifier");
     g_testStringSettings.erase(L"snap.modifierWhen");
     LoadSettings();
-    RefreshCallWndProcHooks();
+    InstallMessageHooks();
 }
 
 struct CaptionCommands {
@@ -1288,6 +1287,11 @@ struct CaptionCommands {
     bool expectMinimize = true;
     bool disableNativeSizeWhileOpen = false;
     bool addCustomItemOnInit = false;
+    bool selectCustomItem = false;
+    bool removeCustomItemOnClose = false;
+    bool queuedCustomSelection = false;
+    bool removedCustomItem = false;
+    int customCommands = 0;
     int menuInit = 0;
     int popupInit = 0;
     RECT menuRect{};
@@ -1300,6 +1304,10 @@ static LRESULT CALLBACK ObserveCaptionCommands(HWND hwnd, UINT message,
                                                WPARAM wp, LPARAM lp,
                                                UINT_PTR, DWORD_PTR data) {
     auto& commands = *reinterpret_cast<CaptionCommands*>(data);
+    if (message == WM_SYSCOMMAND && wp == kDynamicSystemMenuTestItem) {
+        ++commands.customCommands;
+        return 0;
+    }
     if (message == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_MOVE) {
         commands.move = true;
         if (commands.simulateMoveLoop) {
@@ -1330,8 +1338,22 @@ static LRESULT CALLBACK ObserveCaptionCommands(HWND hwnd, UINT message,
             }
         }
     }
+    if (commands.removeCustomItemOnClose && message == WM_UNINITMENUPOPUP &&
+        reinterpret_cast<HMENU>(wp) == GetSystemMenu(hwnd, FALSE)) {
+        commands.removedCustomItem = DeleteMenu(reinterpret_cast<HMENU>(wp),
+                                                kDynamicSystemMenuTestItem, MF_BYCOMMAND);
+    }
     if (message == WM_ENTERIDLE && wp == MSGF_MENU &&
         GetWindowRect(reinterpret_cast<HWND>(lp), &commands.menuRect)) {
+        if (commands.selectCustomItem) {
+            if (!commands.queuedCustomSelection) {
+                commands.queuedCustomSelection = true;
+                const HWND popup = reinterpret_cast<HWND>(lp);
+                PostMessageW(popup, WM_KEYDOWN, VK_UP, 0);
+                PostMessageW(popup, WM_KEYDOWN, VK_RETURN, 0);
+            }
+            return 0;
+        }
         const HMENU original = GetSystemMenu(hwnd, FALSE);
         const HMENU menu = g_topEdgeMenu ? g_topEdgeMenu->display : original;
         const bool maximized = IsZoomed(hwnd);
@@ -1476,6 +1498,20 @@ static void TestTopEdgeDrag() {
                   "a system menu that becomes custom receives one cycle of initialization");
             DeleteMenu(systemMenu, kDynamicSystemMenuTestItem, MF_BYCOMMAND);
 
+            for (const bool removeOnClose : {false, true}) {
+                commands = {};
+                commands.addCustomItemOnInit = true;
+                commands.selectCustomItem = true;
+                commands.removeCustomItemOnClose = removeOnClose;
+                openMenu(point);
+                Pump(50);
+                CHECK(commands.queuedCustomSelection && commands.customCommands == 1 &&
+                          commands.removedCustomItem == removeOnClose,
+                      "the selected application command is delivered once, removed on close=%d",
+                      removeOnClose);
+                DeleteMenu(systemMenu, kDynamicSystemMenuTestItem, MF_BYCOMMAND);
+            }
+
             g_testIntSettings[L"titleBar.topEdgeDragOptions.height"] = 8;
             g_testIntSettings[L"titleBar.topEdgeDragOptions.systemMenu"] = 0;
             g_testIntSettings[L"titleBar.topEdgeDragOptions.doubleClick"] = 0;
@@ -1492,7 +1528,7 @@ static void TestTopEdgeDrag() {
             g_testStringSettings[L"snap.modifier"] = L"shift";
             g_testStringSettings[L"snap.modifierWhen"] = L"hold";
             LoadSettings();
-            RefreshCallWndProcHooks();
+            InstallMessageHooks();
             SendMessageW(hwnd, WM_NCLBUTTONDOWN, caption, point);
             CHECK(!commands.fadeAtMove && !commands.snapAtMove,
                   "top-edge drag effects are off by default");
@@ -1500,7 +1536,7 @@ static void TestTopEdgeDrag() {
             g_testIntSettings[L"drag.fadeOut"] = 1;
             g_testStringSettings[L"drag.translucency"] = L"opaque";
             LoadSettings();
-            RefreshCallWndProcHooks();
+            InstallMessageHooks();
             commands.checkSnap = true;
             SendMessageW(hwnd, WM_NCLBUTTONDOWN, caption, point);
             CHECK(!commands.fadeAtMove && commands.snapAtMove && !IsSnapping(hwnd),
@@ -1524,7 +1560,7 @@ static void TestTopEdgeDrag() {
             g_testStringSettings.erase(L"snap.modifier");
             g_testStringSettings.erase(L"snap.modifierWhen");
             LoadSettings();
-            RefreshCallWndProcHooks();
+            InstallMessageHooks();
         } else {
             CHECK(false, "observe the caption move and menu commands");
         }
@@ -2301,15 +2337,14 @@ static void TestMessageHook() {
     PumpRaw(400);
     CHECK(IsFrameless(hwnd), "a reloaded mod hooks the thread again");
 
-    // The hook on sent messages is for border colors and for a touchpad's
-    // two fingers alike: with the settings as they come - no border color,
-    // the wheel on - it is there, and only with neither is it taken off.
+    // The sent-message hook starts modifier drags on entry to the move/size
+    // loop. It remains in place when border coloring and wheel scaling are off.
     COLORREF wasActive = g_settings.borderActive;
     COLORREF wasInactive = g_settings.borderInactive;
     bool wasWheel = g_settings.wheelScale;
     g_settings.borderActive = g_settings.borderInactive = kColorUntouched;
     g_settings.wheelScale = true;
-    RefreshCallWndProcHooks();
+    InstallMessageHooks();
     auto sentHooked = [] {
         std::lock_guard<std::mutex> lock(g_messageHooksMutex);
         auto it = g_messageHooks.find(GetCurrentThreadId());
@@ -2319,8 +2354,8 @@ static void TestMessageHook() {
           "with no border color but the wheel on, the hook on sent messages "
           "is in, for the touchpad");
     g_settings.wheelScale = false;
-    RefreshCallWndProcHooks();
-    CHECK(!sentHooked(), "with neither, it is taken off");
+    InstallMessageHooks();
+    CHECK(sentHooked(), "the modifier drag still observes entry with both optional effects off");
     g_settings.borderActive = wasActive;
     g_settings.borderInactive = wasInactive;
     g_settings.wheelScale = wasWheel;
@@ -5090,39 +5125,57 @@ static void TestShortcutConfiguration(bool testFocusedKeyboardHook) {
 ////////////////////////////////////////////////////////////////////////////////
 // The release that ends a resize
 
+static LRESULT CALLBACK DeclineTestResize(HWND hwnd, UINT message, WPARAM wp, LPARAM lp,
+                                           UINT_PTR, DWORD_PTR data) {
+    if (message == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_SIZE) {
+        *reinterpret_cast<bool*>(data) = true;
+        return 0;
+    }
+    return DefSubclassProc(hwnd, message, wp, lp);
+}
+
 static void TestResizeRelease() {
     printf("\n== resize release ==\n");
 
     HWND hwnd = CreateTestWindow(L"Hypr release test", false, 260, 200);
-
-    // The watcher thread with no loop to end and no button held - which is
-    // what a resize looks like for the moment between the request and the
-    // loop it starts. A release posted in that moment is lost, or is
-    // retrieved by the application and swallowed as the mod's own, and the
-    // loop is then left following the cursor with nothing to stop it.
-    int refs0 = g_modRefCount;
-    CHECK(StartResizeRelease(hwnd), "the resize watcher starts");
-    MSG up;
-    bool posted = false;
-    for (int i = 0; i < 12 && !posted; i++) {
-        Sleep(25);
-        posted = PeekMessageW(&up, hwnd, WM_LBUTTONUP, WM_LBUTTONUP,
-                              PM_REMOVE) != 0;
+    bool declined = false;
+    if (!hwnd || !SetWindowSubclass(hwnd, DeclineTestResize, 1,
+                                    reinterpret_cast<DWORD_PTR>(&declined))) {
+        CHECK(false, "create a window that handles the resize request itself");
+        if (hwnd) DestroyWindow(hwnd);
+        return;
     }
-    CHECK(!posted, "and posts no release while no loop is running");
 
-    // It gives up after kMoveSizeStartWaitMs and lets the image go.
-    for (int i = 0; i < 40 && g_modRefCount > refs0; i++) {
-        Sleep(50);
-    }
-    CHECK(g_modRefCount == refs0, "and lets go of the mod when it gives up");
+    const SnapMode previousSnap = g_settings.snap.exchange(SnapMode::Both);
+    const POINT pt{300, 240};
+    MSG resize{hwnd, g_msgDrag, kDragResize, MAKELPARAM(pt.x, pt.y)};
+    g_testDragCursor = &pt;
+    g_testSnapKey = PhysicalButtonVk(true);
+    g_testSnapKeyDown = true;
+    const int refs0 = g_modRefCount;
+    g_pendingRelease = false;
+    const bool dispatched = HandleDragRequest(&resize);
+    g_testDragCursor = nullptr;
+
+    CHECK(dispatched && resize.message == WM_SYSCOMMAND &&
+              (resize.wParam & 0xFFF0) == SC_SIZE,
+          "the mod offers the resize to the window");
+    CHECK(!g_pendingRelease && g_modRefCount == refs0 && !IsSnapping(hwnd) &&
+              !IsDragFading(hwnd),
+          "no watcher or effects start while the resize request is only prepared");
+    if (dispatched) DispatchMessageW(&resize);
+    MSG up{};
     CHECK(!PeekMessageW(&up, hwnd, WM_LBUTTONUP, WM_LBUTTONUP, PM_REMOVE),
-          "with nothing posted on the way out either");
+          "no mouse release is posted before a modal resize loop starts");
+    Pump(50);
+    CHECK(declined && !g_pendingRelease && g_modRefCount == refs0 &&
+              !IsSnapping(hwnd) && !IsDragFading(hwnd),
+          "a declined resize leaves no watcher, pending release or effects");
+    g_settings.snap = previousSnap;
 
     // A flag left over from a resize whose loop never started must not eat
     // the release of the next click.
     g_pendingRelease = true;
-    POINT pt{300, 240};
     MSG down{hwnd, WM_LBUTTONDOWN, 0, 0, 0, pt};
     ProcessRetrievedMessage(&down);
     CHECK(!g_pendingRelease, "a fresh press clears a stale pending release");

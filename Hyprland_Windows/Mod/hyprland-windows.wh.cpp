@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.7
+// @version         1.10.8
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 141
+// Build: 142
 
 // ==WindhawkModReadme==
 /*
@@ -462,6 +462,7 @@ HANDLE CreateModReadyEvent(HANDLE* workerReady);
 bool MatchesModTeardownToken(LPARAM token);
 bool IsModTeardownRequest(LPARAM token);
 bool CanTeardownOnCurrentThread();
+bool RestoreDragInput();
 bool RecordModCallbackThread();
 bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowledge);
 
@@ -783,19 +784,16 @@ enum DragKind : WPARAM {
     // A resize, with the left button held rather than the right - see
     // drag.cpp.
     kDragResizeLeft = 9,
+    // Expires an unaccepted move/resize intent on the target thread.
+    kDragExpireIntent = 10,
 };
-
-// How long the thread that ends a resize waits for its loop to start. The
-// request that starts it is posted, so the loop is a moment away - and the
-// release it posts is no use at all before the loop is running.
-constexpr int kMoveSizeStartWaitMs = 500;
 
 bool IsDragModifierDown();
 bool IsLeftResizeDown();
 LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam);
+void FlushLateMouseReleases();
 bool HasCompositionContentWindow();
 void EndWheelTurn();
-bool TouchpadGoesToWheel(WPARAM pointerHitTest);
 void KeepTouchpadFromApp(HWND hwnd, WPARAM pointerHitTest);
 std::vector<HWND> SnapshotTouchpadWindows();
 void UncoverAndPress(HWND root, const MSG* msg);
@@ -809,6 +807,8 @@ int PhysicalButtonVk(bool right);
 void ForceLeftButtonDown();
 UINT ResizeEdgeForPoint(const RECT& rc, POINT pt);
 void RequestDrag(HWND root, WPARAM kind, POINT pt);
+bool TrackModifierDrag(HWND root, WPARAM kind, POINT pt);
+void BeginModifierDrag(HWND root, WPARAM kind, POINT pt);
 
 // Runs on the target window's thread and rewrites the request into the system
 // command that starts a move or size loop. Returns false if there is nothing
@@ -889,7 +889,6 @@ void OnWindowCreated(HWND hwnd, DWORD dwStyle);
 void InstallMessageHookForThread();
 void InstallMessageHooks();
 void RemoveMessageHooks();
-void RefreshCallWndProcHooks();
 
 using CreateWindowExW_t = decltype(&CreateWindowExW);
 using CreateWindowExA_t = decltype(&CreateWindowExA);
@@ -3418,9 +3417,12 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, ULONGLONG id) {
         }
     }
     g_topEdgeMenu = nullptr;
+    // The application can remove its temporary items as the popup closes.
+    // Win32 reserves IDs from 0xF000 for system commands.
+    const bool applicationCommand = command < 0xF000;
     if (command && !notifyByPosition && stillOwnsMenu() &&
-        SystemCommandFitsWindow(hwnd, command) &&
-        IsSystemCommandEnabled(hwnd, command)) {
+        (applicationCommand || (SystemCommandFitsWindow(hwnd, command) &&
+                                IsSystemCommandEnabled(hwnd, command)))) {
         PostMessageW(hwnd, WM_SYSCOMMAND, command, click);
     }
 }
@@ -4457,6 +4459,7 @@ DWORD WINAPI KeyboardServerThread(LPVOID param) {
         }
         g_keepKeyboardHook = false;
         DisarmMask(hwnd);  // which takes the hook down with it
+        FlushLateMouseReleases();
         DestroyWindow(hwnd);
     }
     // The class's procedure is in this image, so it has to go with it.
@@ -5453,23 +5456,33 @@ void ForceLeftButtonDown() {
     BYTE keyState[256];
     if (GetKeyboardState(keyState)) {
         keyState[VK_LBUTTON] |= 0x80;
-        SetKeyboardState(keyState);
-        g_leftButtonForced = true;
+        if (SetKeyboardState(keyState)) {
+            g_leftButtonForced = true;
+        }
     }
 }
 
-void ReleaseForcedLeftButton() {
-    if (!g_leftButtonForced || IsInMoveSizeLoop()) {
-        return;
+static bool RestoreForcedLeftButtonState() {
+    if (!g_leftButtonForced) {
+        return true;
+    }
+    if (!(GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000)) {
+        BYTE keyState[256];
+        if (!GetKeyboardState(keyState)) {
+            return false;
+        }
+        keyState[VK_LBUTTON] &= ~0x80;
+        if (!SetKeyboardState(keyState)) {
+            return false;
+        }
     }
     g_leftButtonForced = false;
-    if (GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000) {
-        return;  // held for real by now
-    }
-    BYTE keyState[256];
-    if (GetKeyboardState(keyState)) {
-        keyState[VK_LBUTTON] &= ~0x80;
-        SetKeyboardState(keyState);
+    return true;
+}
+
+void ReleaseForcedLeftButton() {
+    if (g_leftButtonForced && !IsInMoveSizeLoop()) {
+        RestoreForcedLeftButtonState();
     }
 }
 
@@ -5480,14 +5493,14 @@ void ReleaseForcedLeftButton() {
 // key, and comes back as the keyboard has it once the loop is over. Let go of
 // and pressed again during the move, it is meant for Aero Snap and stays.
 thread_local bool g_altHidden;
-// The first messages of a loop come before the thread is marked as in one, so
-// "not in a loop" only means "over" once it has been seen running.
-thread_local bool g_altLoopSeen;
+// The first messages of a loop come before the thread is marked as in one.
+// Wait for it to enter or for its preparation to be canceled before restoring.
+thread_local bool g_restoreAltAfterMove;
 
-void SetAltState(bool left, bool right) {
+static bool SetAltState(bool left, bool right) {
     BYTE keyState[256];
     if (!GetKeyboardState(keyState)) {
-        return;
+        return false;
     }
     auto set = [&](int vk, bool down) {
         keyState[vk] = (keyState[vk] & ~0x80) | (down ? 0x80 : 0);
@@ -5495,13 +5508,14 @@ void SetAltState(bool left, bool right) {
     set(VK_LMENU, left);
     set(VK_RMENU, right);
     set(VK_MENU, left || right);
-    SetKeyboardState(keyState);
+    return SetKeyboardState(keyState) != FALSE;
 }
 
 void HideAlt() {
-    SetAltState(false, false);
-    g_altHidden = true;
-    g_altLoopSeen = false;
+    if (SetAltState(false, false)) {
+        g_altHidden = true;
+        g_restoreAltAfterMove = false;
+    }
 }
 
 void TrackAltInMove(const MSG* msg) {
@@ -5515,20 +5529,43 @@ void TrackAltInMove(const MSG* msg) {
     }
 }
 
+static bool RestoreHiddenAltState() {
+    if (!g_altHidden) {
+        return true;
+    }
+    if (!SetAltState(GetAsyncKeyState(VK_LMENU) & 0x8000,
+                     GetAsyncKeyState(VK_RMENU) & 0x8000)) {
+        return false;
+    }
+    g_altHidden = g_restoreAltAfterMove = false;
+    return true;
+}
+
 void RestoreHiddenAlt() {
     if (!g_altHidden) {
         return;
     }
     if (IsInMoveSizeLoop()) {
-        g_altLoopSeen = true;
+        g_restoreAltAfterMove = true;
         return;
     }
-    if (!g_altLoopSeen) {
-        return;
+    if (g_restoreAltAfterMove) {
+        RestoreHiddenAltState();
     }
-    g_altHidden = g_altLoopSeen = false;
-    SetAltState(GetAsyncKeyState(VK_LMENU) & 0x8000,
-                GetAsyncKeyState(VK_RMENU) & 0x8000);
+}
+
+bool RestoreDragInput() {
+    if (!g_leftButtonForced && !g_altHidden) {
+        return true;
+    }
+    if (g_altHidden) {
+        g_restoreAltAfterMove = true;
+    }
+    if (IsInMoveSizeLoop()) {
+        return false;
+    }
+    const bool restoredLeft = RestoreForcedLeftButtonState();
+    return RestoreHiddenAltState() && restoredLeft;
 }
 
 // Nearest corner to the cursor, as the WMSZ_* code SC_SIZE expects (Hyprland
@@ -5609,10 +5646,16 @@ struct ResizeRelease {
     int rightVk;
 };
 
-void PostResizeRelease(const ResizeRelease& release) {
-    POINT pt;
+bool PostResizeRelease(const ResizeRelease& release) {
+    POINT pt{};
     GetCursorPos(&pt);
-    PostMessageW(release.root, WM_LBUTTONUP, 0, MAKELPARAM(pt.x, pt.y));
+    return PostMessageW(release.root, WM_LBUTTONUP, 0, MAKELPARAM(pt.x, pt.y));
+}
+
+static bool ResizeLoopRunning(const ResizeRelease& release) {
+    GUITHREADINFO info{sizeof(info)};
+    return GetGUIThreadInfo(release.threadId, &info) &&
+           (info.flags & GUI_INMOVESIZE) && info.hwndMoveSize == release.root;
 }
 
 DWORD WINAPI ResizeReleaseThread(LPVOID param) {
@@ -5620,20 +5663,7 @@ DWORD WINAPI ResizeReleaseThread(LPVOID param) {
         std::unique_ptr<ResizeRelease> release(
             static_cast<ResizeRelease*>(param));
 
-        // The loop has to be running before a release is any use. One posted
-        // while the loop is still starting up is lost - or is retrieved by
-        // the application first, which swallows it as the mod's own - and the
-        // loop is then left following the cursor with nothing to end it. A
-        // button let go of in the meantime is not: the wait below sees it.
-        for (int waited = 0; waited < kMoveSizeStartWaitMs;
-             waited += kResizePollMs) {
-            if (IsThreadInMoveSizeLoop(release->threadId) || g_uninitializing) {
-                break;
-            }
-            Sleep(kResizePollMs);
-        }
-
-        // Then the button, and the loop, whichever ends first: one cancelled
+        // Wait for the button or the end of the loop: one cancelled
         // with Esc has already put the window back and wants no release. The
         // mod being on its way out counts as the button being let go of - a
         // loop nobody is left to post to would never end. The loop is asked
@@ -5643,7 +5673,7 @@ DWORD WINAPI ResizeReleaseThread(LPVOID param) {
                            !g_uninitializing;
              poll++) {
             if (poll % kResizeLoopPollEvery == 0 &&
-                !IsThreadInMoveSizeLoop(release->threadId)) {
+                !ResizeLoopRunning(*release)) {
                 break;
             }
             Sleep(kResizePollMs);
@@ -5656,7 +5686,7 @@ DWORD WINAPI ResizeReleaseThread(LPVOID param) {
         // it. The loop is checked again before every attempt, so at most one
         // release can outlive it, which is the one g_pendingRelease is for.
         for (int attempt = 0; attempt < kReleaseAttempts; attempt++) {
-            if (!IsThreadInMoveSizeLoop(release->threadId)) {
+            if (!ResizeLoopRunning(*release)) {
                 break;
             }
             PostResizeRelease(*release);
@@ -5670,15 +5700,17 @@ DWORD WINAPI ResizeReleaseThread(LPVOID param) {
 // The thread owns its state and nothing waits for it, so a resize leaves no
 // frame of the mod's on the stack of the window's thread. The reference it
 // holds is what keeps the image around for as long as it runs.
-bool StartResizeRelease(HWND root) {
-    auto* release = new ResizeRelease{root,
-                                      GetWindowThreadProcessId(root, nullptr),
-                                      PhysicalButtonVk(true)};
-    if (!StartModThread(ResizeReleaseThread, release)) {
-        delete release;
-        return false;
+static void StartResizeRelease(HWND root) {
+    auto release = std::make_unique<ResizeRelease>(
+        ResizeRelease{root, GetCurrentThreadId(), PhysicalButtonVk(true)});
+    if (StartModThread(ResizeReleaseThread, release.get())) {
+        release.release();
+        g_pendingRelease = true;
+    } else {
+        // The loop has entered already. End it immediately if nobody can
+        // watch for the physical right button.
+        g_pendingRelease = PostResizeRelease(*release);
     }
-    return true;
 }
 
 // With the left button held for it instead, the loop has the button it wants
@@ -5697,18 +5729,22 @@ bool StartResize(HWND root, POINT pt, MSG* msg, bool byLeft) {
     if (!(GetAsyncKeyState(PhysicalButtonVk(!byLeft)) & 0x8000)) {
         return false;  // released already; the loop would stick to the cursor
     }
-    if (!byLeft) {
-        if (!StartResizeRelease(root)) {
-            return false;  // nothing would end the loop
-        }
-        g_pendingRelease = true;
-    }
-
     ForceLeftButtonDown();
     msg->message = WM_SYSCOMMAND;
     msg->wParam = SC_SIZE | ResizeEdgeForPoint(rc, pt);
     msg->lParam = MAKELPARAM(pt.x, pt.y);
     return true;
+}
+
+void BeginModifierDrag(HWND root, WPARAM kind, POINT pt) {
+    if (kind == kDragResize) {
+        StartResizeRelease(root);
+    }
+    if (kind == kDragMove && g_altHidden) {
+        g_restoreAltAfterMove = true;
+    }
+    BeginDragSnap(root, kind == kDragMove ? kDragMove : kDragResize, pt);
+    BeginDragFade(root, kind);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -5945,6 +5981,10 @@ bool HandleDragRequest(MSG* msg) {
     bool resize = kind == kDragResize || kind == kDragResizeLeft;
     bool started = resize ? StartResize(root, pt, msg, kind == kDragResizeLeft)
                           : StartMove(root, pt, msg);
+    if (started && !TrackModifierDrag(root, kind, pt)) {
+        RestoreDragInput();
+        return false;
+    }
     if (started) {
         // A held press is a drag after all, and the release is the loop's -
         // or, for a resize with the right button, the mod's to swallow.
@@ -5952,8 +5992,6 @@ bool HandleDragRequest(MSG* msg) {
         if (kind == kDragResize) {
             g_swallowButtonUp[1] = true;
         }
-        BeginDragSnap(root, resize ? kDragResize : kDragMove, pt);
-        BeginDragFade(root, kind);
     }
     return started;
 }
@@ -7260,31 +7298,69 @@ struct TakenPress {
 };
 TakenPress g_taken[5];
 
-// The release of a press that came up before the press went in again: sent
-// once it has, from a timer, outside the hook.
-int g_lateRelease = -1;
+// A replay whose physical release was swallowed needs its own release.
+// Each accepted replay has a timer, owned by the server thread.
+struct LateMouseRelease {
+    UINT_PTR timer;
+    int button;
+};
+static std::vector<LateMouseRelease> g_lateMouseReleases;
 
-void CALLBACK LateReleaseTimer(HWND, UINT, UINT_PTR id, DWORD) {
-    KillTimer(nullptr, id);
-    int button = g_lateRelease;
-    g_lateRelease = -1;
-    if (button < 0) {
-        return;
+static int TakeLateMouseRelease(UINT_PTR timer) {
+    auto it = std::find_if(g_lateMouseReleases.begin(), g_lateMouseReleases.end(),
+                           [timer](const LateMouseRelease& release) {
+                               return release.timer == timer;
+                           });
+    if (it == g_lateMouseReleases.end()) {
+        return -1;
     }
+    const int button = it->button;
+    g_lateMouseReleases.erase(it);
+    KillTimer(nullptr, timer);
+    return button;
+}
+
+static void CancelLateMouseReleases(int button) {
+    std::erase_if(g_lateMouseReleases, [button](const LateMouseRelease& release) {
+        if (release.button != button) {
+            return false;
+        }
+        KillTimer(nullptr, release.timer);
+        return true;
+    });
+}
+
+static void SendLateMouseRelease(int button) {
     INPUT input{};
     input.type = INPUT_MOUSE;
     input.mi.dwFlags = kUpFlag[button];
     input.mi.mouseData = kXButton[button];
     input.mi.dwExtraInfo = kReplayMarker;
-    SendInput(1, &input, sizeof(input));
+    if (!SendInput(1, &input, sizeof(input))) {
+        ModLog(L"Mouse replay release failed (%u)", GetLastError());
+    }
+}
+
+static void CALLBACK LateReleaseTimer(HWND, UINT, UINT_PTR id, DWORD) {
+    const int button = TakeLateMouseRelease(id);
+    if (button >= 0) {
+        SendLateMouseRelease(button);
+    }
+}
+
+void FlushLateMouseReleases() {
+    for (const LateMouseRelease& release : std::exchange(g_lateMouseReleases, {})) {
+        KillTimer(nullptr, release.timer);
+        SendLateMouseRelease(release.button);
+    }
 }
 
 // Two fingers on a touchpad, over a program that scrolls with them itself -
 // Chrome, Discord, Spotify: Windows asks the program first, with
 // DM_POINTERHITTEST, whether it takes the contact. With the modifier held,
-// and the wheel scaling windows, the program is not to hear the question, and
-// is left the wheel Windows makes of the gesture for a program that does not
-// take it - which the shell's mouse hook takes in turn (TakeWheel).
+// over a window the wheel can scale, the program is not to hear the question.
+// Windows makes the gesture into wheel input, which the shell's mouse hook
+// takes in turn (TakeWheel).
 //
 // The question is sent, not posted, so the message hook never sees it. What
 // does is the hook on sent messages, a moment before the window's procedure
@@ -7292,11 +7368,11 @@ void CALLBACK LateReleaseTimer(HWND, UINT, UINT_PTR id, DWORD) {
 // message, which answers it the way a window that does not take touchpads
 // does, and takes itself off again. File Explorer asks nothing of the kind:
 // it scrolls its touchpad gestures some other way, and goes on doing so.
-bool TouchpadGoesToWheel(WPARAM pointerHitTest) {
+static bool TouchpadGoesToWheel(HWND hwnd, WPARAM pointerHitTest) {
     POINTER_INPUT_TYPE type;
     return g_settings.wheelScale && IsDragModifierDown() &&
            GetPointerType(GET_POINTERID_WPARAM(pointerHitTest), &type) &&
-           type == PT_TOUCHPAD;
+           type == PT_TOUCHPAD && CanScale(GetAncestor(hwnd, GA_ROOT));
 }
 
 constexpr UINT_PTR kTouchpadSubclassId = 0x48597074;  // 'Hypt'
@@ -7317,7 +7393,7 @@ LRESULT CALLBACK TouchpadSubclassProc(HWND hwnd,
 
     if (uMsg == DM_POINTERHITTEST) {
         EndKeepingTouchpad(hwnd);
-        if (!g_uninitializing && TouchpadGoesToWheel(wParam)) {
+        if (!g_uninitializing && TouchpadGoesToWheel(hwnd, wParam)) {
             return DefWindowProcW(hwnd, uMsg, wParam, lParam);
         }
     } else if (uMsg == WM_NCDESTROY) {
@@ -7344,7 +7420,7 @@ void EndKeepingTouchpad(HWND hwnd) {
 
 // From the hook on sent messages, on the window's own thread.
 void KeepTouchpadFromApp(HWND hwnd, WPARAM pointerHitTest) {
-    if (g_uninitializing || !TouchpadGoesToWheel(pointerHitTest)) {
+    if (g_uninitializing || !TouchpadGoesToWheel(hwnd, pointerHitTest)) {
         return;
     }
     std::lock_guard<std::mutex> lock(g_touchpadMutex);
@@ -7454,13 +7530,24 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam) {
     if (info->dwExtraInfo == kReplayMarker) {
         // The press again, through the hole: what it does is up to the
         // window now. One whose button is up already gets its release.
-        if (down && taken.active) {
-            taken.active = false;
-            PostMessageW(taken.root, g_msgDrag, kDragCover, 0);
-            if (taken.released) {
-                g_lateRelease = button;
-                SetTimer(nullptr, 0, 0, LateReleaseTimer);
+        if (!down || !taken.active) {
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        }
+        taken.active = false;
+        PostMessageW(taken.root, g_msgDrag, kDragCover, 0);
+        if (taken.released) {
+            const UINT_PTR timer = SetTimer(nullptr, 0, 0, LateReleaseTimer);
+            if (!timer) {
+                ModLog(L"Mouse replay release timer failed (%u)", GetLastError());
+                return 1;  // dropping the replay avoids an unmatched press
             }
+            const LRESULT next = CallNextHookEx(nullptr, code, wParam, lParam);
+            if (next) {
+                KillTimer(nullptr, timer);
+            } else {
+                g_lateMouseReleases.push_back({timer, button});
+            }
+            return next;
         }
     } else if (info->dwExtraInfo != kInjectedMarker) {
         if (down) {
@@ -7493,7 +7580,13 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam) {
             return 1;  // let go of before it went in again: it comes after
         }
     }
-    return CallNextHookEx(nullptr, code, wParam, lParam);
+    const LRESULT next = CallNextHookEx(nullptr, code, wParam, lParam);
+    if (!next) {
+        // A release going through already balances the replay. A new press
+        // going through takes over the button until its own release.
+        CancelLateMouseReleases(button);
+    }
+    return next;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -8183,7 +8276,36 @@ struct NativeCaptionMove {
     POINT grab{};
 };
 
+struct PendingModifierDrag {
+    HWND hwnd = nullptr;
+    POINT grab{};
+    WPARAM kind = kDragMove;
+    UINT_PTR marker = 0;
+};
+
 static thread_local NativeCaptionMove g_captionMove;
+static thread_local PendingModifierDrag g_pendingModifierDrag;
+static thread_local UINT_PTR g_nextDragMarker;
+
+bool TrackModifierDrag(HWND root, WPARAM kind, POINT pt) {
+    // The system can retrieve mouse input before it sends WM_ENTERSIZEMOVE.
+    // An ordinary posted message expires the intent when the app next pumps
+    // those messages. A serial keeps an older marker from expiring a new drag.
+    g_captionMove = {};
+    const UINT_PTR marker = ++g_nextDragMarker;
+    if (!PostMessageW(root, g_msgDrag, kDragExpireIntent, marker)) {
+        return false;
+    }
+    g_pendingModifierDrag = {root, pt, kind, marker};
+    return true;
+}
+
+static void CancelPendingModifierDrag() {
+    if (g_pendingModifierDrag.hwnd) {
+        g_pendingModifierDrag = {};
+        RestoreDragInput();
+    }
+}
 
 static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
     const WPARAM kind = command & 0xFFF0;
@@ -8193,6 +8315,7 @@ static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
 
     // Native captions and apps with custom chrome both use this mouse
     // variant of SC_MOVE. It can be sent directly or passed through the queue.
+    CancelPendingModifierDrag();
     g_captionMove = {};
     if (command != (SC_MOVE | HTCAPTION) ||
         (!g_settings.titleBarDragEffects && !g_settings.topEdgeDragEffects) ||
@@ -8213,9 +8336,33 @@ static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
     }
 }
 
+static void AdmitModifierDrag(HWND hwnd) {
+    if (g_pendingModifierDrag.hwnd != hwnd) {
+        return;
+    }
+    GUITHREADINFO info{sizeof(info)};
+    if (!GetGUIThreadInfo(GetCurrentThreadId(), &info) ||
+        !(info.flags & GUI_INMOVESIZE) || info.hwndMoveSize != hwnd) {
+        return;
+    }
+
+    const auto drag = std::exchange(g_pendingModifierDrag, PendingModifierDrag{});
+    BeginModifierDrag(hwnd, drag.kind, drag.grab);
+}
+
 // Called for every message an application removes from its queue. Returns
 // with the message replaced by WM_NULL if it was consumed by the mod.
 void ProcessRetrievedMessage(MSG* msg) {
+    if (msg->message == g_msgDrag && msg->wParam == kDragExpireIntent) {
+        if (msg->hwnd == g_pendingModifierDrag.hwnd &&
+            static_cast<UINT_PTR>(msg->lParam) == g_pendingModifierDrag.marker) {
+            CancelPendingModifierDrag();
+        }
+        msg->message = WM_NULL;
+        msg->wParam = 0;
+        msg->lParam = 0;
+        return;
+    }
     TrackModifierDoubleClickInput(msg);
     if (IsCaptionPanelWindow(msg->hwnd)) {
         if (msg->message == WM_LBUTTONDOWN || msg->message == WM_LBUTTONDBLCLK) {
@@ -8233,8 +8380,10 @@ void ProcessRetrievedMessage(MSG* msg) {
             CancelCaptionPanelPressFromOtherWindow();
             break;
     }
-    ReleaseForcedLeftButton();
-    RestoreHiddenAlt();
+    if (!g_pendingModifierDrag.hwnd) {
+        ReleaseForcedLeftButton();
+        RestoreHiddenAlt();
+    }
     RestoreUncoveredAfterReplay();
 
     bool consumed = false;
@@ -8307,6 +8456,9 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_LBUTTONUP:
         case WM_NCLBUTTONUP:
+            if (g_pendingModifierDrag.kind != kDragResize) {
+                CancelPendingModifierDrag();
+            }
             g_captionMove = {};
             if (ReplayHeldPress(msg, false)) {
                 break;
@@ -8316,6 +8468,9 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_RBUTTONUP:
         case WM_NCRBUTTONUP:
+            if (g_pendingModifierDrag.kind == kDragResize) {
+                CancelPendingModifierDrag();
+            }
             if (ReplayHeldPress(msg, true)) {
                 break;
             }
@@ -8334,6 +8489,10 @@ void ProcessRetrievedMessage(MSG* msg) {
                 break;
             }
             if (msg->message == g_msgDrag) {
+                if (msg->wParam == kDragMove || msg->wParam == kDragResize ||
+                    msg->wParam == kDragResizeLeft) {
+                    CancelPendingModifierDrag();
+                }
                 consumed = !HandleDragRequest(msg);
             } else if (msg->message == g_msgFrameless) {
                 if (msg->wParam == kActionCaptionHover) {
@@ -8364,8 +8523,8 @@ void ProcessRetrievedMessage(MSG* msg) {
 // near a queue - a window says that it has gained or lost focus by being sent
 // WM_NCACTIVATE, and that is the only word the mod gets about a window it has
 // not otherwise touched - and a touchpad's two fingers are about to go to
-// the app by DM_POINTERHITTEST, sent too (mouse.cpp). Native caption drags
-// attach the shared snap handler on entry and start fading at the first move.
+// the app by DM_POINTERHITTEST, sent too (mouse.cpp). The sent move/size
+// notification admits modifier drags and lets their effects follow the loop.
 struct ThreadHooks {
     std::shared_ptr<void> owner;
     HHOOK getMessage = nullptr;
@@ -8379,7 +8538,10 @@ struct ThreadHooks {
 
 std::mutex g_messageHooksMutex;
 std::unordered_map<DWORD, ThreadHooks> g_messageHooks;
-static bool g_untrackedCallbackThread;
+// A failed ModRef registration still owes a return proof. Only that same
+// thread can resolve the miss by obtaining a stable handle on a later call.
+static size_t g_pendingCallbackThreadRegistrations;
+static thread_local bool g_callbackThreadRegistrationPending;
 
 // Set once per thread, so the common case - a thread that has its hook
 // already - costs nothing. With "*" as the include pattern this runs for every
@@ -8388,6 +8550,14 @@ thread_local bool g_messageHookAttempted;
 
 static WPARAM CallbackTeardownMarker() {
     return reinterpret_cast<WPARAM>(&g_messageHooks);
+}
+
+static bool RestoreCallbackThreadInput() {
+    if (!CanTeardownOnCurrentThread()) {
+        return false;
+    }
+    CancelPendingScale();
+    return RestoreDragInput();
 }
 
 static void PrepareCallbackThreadTeardown(bool sent) {
@@ -8404,18 +8574,19 @@ static void PrepareCallbackThreadTeardown(bool sent) {
             return;
         }
         requested = false;
-        if (hooks.teardownWindow || hooks.preparingTeardown ||
-            !CanTeardownOnCurrentThread()) {
+        if (hooks.teardownWindow || hooks.preparingTeardown) {
             return;
         }
         hooks.preparingTeardown = true;
     }
 
-    CancelPendingScale();
+    HWND window = nullptr;
     // The system owns this window procedure. A sent message can prove the
     // owner left our removed hooks even if the app has no windows.
-    HWND window = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0,
+    if (RestoreCallbackThreadInput()) {
+        window = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0,
                                  HWND_MESSAGE, nullptr, nullptr, nullptr);
+    }
     std::lock_guard lock(g_messageHooksMutex);
     auto& hooks = g_messageHooks.at(id);
     hooks.preparingTeardown = false;
@@ -8446,12 +8617,6 @@ LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
-bool CallWndProcHookWanted() {
-    return BorderColorsWanted() || g_settings.wheelScale || g_settings.titleBarDragEffects ||
-           (g_settings.topEdgeDrag && g_settings.topEdgeDragEffects) ||
-           g_settings.hideByDefault || HasManuallyShownWindows();
-}
-
 LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
     ModRef ref;  // the image must not go away under this procedure
 
@@ -8475,6 +8640,7 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
                 TrackCaptionMove(sent->hwnd, sent->wParam, sent->lParam);
                 break;
             case WM_ENTERSIZEMOVE:
+                AdmitModifierDrag(sent->hwnd);
                 if (g_captionMove.hwnd == sent->hwnd) {
                     BeginDragSnap(sent->hwnd, kDragMove, g_captionMove.grab, DragSource::Caption);
                 }
@@ -8503,6 +8669,9 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
             case WM_LBUTTONUP:
             case WM_NCLBUTTONUP:
             case WM_EXITSIZEMOVE:
+                if (sent->hwnd == g_pendingModifierDrag.hwnd) {
+                    CancelPendingModifierDrag();
+                }
                 if (sent->hwnd == g_captionMove.hwnd) {
                     g_captionMove = {};
                 }
@@ -8516,6 +8685,27 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
+static HANDLE OpenCallbackThread(DWORD id) {
+    constexpr DWORD access = SYNCHRONIZE | THREAD_QUERY_LIMITED_INFORMATION;
+    if (id == GetCurrentThreadId()) {
+        HANDLE process = GetCurrentProcess();
+        HANDLE owner = nullptr;
+        if (DuplicateHandle(process, GetCurrentThread(), process, &owner,
+                            access, FALSE, 0)) {
+            return owner;
+        }
+    }
+    return OpenThread(access, FALSE, id);
+}
+
+static ThreadHooks* ConfirmCallbackThreadRegistration(DWORD id, ThreadHooks& hooks) {
+    if (g_callbackThreadRegistrationPending && id == GetCurrentThreadId()) {
+        g_callbackThreadRegistrationPending = false;
+        --g_pendingCallbackThreadRegistrations;
+    }
+    return &hooks;
+}
+
 // Holding the thread object prevents an old registration from being mistaken
 // for a fresh thread that happens to get the same ID.
 static ThreadHooks* RegisterCallbackThreadLocked(DWORD id) {
@@ -8523,14 +8713,14 @@ static ThreadHooks* RegisterCallbackThreadLocked(DWORD id) {
     if (it != g_messageHooks.end()) {
         const DWORD wait = WaitForSingleObject(it->second.owner.get(), 0);
         if (wait != WAIT_OBJECT_0) {
-            return wait == WAIT_TIMEOUT ? &it->second : nullptr;
+            return wait == WAIT_TIMEOUT
+                ? ConfirmCallbackThreadRegistration(id, it->second) : nullptr;
         }
     }
     std::erase_if(g_messageHooks, [](const auto& entry) {
         return WaitForSingleObject(entry.second.owner.get(), 0) == WAIT_OBJECT_0;
     });
-    HANDLE owner = OpenThread(SYNCHRONIZE | THREAD_QUERY_LIMITED_INFORMATION,
-                              FALSE, id);
+    HANDLE owner = OpenCallbackThread(id);
     if (!owner || GetProcessIdOfThread(owner) != GetCurrentProcessId() ||
         WaitForSingleObject(owner, 0) != WAIT_TIMEOUT) {
         if (owner) {
@@ -8540,7 +8730,7 @@ static ThreadHooks* RegisterCallbackThreadLocked(DWORD id) {
     }
     auto& hooks = g_messageHooks[id];
     hooks.owner = std::shared_ptr<void>(owner, CloseHandle);
-    return &hooks;
+    return ConfirmCallbackThreadRegistration(id, hooks);
 }
 
 bool RecordModCallbackThread() {
@@ -8548,7 +8738,10 @@ bool RecordModCallbackThread() {
     if (RegisterCallbackThreadLocked(GetCurrentThreadId())) {
         return true;
     }
-    g_untrackedCallbackThread = true;
+    if (!g_callbackThreadRegistrationPending) {
+        g_callbackThreadRegistrationPending = true;
+        ++g_pendingCallbackThreadRegistrations;
+    }
     return false;
 }
 
@@ -8572,7 +8765,9 @@ void InstallMessageHookLocked(DWORD threadId) {
                    GetLastError());
         }
     }
-    if (!hooks.callWndProc && CallWndProcHookWanted()) {
+    // Modifier move and resize need the sent entry notification even with
+    // every optional effect off.
+    if (!hooks.callWndProc) {
         hooks.callWndProc =
             SetWindowsHookExW(WH_CALLWNDPROC, CallWndProc, nullptr, threadId);
         if (!hooks.callWndProc) {
@@ -8675,6 +8870,8 @@ static HWND FindCallbackThreadWindow(DWORD id) {
 }
 
 bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowledge) {
+    const DWORD coordinator = GetCurrentThreadId();
+    const bool coordinatorRestoredInput = RestoreCallbackThreadInput();
     std::vector<std::pair<DWORD, std::shared_ptr<void>>> owners;
     {
         std::lock_guard lock(g_messageHooksMutex);
@@ -8685,7 +8882,7 @@ bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowled
         }
     }
 
-    bool complete = readyToAcknowledge;
+    bool complete = readyToAcknowledge && coordinatorRestoredInput;
     for (const auto& [id, owner] : owners) {
         if (WaitForSingleObject(owner.get(), 0) == WAIT_OBJECT_0) {
             continue;
@@ -8701,9 +8898,9 @@ bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowled
                 continue;
             }
             auto& hooks = it->second;
-            if (id == GetCurrentThreadId()) {
-                CancelPendingScale();
-                hooks.acknowledged = RemoveThreadMessageHooks(hooks) &&
+            if (id == coordinator) {
+                hooks.acknowledged = coordinatorRestoredInput &&
+                                     RemoveThreadMessageHooks(hooks) &&
                                      readyToAcknowledge;
                 complete &= hooks.acknowledged;
                 continue;
@@ -8769,27 +8966,12 @@ bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowled
     }
 
     std::lock_guard lock(g_messageHooksMutex);
-    return complete && !g_untrackedCallbackThread && g_modRefCount == 0 &&
+    return complete && !g_pendingCallbackThreadRegistrations && g_modRefCount == 0 &&
            std::all_of(g_messageHooks.begin(), g_messageHooks.end(), [](const auto& entry) {
                const auto& hooks = entry.second;
                return hooks.acknowledged ||
                       WaitForSingleObject(hooks.owner.get(), 0) == WAIT_OBJECT_0;
            });
-}
-
-// Settings changes can add or remove the need to intercept sent messages.
-void RefreshCallWndProcHooks() {
-    if (CallWndProcHookWanted()) {
-        InstallMessageHooks();
-        return;
-    }
-    std::lock_guard<std::mutex> lock(g_messageHooksMutex);
-    if (g_uninitializing) {
-        return;
-    }
-    for (auto& [threadId, hooks] : g_messageHooks) {
-        RemoveMessageHook(hooks.callWndProc);
-    }
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -9234,7 +9416,7 @@ void Wh_ModSettingsChanged() {
     }
     // Which windows the border colors apply to is a setting of its own, so
     // this goes over all of them rather than over the frameless ones.
-    RefreshCallWndProcHooks();
+    InstallMessageHooks();
     RefreshBorderColors();
     DesktopSettingsChanged();
 

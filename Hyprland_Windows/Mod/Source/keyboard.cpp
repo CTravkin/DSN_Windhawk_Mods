@@ -451,6 +451,7 @@ DWORD WINAPI KeyboardServerThread(LPVOID param) {
         }
         g_keepKeyboardHook = false;
         DisarmMask(hwnd);  // which takes the hook down with it
+        FlushLateMouseReleases();
         DestroyWindow(hwnd);
     }
     // The class's procedure is in this image, so it has to go with it.

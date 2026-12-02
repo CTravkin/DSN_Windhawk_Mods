@@ -631,9 +631,12 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, ULONGLONG id) {
         }
     }
     g_topEdgeMenu = nullptr;
+    // The application can remove its temporary items as the popup closes.
+    // Win32 reserves IDs from 0xF000 for system commands.
+    const bool applicationCommand = command < 0xF000;
     if (command && !notifyByPosition && stillOwnsMenu() &&
-        SystemCommandFitsWindow(hwnd, command) &&
-        IsSystemCommandEnabled(hwnd, command)) {
+        (applicationCommand || (SystemCommandFitsWindow(hwnd, command) &&
+                                IsSystemCommandEnabled(hwnd, command)))) {
         PostMessageW(hwnd, WM_SYSCOMMAND, command, click);
     }
 }

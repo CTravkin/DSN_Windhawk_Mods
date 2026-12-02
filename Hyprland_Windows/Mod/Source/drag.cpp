@@ -83,23 +83,33 @@ void ForceLeftButtonDown() {
     BYTE keyState[256];
     if (GetKeyboardState(keyState)) {
         keyState[VK_LBUTTON] |= 0x80;
-        SetKeyboardState(keyState);
-        g_leftButtonForced = true;
+        if (SetKeyboardState(keyState)) {
+            g_leftButtonForced = true;
+        }
     }
 }
 
-void ReleaseForcedLeftButton() {
-    if (!g_leftButtonForced || IsInMoveSizeLoop()) {
-        return;
+static bool RestoreForcedLeftButtonState() {
+    if (!g_leftButtonForced) {
+        return true;
+    }
+    if (!(GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000)) {
+        BYTE keyState[256];
+        if (!GetKeyboardState(keyState)) {
+            return false;
+        }
+        keyState[VK_LBUTTON] &= ~0x80;
+        if (!SetKeyboardState(keyState)) {
+            return false;
+        }
     }
     g_leftButtonForced = false;
-    if (GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000) {
-        return;  // held for real by now
-    }
-    BYTE keyState[256];
-    if (GetKeyboardState(keyState)) {
-        keyState[VK_LBUTTON] &= ~0x80;
-        SetKeyboardState(keyState);
+    return true;
+}
+
+void ReleaseForcedLeftButton() {
+    if (g_leftButtonForced && !IsInMoveSizeLoop()) {
+        RestoreForcedLeftButtonState();
     }
 }
 
@@ -110,14 +120,14 @@ void ReleaseForcedLeftButton() {
 // key, and comes back as the keyboard has it once the loop is over. Let go of
 // and pressed again during the move, it is meant for Aero Snap and stays.
 thread_local bool g_altHidden;
-// The first messages of a loop come before the thread is marked as in one, so
-// "not in a loop" only means "over" once it has been seen running.
-thread_local bool g_altLoopSeen;
+// The first messages of a loop come before the thread is marked as in one.
+// Wait for it to enter or for its preparation to be canceled before restoring.
+thread_local bool g_restoreAltAfterMove;
 
-void SetAltState(bool left, bool right) {
+static bool SetAltState(bool left, bool right) {
     BYTE keyState[256];
     if (!GetKeyboardState(keyState)) {
-        return;
+        return false;
     }
     auto set = [&](int vk, bool down) {
         keyState[vk] = (keyState[vk] & ~0x80) | (down ? 0x80 : 0);
@@ -125,13 +135,14 @@ void SetAltState(bool left, bool right) {
     set(VK_LMENU, left);
     set(VK_RMENU, right);
     set(VK_MENU, left || right);
-    SetKeyboardState(keyState);
+    return SetKeyboardState(keyState) != FALSE;
 }
 
 void HideAlt() {
-    SetAltState(false, false);
-    g_altHidden = true;
-    g_altLoopSeen = false;
+    if (SetAltState(false, false)) {
+        g_altHidden = true;
+        g_restoreAltAfterMove = false;
+    }
 }
 
 void TrackAltInMove(const MSG* msg) {
@@ -145,20 +156,43 @@ void TrackAltInMove(const MSG* msg) {
     }
 }
 
+static bool RestoreHiddenAltState() {
+    if (!g_altHidden) {
+        return true;
+    }
+    if (!SetAltState(GetAsyncKeyState(VK_LMENU) & 0x8000,
+                     GetAsyncKeyState(VK_RMENU) & 0x8000)) {
+        return false;
+    }
+    g_altHidden = g_restoreAltAfterMove = false;
+    return true;
+}
+
 void RestoreHiddenAlt() {
     if (!g_altHidden) {
         return;
     }
     if (IsInMoveSizeLoop()) {
-        g_altLoopSeen = true;
+        g_restoreAltAfterMove = true;
         return;
     }
-    if (!g_altLoopSeen) {
-        return;
+    if (g_restoreAltAfterMove) {
+        RestoreHiddenAltState();
     }
-    g_altHidden = g_altLoopSeen = false;
-    SetAltState(GetAsyncKeyState(VK_LMENU) & 0x8000,
-                GetAsyncKeyState(VK_RMENU) & 0x8000);
+}
+
+bool RestoreDragInput() {
+    if (!g_leftButtonForced && !g_altHidden) {
+        return true;
+    }
+    if (g_altHidden) {
+        g_restoreAltAfterMove = true;
+    }
+    if (IsInMoveSizeLoop()) {
+        return false;
+    }
+    const bool restoredLeft = RestoreForcedLeftButtonState();
+    return RestoreHiddenAltState() && restoredLeft;
 }
 
 // Nearest corner to the cursor, as the WMSZ_* code SC_SIZE expects (Hyprland
@@ -239,10 +273,16 @@ struct ResizeRelease {
     int rightVk;
 };
 
-void PostResizeRelease(const ResizeRelease& release) {
-    POINT pt;
+bool PostResizeRelease(const ResizeRelease& release) {
+    POINT pt{};
     GetCursorPos(&pt);
-    PostMessageW(release.root, WM_LBUTTONUP, 0, MAKELPARAM(pt.x, pt.y));
+    return PostMessageW(release.root, WM_LBUTTONUP, 0, MAKELPARAM(pt.x, pt.y));
+}
+
+static bool ResizeLoopRunning(const ResizeRelease& release) {
+    GUITHREADINFO info{sizeof(info)};
+    return GetGUIThreadInfo(release.threadId, &info) &&
+           (info.flags & GUI_INMOVESIZE) && info.hwndMoveSize == release.root;
 }
 
 DWORD WINAPI ResizeReleaseThread(LPVOID param) {
@@ -250,20 +290,7 @@ DWORD WINAPI ResizeReleaseThread(LPVOID param) {
         std::unique_ptr<ResizeRelease> release(
             static_cast<ResizeRelease*>(param));
 
-        // The loop has to be running before a release is any use. One posted
-        // while the loop is still starting up is lost - or is retrieved by
-        // the application first, which swallows it as the mod's own - and the
-        // loop is then left following the cursor with nothing to end it. A
-        // button let go of in the meantime is not: the wait below sees it.
-        for (int waited = 0; waited < kMoveSizeStartWaitMs;
-             waited += kResizePollMs) {
-            if (IsThreadInMoveSizeLoop(release->threadId) || g_uninitializing) {
-                break;
-            }
-            Sleep(kResizePollMs);
-        }
-
-        // Then the button, and the loop, whichever ends first: one cancelled
+        // Wait for the button or the end of the loop: one cancelled
         // with Esc has already put the window back and wants no release. The
         // mod being on its way out counts as the button being let go of - a
         // loop nobody is left to post to would never end. The loop is asked
@@ -273,7 +300,7 @@ DWORD WINAPI ResizeReleaseThread(LPVOID param) {
                            !g_uninitializing;
              poll++) {
             if (poll % kResizeLoopPollEvery == 0 &&
-                !IsThreadInMoveSizeLoop(release->threadId)) {
+                !ResizeLoopRunning(*release)) {
                 break;
             }
             Sleep(kResizePollMs);
@@ -286,7 +313,7 @@ DWORD WINAPI ResizeReleaseThread(LPVOID param) {
         // it. The loop is checked again before every attempt, so at most one
         // release can outlive it, which is the one g_pendingRelease is for.
         for (int attempt = 0; attempt < kReleaseAttempts; attempt++) {
-            if (!IsThreadInMoveSizeLoop(release->threadId)) {
+            if (!ResizeLoopRunning(*release)) {
                 break;
             }
             PostResizeRelease(*release);
@@ -300,15 +327,17 @@ DWORD WINAPI ResizeReleaseThread(LPVOID param) {
 // The thread owns its state and nothing waits for it, so a resize leaves no
 // frame of the mod's on the stack of the window's thread. The reference it
 // holds is what keeps the image around for as long as it runs.
-bool StartResizeRelease(HWND root) {
-    auto* release = new ResizeRelease{root,
-                                      GetWindowThreadProcessId(root, nullptr),
-                                      PhysicalButtonVk(true)};
-    if (!StartModThread(ResizeReleaseThread, release)) {
-        delete release;
-        return false;
+static void StartResizeRelease(HWND root) {
+    auto release = std::make_unique<ResizeRelease>(
+        ResizeRelease{root, GetCurrentThreadId(), PhysicalButtonVk(true)});
+    if (StartModThread(ResizeReleaseThread, release.get())) {
+        release.release();
+        g_pendingRelease = true;
+    } else {
+        // The loop has entered already. End it immediately if nobody can
+        // watch for the physical right button.
+        g_pendingRelease = PostResizeRelease(*release);
     }
-    return true;
 }
 
 // With the left button held for it instead, the loop has the button it wants
@@ -327,18 +356,22 @@ bool StartResize(HWND root, POINT pt, MSG* msg, bool byLeft) {
     if (!(GetAsyncKeyState(PhysicalButtonVk(!byLeft)) & 0x8000)) {
         return false;  // released already; the loop would stick to the cursor
     }
-    if (!byLeft) {
-        if (!StartResizeRelease(root)) {
-            return false;  // nothing would end the loop
-        }
-        g_pendingRelease = true;
-    }
-
     ForceLeftButtonDown();
     msg->message = WM_SYSCOMMAND;
     msg->wParam = SC_SIZE | ResizeEdgeForPoint(rc, pt);
     msg->lParam = MAKELPARAM(pt.x, pt.y);
     return true;
+}
+
+void BeginModifierDrag(HWND root, WPARAM kind, POINT pt) {
+    if (kind == kDragResize) {
+        StartResizeRelease(root);
+    }
+    if (kind == kDragMove && g_altHidden) {
+        g_restoreAltAfterMove = true;
+    }
+    BeginDragSnap(root, kind == kDragMove ? kDragMove : kDragResize, pt);
+    BeginDragFade(root, kind);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -575,6 +608,10 @@ bool HandleDragRequest(MSG* msg) {
     bool resize = kind == kDragResize || kind == kDragResizeLeft;
     bool started = resize ? StartResize(root, pt, msg, kind == kDragResizeLeft)
                           : StartMove(root, pt, msg);
+    if (started && !TrackModifierDrag(root, kind, pt)) {
+        RestoreDragInput();
+        return false;
+    }
     if (started) {
         // A held press is a drag after all, and the release is the loop's -
         // or, for a resize with the right button, the mod's to swallow.
@@ -582,8 +619,6 @@ bool HandleDragRequest(MSG* msg) {
         if (kind == kDragResize) {
             g_swallowButtonUp[1] = true;
         }
-        BeginDragSnap(root, resize ? kDragResize : kDragMove, pt);
-        BeginDragFade(root, kind);
     }
     return started;
 }

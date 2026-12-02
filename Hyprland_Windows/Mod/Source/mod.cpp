@@ -362,7 +362,7 @@ void Wh_ModSettingsChanged() {
     }
     // Which windows the border colors apply to is a setting of its own, so
     // this goes over all of them rather than over the frameless ones.
-    RefreshCallWndProcHooks();
+    InstallMessageHooks();
     RefreshBorderColors();
     DesktopSettingsChanged();
 

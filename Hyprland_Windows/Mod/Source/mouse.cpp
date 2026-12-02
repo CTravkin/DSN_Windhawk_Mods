@@ -436,31 +436,69 @@ struct TakenPress {
 };
 TakenPress g_taken[5];
 
-// The release of a press that came up before the press went in again: sent
-// once it has, from a timer, outside the hook.
-int g_lateRelease = -1;
+// A replay whose physical release was swallowed needs its own release.
+// Each accepted replay has a timer, owned by the server thread.
+struct LateMouseRelease {
+    UINT_PTR timer;
+    int button;
+};
+static std::vector<LateMouseRelease> g_lateMouseReleases;
 
-void CALLBACK LateReleaseTimer(HWND, UINT, UINT_PTR id, DWORD) {
-    KillTimer(nullptr, id);
-    int button = g_lateRelease;
-    g_lateRelease = -1;
-    if (button < 0) {
-        return;
+static int TakeLateMouseRelease(UINT_PTR timer) {
+    auto it = std::find_if(g_lateMouseReleases.begin(), g_lateMouseReleases.end(),
+                           [timer](const LateMouseRelease& release) {
+                               return release.timer == timer;
+                           });
+    if (it == g_lateMouseReleases.end()) {
+        return -1;
     }
+    const int button = it->button;
+    g_lateMouseReleases.erase(it);
+    KillTimer(nullptr, timer);
+    return button;
+}
+
+static void CancelLateMouseReleases(int button) {
+    std::erase_if(g_lateMouseReleases, [button](const LateMouseRelease& release) {
+        if (release.button != button) {
+            return false;
+        }
+        KillTimer(nullptr, release.timer);
+        return true;
+    });
+}
+
+static void SendLateMouseRelease(int button) {
     INPUT input{};
     input.type = INPUT_MOUSE;
     input.mi.dwFlags = kUpFlag[button];
     input.mi.mouseData = kXButton[button];
     input.mi.dwExtraInfo = kReplayMarker;
-    SendInput(1, &input, sizeof(input));
+    if (!SendInput(1, &input, sizeof(input))) {
+        ModLog(L"Mouse replay release failed (%u)", GetLastError());
+    }
+}
+
+static void CALLBACK LateReleaseTimer(HWND, UINT, UINT_PTR id, DWORD) {
+    const int button = TakeLateMouseRelease(id);
+    if (button >= 0) {
+        SendLateMouseRelease(button);
+    }
+}
+
+void FlushLateMouseReleases() {
+    for (const LateMouseRelease& release : std::exchange(g_lateMouseReleases, {})) {
+        KillTimer(nullptr, release.timer);
+        SendLateMouseRelease(release.button);
+    }
 }
 
 // Two fingers on a touchpad, over a program that scrolls with them itself -
 // Chrome, Discord, Spotify: Windows asks the program first, with
 // DM_POINTERHITTEST, whether it takes the contact. With the modifier held,
-// and the wheel scaling windows, the program is not to hear the question, and
-// is left the wheel Windows makes of the gesture for a program that does not
-// take it - which the shell's mouse hook takes in turn (TakeWheel).
+// over a window the wheel can scale, the program is not to hear the question.
+// Windows makes the gesture into wheel input, which the shell's mouse hook
+// takes in turn (TakeWheel).
 //
 // The question is sent, not posted, so the message hook never sees it. What
 // does is the hook on sent messages, a moment before the window's procedure
@@ -468,11 +506,11 @@ void CALLBACK LateReleaseTimer(HWND, UINT, UINT_PTR id, DWORD) {
 // message, which answers it the way a window that does not take touchpads
 // does, and takes itself off again. File Explorer asks nothing of the kind:
 // it scrolls its touchpad gestures some other way, and goes on doing so.
-bool TouchpadGoesToWheel(WPARAM pointerHitTest) {
+static bool TouchpadGoesToWheel(HWND hwnd, WPARAM pointerHitTest) {
     POINTER_INPUT_TYPE type;
     return g_settings.wheelScale && IsDragModifierDown() &&
            GetPointerType(GET_POINTERID_WPARAM(pointerHitTest), &type) &&
-           type == PT_TOUCHPAD;
+           type == PT_TOUCHPAD && CanScale(GetAncestor(hwnd, GA_ROOT));
 }
 
 constexpr UINT_PTR kTouchpadSubclassId = 0x48597074;  // 'Hypt'
@@ -493,7 +531,7 @@ LRESULT CALLBACK TouchpadSubclassProc(HWND hwnd,
 
     if (uMsg == DM_POINTERHITTEST) {
         EndKeepingTouchpad(hwnd);
-        if (!g_uninitializing && TouchpadGoesToWheel(wParam)) {
+        if (!g_uninitializing && TouchpadGoesToWheel(hwnd, wParam)) {
             return DefWindowProcW(hwnd, uMsg, wParam, lParam);
         }
     } else if (uMsg == WM_NCDESTROY) {
@@ -520,7 +558,7 @@ void EndKeepingTouchpad(HWND hwnd) {
 
 // From the hook on sent messages, on the window's own thread.
 void KeepTouchpadFromApp(HWND hwnd, WPARAM pointerHitTest) {
-    if (g_uninitializing || !TouchpadGoesToWheel(pointerHitTest)) {
+    if (g_uninitializing || !TouchpadGoesToWheel(hwnd, pointerHitTest)) {
         return;
     }
     std::lock_guard<std::mutex> lock(g_touchpadMutex);
@@ -630,13 +668,24 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam) {
     if (info->dwExtraInfo == kReplayMarker) {
         // The press again, through the hole: what it does is up to the
         // window now. One whose button is up already gets its release.
-        if (down && taken.active) {
-            taken.active = false;
-            PostMessageW(taken.root, g_msgDrag, kDragCover, 0);
-            if (taken.released) {
-                g_lateRelease = button;
-                SetTimer(nullptr, 0, 0, LateReleaseTimer);
+        if (!down || !taken.active) {
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        }
+        taken.active = false;
+        PostMessageW(taken.root, g_msgDrag, kDragCover, 0);
+        if (taken.released) {
+            const UINT_PTR timer = SetTimer(nullptr, 0, 0, LateReleaseTimer);
+            if (!timer) {
+                ModLog(L"Mouse replay release timer failed (%u)", GetLastError());
+                return 1;  // dropping the replay avoids an unmatched press
             }
+            const LRESULT next = CallNextHookEx(nullptr, code, wParam, lParam);
+            if (next) {
+                KillTimer(nullptr, timer);
+            } else {
+                g_lateMouseReleases.push_back({timer, button});
+            }
+            return next;
         }
     } else if (info->dwExtraInfo != kInjectedMarker) {
         if (down) {
@@ -669,5 +718,11 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam) {
             return 1;  // let go of before it went in again: it comes after
         }
     }
-    return CallNextHookEx(nullptr, code, wParam, lParam);
+    const LRESULT next = CallNextHookEx(nullptr, code, wParam, lParam);
+    if (!next) {
+        // A release going through already balances the replay. A new press
+        // going through takes over the button until its own release.
+        CancelLateMouseReleases(button);
+    }
+    return next;
 }

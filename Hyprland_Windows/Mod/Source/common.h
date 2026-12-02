@@ -75,6 +75,7 @@ HANDLE CreateModReadyEvent(HANDLE* workerReady);
 bool MatchesModTeardownToken(LPARAM token);
 bool IsModTeardownRequest(LPARAM token);
 bool CanTeardownOnCurrentThread();
+bool RestoreDragInput();
 bool RecordModCallbackThread();
 bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowledge);
 
@@ -396,19 +397,16 @@ enum DragKind : WPARAM {
     // A resize, with the left button held rather than the right - see
     // drag.cpp.
     kDragResizeLeft = 9,
+    // Expires an unaccepted move/resize intent on the target thread.
+    kDragExpireIntent = 10,
 };
-
-// How long the thread that ends a resize waits for its loop to start. The
-// request that starts it is posted, so the loop is a moment away - and the
-// release it posts is no use at all before the loop is running.
-constexpr int kMoveSizeStartWaitMs = 500;
 
 bool IsDragModifierDown();
 bool IsLeftResizeDown();
 LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM wParam, LPARAM lParam);
+void FlushLateMouseReleases();
 bool HasCompositionContentWindow();
 void EndWheelTurn();
-bool TouchpadGoesToWheel(WPARAM pointerHitTest);
 void KeepTouchpadFromApp(HWND hwnd, WPARAM pointerHitTest);
 std::vector<HWND> SnapshotTouchpadWindows();
 void UncoverAndPress(HWND root, const MSG* msg);
@@ -422,6 +420,8 @@ int PhysicalButtonVk(bool right);
 void ForceLeftButtonDown();
 UINT ResizeEdgeForPoint(const RECT& rc, POINT pt);
 void RequestDrag(HWND root, WPARAM kind, POINT pt);
+bool TrackModifierDrag(HWND root, WPARAM kind, POINT pt);
+void BeginModifierDrag(HWND root, WPARAM kind, POINT pt);
 
 // Runs on the target window's thread and rewrites the request into the system
 // command that starts a move or size loop. Returns false if there is nothing
@@ -502,7 +502,6 @@ void OnWindowCreated(HWND hwnd, DWORD dwStyle);
 void InstallMessageHookForThread();
 void InstallMessageHooks();
 void RemoveMessageHooks();
-void RefreshCallWndProcHooks();
 
 using CreateWindowExW_t = decltype(&CreateWindowExW);
 using CreateWindowExA_t = decltype(&CreateWindowExA);
