@@ -69,26 +69,25 @@ bool TakeWindowAction(MSG* msg, WindowAction action) {
             // doing it.
             msg->message = WM_SYSCOMMAND;
             msg->wParam = MaximizeOrRestoreCommand(msg->hwnd);
-            msg->lParam = 0;
-            return true;
+            break;
         case WindowAction::Close:
             // A tray app can treat SC_CLOSE as an explicit Exit request.
             msg->message = WM_CLOSE;
             msg->wParam = 0;
-            msg->lParam = 0;
-            return true;
+            break;
         case WindowAction::Minimize:
             msg->message = WM_SYSCOMMAND;
             msg->wParam = SC_MINIMIZE;
-            msg->lParam = 0;
-            return true;
+            break;
         case WindowAction::ToggleTitleBar:
             HandleFramelessRequest(msg->hwnd, kActionToggle);
             return false;
         case WindowAction::None:
+        default:
             return false;
     }
-    return false;
+    msg->lParam = 0;
+    return true;
 }
 
 bool CanTakeAction(HWND root, WindowAction action) {

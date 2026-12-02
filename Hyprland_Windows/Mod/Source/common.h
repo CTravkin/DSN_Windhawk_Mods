@@ -309,8 +309,7 @@ bool CanAutomaticallyHide(HWND hwnd);
 bool HasManuallyShownWindows();
 void ForgetManuallyShownWindow(HWND hwnd);
 void TrackFramelessEdgeChild(HWND child);
-std::vector<HWND> SnapshotFramelessWindows();
-std::vector<HWND> SnapshotAutoHiddenWindows();
+std::vector<HWND> SnapshotFramelessWindows(bool autoHiddenOnly = false);
 void RefreshFrame(HWND hwnd);
 bool MakeFrameless(HWND hwnd, bool autoHidden);
 void RestoreFrame(HWND hwnd);
@@ -320,7 +319,6 @@ void CancelCaptionPanelPressFromOtherWindow();
 bool HasAppCaptionButtons(HWND owner, DWORD now = GetTickCount(), bool refresh = false);
 bool ProbeAppCaptionButtons(HWND owner);
 bool IsProbingAppCaptionButtons();
-bool IsAppCaptionButtonHit(LRESULT hit);
 void OnCaptionPanelMouseMove(HWND hwnd, POINT point);
 void DismissCaptionPanel(HWND owner);
 bool UnregisterCaptionPanelClass();
@@ -435,8 +433,6 @@ void ClearModifierDragReadiness();
 // command that starts a move or size loop. Returns false if there is nothing
 // to start, which means the message is to be swallowed.
 
-// Per-thread: a button-up to swallow because we swallowed its button-down.
-extern thread_local bool g_swallowButtonUp[2];  // [0] = left, [1] = right
 bool HandleDragRequest(MSG* msg);
 bool HandleScaleTimer(const MSG* msg);
 void CancelPendingScale();

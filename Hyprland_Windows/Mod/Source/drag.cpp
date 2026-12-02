@@ -17,6 +17,9 @@
 
 UINT g_msgDrag;  // RegisterWindowMessage, set in Wh_ModInit
 
+// Swallow a button-up if this thread swallowed the corresponding button-down.
+static thread_local bool g_swallowButtonUp[2];  // [0] = left, [1] = right
+
 bool IsDragModifierDown() {
     return g_settings.dragModifier == DragModifier::Alt ? AltKeyDown()
                                                         : WinKeyDown();
@@ -606,9 +609,6 @@ bool HandleDragRequest(MSG* msg) {
     }
     return true;
 }
-
-// Per-thread: a button-up to swallow because we swallowed its button-down.
-thread_local bool g_swallowButtonUp[2];  // [0] = left, [1] = right
 
 ////////////////////////////////////////////////////////////////////////////////
 // Spotting a double click, including on windows without CS_DBLCLKS

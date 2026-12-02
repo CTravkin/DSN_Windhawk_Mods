@@ -8,7 +8,7 @@ bool IsProbingAppCaptionButtons() {
     return g_probingAppCaptionButtons;
 }
 
-bool IsAppCaptionButtonHit(LRESULT hit) {
+static bool IsAppCaptionButtonHit(LRESULT hit) {
     return hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE || hit == HTHELP;
 }
 

@@ -140,8 +140,8 @@ static bool IsModTopEdgeDragPoint(HWND hwnd, LPARAM point) {
     return GetFramelessCaptionSource(hwnd, point) == CaptionSource::Mod;
 }
 
-bool IsMenuBarShown(HWND hwnd);
-bool MenuBarRect(HWND hwnd, RECT* rect, bool withEdges);
+static bool IsMenuBarShown(HWND hwnd);
+static bool MenuBarRect(HWND hwnd, RECT* rect, bool withEdges);
 
 static LRESULT ClassifyFramelessHit(HWND hwnd, ULONGLONG id, LRESULT original,
                                     LPARAM point, bool keepMenu) {
@@ -191,18 +191,21 @@ void ForgetManuallyShownWindow(HWND hwnd) {
 static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
                                           LPARAM lp, UINT_PTR id, DWORD_PTR refData) {
     ModRef ref;
-    const HWND root = reinterpret_cast<HWND>(refData);
     if (message == WM_NCDESTROY) {
         RemoveWindowSubclass(child, EdgeChildSubclass, id);
         std::lock_guard lock(g_windowsMutex);
-        g_edgeChildren.erase(child);
-        const auto it = g_windows.find(root);
-        if (it != g_windows.end()) {
-            it->second.captionButtonsKnown = false;
+        const auto edge = g_edgeChildren.find(child);
+        if (edge != g_edgeChildren.end()) {
+            const auto frame = g_windows.find(edge->second);
+            if (frame != g_windows.end()) {
+                frame->second.captionButtonsKnown = false;
+            }
+            g_edgeChildren.erase(edge);
         }
-    } else if (message == WM_NCHITTEST && !g_uninitializing &&
+    } else if (message == WM_NCHITTEST && refData && !g_uninitializing &&
                !IsProbingAppCaptionButtons() &&
                (g_settings.topEdgeDrag || g_settings.topEdgeResize)) {
+        const HWND root = reinterpret_cast<HWND>(refData);
         const ULONGLONG rootId = FramelessWindowId(root);
         const auto hit = DefSubclassProc(child, message, wp, lp);
         // Explicit child ownership includes its own non-client frame and
@@ -226,19 +229,15 @@ static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
         if (AdjustHitTest(root, hit, lp, keepMenu) == hit) {
             return hit;
         }
-        WCHAR windowClass[32];
-        if (RealGetWindowClassW(child, windowClass, ARRAYSIZE(windowClass)) &&
-            _wcsicmp(windowClass, TOOLBARCLASSNAMEW) == 0) {
-            POINT client{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-            // A standard toolbar can share its empty area with the edge.
-            // Actual toolbar buttons (including disabled ones) keep input.
-            if (ScreenToClient(child, &client) &&
-                SendMessageW(child, TB_HITTEST, 0, reinterpret_cast<LPARAM>(&client)) < 0 &&
-                GetAncestor(child, GA_ROOT) == root &&
-                ClassifyFramelessHit(root, rootId, hit, lp, keepMenu) != hit &&
-                GetAncestor(child, GA_ROOT) == root) {
-                return HTTRANSPARENT;
-            }
+        POINT client{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        // A standard toolbar can share its empty area with the edge.
+        // Actual toolbar buttons (including disabled ones) keep input.
+        if (ScreenToClient(child, &client) &&
+            SendMessageW(child, TB_HITTEST, 0, reinterpret_cast<LPARAM>(&client)) < 0 &&
+            GetAncestor(child, GA_ROOT) == root &&
+            ClassifyFramelessHit(root, rootId, hit, lp, keepMenu) != hit &&
+            GetAncestor(child, GA_ROOT) == root) {
+            return HTTRANSPARENT;
         }
         return hit;
     }
@@ -265,8 +264,13 @@ void TrackFramelessEdgeChild(HWND child) {
     if (frame == g_windows.end() || (edge != g_edgeChildren.end() && edge->second == root)) {
         return;
     }
+    // All children invalidate the caption scan when destroyed. Only standard
+    // toolbars can pass a hit test through to the frame.
+    WCHAR windowClass[32];
+    const bool toolbar = RealGetWindowClassW(child, windowClass, ARRAYSIZE(windowClass)) &&
+                         _wcsicmp(windowClass, TOOLBARCLASSNAMEW) == 0;
     if (!SetWindowSubclass(child, EdgeChildSubclass, kSubclassId,
-                           reinterpret_cast<DWORD_PTR>(root))) {
+                           toolbar ? reinterpret_cast<DWORD_PTR>(root) : 0)) {
         return;
     }
     g_edgeChildren[child] = root;
@@ -337,21 +341,14 @@ void ApplyCorners(HWND hwnd) {
 }
 
 
-std::vector<HWND> SnapshotFramelessWindows() {
+std::vector<HWND> SnapshotFramelessWindows(bool autoHiddenOnly) {
     std::lock_guard<std::mutex> lock(g_windowsMutex);
     std::vector<HWND> result;
-    result.reserve(g_windows.size());
-    for (const auto& [hwnd, state] : g_windows) {
-        result.push_back(hwnd);
+    if (!autoHiddenOnly) {
+        result.reserve(g_windows.size());
     }
-    return result;
-}
-
-std::vector<HWND> SnapshotAutoHiddenWindows() {
-    std::lock_guard<std::mutex> lock(g_windowsMutex);
-    std::vector<HWND> result;
     for (const auto& [hwnd, state] : g_windows) {
-        if (state.autoHidden) {
+        if (!autoHiddenOnly || state.autoHidden) {
             result.push_back(hwnd);
         }
     }
@@ -362,8 +359,6 @@ void RefreshFrame(HWND hwnd) {
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER |
                      SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
-
-void HandleFramelessRequest(HWND hwnd, WPARAM action);
 
 // A classic menu bar stays where the system lays it out, below where the
 // caption was, which is now the client area. The system draws it whenever it
@@ -385,7 +380,7 @@ struct UAHMENU {
     DWORD flags;
 };
 
-bool IsMenuBarShown(HWND hwnd) {
+static bool IsMenuBarShown(HWND hwnd) {
     std::lock_guard<std::mutex> lock(g_windowsMutex);
     auto it = g_windows.find(hwnd);
     return it != g_windows.end() && it->second.menuBarShown;
@@ -393,7 +388,7 @@ bool IsMenuBarShown(HWND hwnd) {
 
 // Where the bar is drawn, in screen pixels; with a little room around it for
 // the lines drawn along its edges, for keeping drawing off it.
-bool MenuBarRect(HWND hwnd, RECT* rect, bool withEdges) {
+static bool MenuBarRect(HWND hwnd, RECT* rect, bool withEdges) {
     MENUBARINFO info{sizeof(info)};
     if (!GetMenuBarInfo(hwnd, OBJID_MENU, 0, &info) ||
         IsRectEmpty(&info.rcBar)) {
@@ -641,7 +636,7 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, ULONGLONG id) {
     }
 }
 
-LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
+static LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                                        UINT uMsg,
                                        WPARAM wParam,
                                        LPARAM lParam,
@@ -1117,7 +1112,7 @@ void AutoHideExistingWindows() {
 
 // Reconcile windows that may have stopped matching the automatic policy.
 void RestoreAutoHiddenWindows() {
-    for (HWND hwnd : SnapshotAutoHiddenWindows()) {
+    for (HWND hwnd : SnapshotFramelessWindows(/*autoHiddenOnly=*/true)) {
         RequestFrameless(hwnd, kActionRestoreAutoHidden);
     }
 }

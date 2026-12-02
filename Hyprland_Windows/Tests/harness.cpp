@@ -1733,6 +1733,23 @@ static void TestChildInTopEdge() {
           "a same-thread toolbar defers the resize and drag strips to its frame");
     CHECK(WindowFromPoint(command) == child,
           "the toolbar still receives its ordinary client area");
+    HWND edit = CreateWindowExW(WS_EX_NOPARENTNOTIFY, L"Edit", L"",
+                                WS_CHILD | WS_VISIBLE, 0, 0, 440, 40,
+                                hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (edit) {
+        SetWindowPos(edit, HWND_TOP, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        OnWindowCreated(edit, WS_CHILD);
+        CHECK(WindowFromPoint(move) == edit,
+              "an interactive child keeps its input inside the drag strip");
+        HasAppCaptionButtons(hwnd, GetTickCount(), true);
+        DestroyWindow(edit);
+        std::lock_guard lock(g_windowsMutex);
+        CHECK(!g_edgeChildren.contains(edit) && !g_windows.at(hwnd).captionButtonsKnown,
+              "destroying a child without parent notification invalidates the caption scan");
+    } else {
+        CHECK(false, "create an interactive child without parent notification");
+    }
     if (child) {
         DestroyWindow(child);
     }
