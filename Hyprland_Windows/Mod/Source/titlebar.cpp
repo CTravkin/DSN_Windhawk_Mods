@@ -121,6 +121,13 @@ bool HasAppCaptionControls(HWND owner, DWORD now, bool refresh) {
            HasAppCaptionPart(owner, AppCaptionPart::DragArea, now, refresh);
 }
 
+static LRESULT QueryFramelessHit(CaptionQuery& query) {
+    g_captionQuery = &query;
+    const LRESULT hit = SendMessageW(query.hwnd, WM_NCHITTEST, 0, query.point);
+    g_captionQuery = nullptr;
+    return hit;
+}
+
 CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point) {
     if (g_uninitializing || g_captionQuery || IsProbingAppCaption() ||
         GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
@@ -133,9 +140,7 @@ CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point) {
     // An app-owned caption returns the same HTCAPTION as a strip added by
     // the mod. Observe the origin of the result for this exact hit test.
     CaptionQuery query{hwnd, point};
-    g_captionQuery = &query;
-    const LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0, point);
-    g_captionQuery = nullptr;
+    const LRESULT hit = QueryFramelessHit(query);
     if (hit != HTCAPTION || FramelessWindowId(hwnd) != id || g_uninitializing) {
         return CaptionSource::None;
     }
@@ -205,9 +210,25 @@ void ForgetManuallyShownWindow(HWND hwnd) {
     g_manuallyShownWindows.erase(hwnd);
 }
 
+static bool IsTopResizeHit(LRESULT hit) {
+    return hit == HTTOP || hit == HTTOPLEFT || hit == HTTOPRIGHT;
+}
+
+static bool FillsClientArea(HWND child, HWND root) {
+    RECT client{}, childBounds{};
+    POINT origin{};
+    if (!GetClientRect(root, &client) || !ClientToScreen(root, &origin) ||
+        !GetWindowRect(child, &childBounds)) {
+        return false;
+    }
+    OffsetRect(&client, origin.x, origin.y);
+    return EqualRect(&client, &childBounds);
+}
+
 static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
                                           LPARAM lp, UINT_PTR id, DWORD_PTR refData) {
     ModRef ref;
+    const bool toolbar = refData != 0;
     if (message == WM_NCDESTROY) {
         RemoveWindowSubclass(child, EdgeChildSubclass, id);
         std::lock_guard lock(g_windowsMutex);
@@ -219,17 +240,13 @@ static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
             }
             g_edgeChildren.erase(edge);
         }
-    } else if (message == WM_NCHITTEST && refData && !g_uninitializing &&
-               !IsProbingAppCaption() &&
-               (g_settings.topEdgeDrag || g_settings.topEdgeResize)) {
-        const HWND root = reinterpret_cast<HWND>(refData);
+    } else if (message == WM_NCHITTEST && !g_uninitializing &&
+               !IsProbingAppCaption() && !g_captionQuery &&
+               (g_settings.topEdgeResize || (toolbar && g_settings.topEdgeDrag))) {
+        const HWND root = GetAncestor(child, GA_ROOT);
         const ULONGLONG rootId = FramelessWindowId(root);
         const auto hit = DefSubclassProc(child, message, wp, lp);
-        // Explicit child ownership includes its own non-client frame and
-        // caption controls. A generic HTCLIENT is also a usable input area.
-        if (hit != HTCLIENT || GetAncestor(child, GA_ROOT) != root ||
-            !AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(child),
-                                          GetWindowDpiAwarenessContext(root))) {
+        if (!rootId || hit != HTCLIENT || GetAncestor(child, GA_ROOT) != root) {
             return hit;
         }
         bool keepMenu;
@@ -243,7 +260,24 @@ static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
             }
             keepMenu = frame->second.keepMenu;
         }
-        if (AdjustHitTest(root, hit, lp, keepMenu) == hit) {
+        const LRESULT adjusted = AdjustHitTest(root, hit, lp, keepMenu);
+        if (adjusted == hit ||
+            !AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(child),
+                                          GetWindowDpiAwarenessContext(root))) {
+            return hit;
+        }
+        if (!toolbar) {
+            // A full-size client surface can cover the frame's resize strip.
+            // Yield only if the owner itself can resize from this point.
+            if (IsTopResizeHit(adjusted) && IsNativeCaptionHidden(root) &&
+                FillsClientArea(child, root)) {
+                CaptionQuery query{root, lp};
+                if (IsTopResizeHit(QueryFramelessHit(query)) && !g_uninitializing &&
+                    g_settings.topEdgeResize &&
+                    FramelessWindowId(root) == rootId && GetAncestor(child, GA_ROOT) == root) {
+                    return HTTRANSPARENT;
+                }
+            }
             return hit;
         }
         POINT client{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
@@ -281,13 +315,11 @@ void TrackFramelessEdgeChild(HWND child) {
     if (frame == g_windows.end() || (edge != g_edgeChildren.end() && edge->second == root)) {
         return;
     }
-    // All children invalidate the caption scan when destroyed. Only standard
-    // toolbars can pass a hit test through to the frame.
+    // Keep the toolbar distinction for the empty-area drag behavior.
     WCHAR windowClass[32];
     const bool toolbar = RealGetWindowClassW(child, windowClass, ARRAYSIZE(windowClass)) &&
                          _wcsicmp(windowClass, TOOLBARCLASSNAMEW) == 0;
-    if (!SetWindowSubclass(child, EdgeChildSubclass, kSubclassId,
-                           toolbar ? reinterpret_cast<DWORD_PTR>(root) : 0)) {
+    if (!SetWindowSubclass(child, EdgeChildSubclass, kSubclassId, toolbar ? 1 : 0)) {
         return;
     }
     g_edgeChildren[child] = root;

@@ -1763,8 +1763,13 @@ static void TestTopEdgeDrag() {
     restoreSettings();
 }
 
+static LRESULT CALLBACK AppOwnsTopHitForTest(HWND hwnd, UINT message, WPARAM wp,
+                                            LPARAM lp, UINT_PTR, DWORD_PTR) {
+    return message == WM_NCHITTEST ? HTCAPTION : DefSubclassProc(hwnd, message, wp, lp);
+}
+
 static void TestChildInTopEdge() {
-    printf("\n== top edge with a native toolbar ==\n");
+    printf("\n== top edge with child windows ==\n");
     HWND hwnd = CreateTestWindow(L"Hypr top edge toolbar", false, 120, 120);
     if (!hwnd) {
         CHECK(false, "create the toolbar test window");
@@ -1800,8 +1805,8 @@ static void TestChildInTopEdge() {
         SetWindowPos(edit, HWND_TOP, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         OnWindowCreated(edit, WS_CHILD);
-        CHECK(WindowFromPoint(move) == edit,
-              "an interactive child keeps its input inside the drag strip");
+        CHECK(WindowFromPoint(resize) == edit && WindowFromPoint(move) == edit,
+              "an ordinary child control keeps its input on both strips");
         HasAppCaptionButtons(hwnd, GetTickCount(), true);
         DestroyWindow(edit);
         std::lock_guard lock(g_windowsMutex);
@@ -1812,6 +1817,37 @@ static void TestChildInTopEdge() {
     }
     if (child) {
         DestroyWindow(child);
+    }
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    HWND surface = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_NOTIFY,
+        0, 0, client.right, client.bottom, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (surface) {
+        OnWindowCreated(surface, WS_CHILD);
+        const LPARAM edgePoint = MAKELPARAM(resize.x, resize.y);
+        CHECK(SendMessageW(hwnd, WM_NCHITTEST, 0, edgePoint) == HTTOP &&
+                  WindowFromPoint(resize) == hwnd,
+              "a full-client surface lets the frame receive the top resize hit");
+        CHECK(WindowFromPoint(move) == surface && WindowFromPoint(command) == surface,
+              "a full-client surface keeps the drag strip and ordinary client input");
+        if (SetWindowSubclass(hwnd, AppOwnsTopHitForTest, 12, 0)) {
+            CHECK(WindowFromPoint(resize) == surface,
+                  "the surface keeps input if the frame returns its own drag hit");
+            RemoveWindowSubclass(hwnd, AppOwnsTopHitForTest, 12);
+        } else {
+            CHECK(false, "give the top hit back to the application");
+        }
+        g_settings.topEdgeDrag = false;
+        CHECK(WindowFromPoint(move) == hwnd,
+              "resize alone uses the full resize strip above the client surface");
+        g_settings.topEdgeResize = false;
+        CHECK(WindowFromPoint(resize) == surface,
+              "turning resize off restores input to the entire client surface");
+        g_settings.topEdgeResize = true;
+        g_settings.topEdgeDrag = true;
+        DestroyWindow(surface);
+    } else {
+        CHECK(false, "create a native surface filling its owner");
     }
     child = toolbar();
     if (child) {
