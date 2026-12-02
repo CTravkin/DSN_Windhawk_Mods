@@ -5220,6 +5220,34 @@ static void TestResizeRelease() {
     CHECK(receivedMarker && commands.moves == 0,
           "an old expiration marker cannot turn into a move");
 
+    g_testSnapKey = PhysicalButtonVk(true);
+    const bool oldRequestPosted = PostMessageW(hwnd, g_msgDrag, kDragResize, position);
+    const DWORD oldTick = GetTickCount();
+    while (GetTickCount() == oldTick) Sleep(1);
+    g_testSnapKeyDown = false;
+    MSG rightUp{};
+    const bool released = PostMessageW(hwnd, WM_RBUTTONUP, 0, position) &&
+                          PeekMessageW(&rightUp, hwnd, WM_RBUTTONUP, WM_RBUTTONUP, PM_REMOVE);
+    g_testSnapKeyDown = true;
+    MSG rightDown{};
+    const bool pressed = PostMessageW(hwnd, WM_RBUTTONDOWN, MK_RBUTTON, position) &&
+                         PeekMessageW(&rightDown, hwnd, WM_RBUTTONDOWN, WM_RBUTTONDOWN, PM_REMOVE) &&
+                         rightDown.message == WM_RBUTTONDOWN;
+    MSG oldRequest{};
+    const bool oldRequestRemoved = oldRequestPosted &&
+                                   PeekMessageW(&oldRequest, hwnd, g_msgDrag, g_msgDrag, PM_REMOVE);
+    if (oldRequestRemoved) DispatchMessageW(&oldRequest);
+    CHECK(released && pressed && oldRequestRemoved && commands.resizes == 1,
+          "a request still in the queue at release cannot use a later ordinary press");
+
+    while (GetTickCount() == rightUp.time) Sleep(1);
+    MSG freshRequest{};
+    const bool freshRequestRemoved = PostMessageW(hwnd, g_msgDrag, kDragResize, position) &&
+                                     PeekMessageW(&freshRequest, hwnd, g_msgDrag, g_msgDrag, PM_REMOVE);
+    if (freshRequestRemoved) DispatchMessageW(&freshRequest);
+    CHECK(freshRequestRemoved && commands.resizes == 2,
+          "a new resize request queued after the observed release still reaches the window");
+
     g_testDragCursor = nullptr;
     g_testSnapKeyDown = false;
     g_settings.snap = previousSnap;

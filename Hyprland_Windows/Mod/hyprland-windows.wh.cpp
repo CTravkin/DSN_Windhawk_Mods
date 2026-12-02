@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.10
+// @version         1.10.11
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 144
+// Build: 145
 
 // ==WindhawkModReadme==
 /*
@@ -8330,6 +8330,7 @@ struct ModifierDrag {
     POINT grab;
     WPARAM kind;
     UINT_PTR cookie;
+    ULONGLONG postedAt;
 };
 
 struct ActiveModifierDrag {
@@ -8346,6 +8347,7 @@ std::mutex g_modifierDragWindowsMutex;
 std::unordered_set<HWND> g_modifierDragWindows;
 thread_local ModifierDrag g_queuedModifierDrag{};
 thread_local ActiveModifierDrag* g_activeModifierDrag;
+thread_local ULONGLONG g_modifierDragReleaseTime[2]{};
 
 bool ProbeModifierDragHook(DWORD owner) {
     const HHOOK hook = InstallModifierDragHook(owner);
@@ -8386,6 +8388,21 @@ void ExpireQueuedModifierDrag(bool right) {
     const auto& request = g_queuedModifierDrag;
     if (request.hwnd && (request.kind == kDragResize) == right) {
         DiscardQueuedModifierDrag();
+    }
+}
+
+ULONGLONG ModifierDragMessageTime(DWORD timestamp) {
+    // MSG::time is the low 32 bits of the system tick at enqueue time.
+    const ULONGLONG now = GetTickCount64();
+    const DWORD age = static_cast<DWORD>(now) - timestamp;
+    return age <= now ? now - age : 0;
+}
+
+void ObserveModifierDragRelease(const MSG& msg, bool right) {
+    const ULONGLONG releasedAt = ModifierDragMessageTime(msg.time);
+    g_modifierDragReleaseTime[right] = std::max(g_modifierDragReleaseTime[right], releasedAt);
+    if (g_queuedModifierDrag.postedAt <= releasedAt) {
+        ExpireQueuedModifierDrag(right);
     }
 }
 
@@ -8524,7 +8541,12 @@ bool QueueModifierDragDispatch(MSG* msg) {
     WPARAM command = 0;
     const DWORD owner = GetCurrentThreadId();
     const POINT point{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
-    if (g_activeModifierDrag || IsInMoveSizeLoop() ||
+    const bool right = msg->wParam == kDragResize;
+    const ULONGLONG postedAt = ModifierDragMessageTime(msg->time);
+    // A filtered pump can see the button-up before removing the old request.
+    // On a time tie the queue timestamp cannot prove a request is newer.
+    if (postedAt <= g_modifierDragReleaseTime[right] ||
+        g_activeModifierDrag || IsInMoveSizeLoop() ||
         GetWindowThreadProcessId(msg->hwnd, nullptr) != owner ||
         !MakeModifierDragCommand(msg->hwnd, msg->wParam, point, &command) ||
         !ProbeModifierDragHook(owner) || !DiscardQueuedModifierDrag()) {
@@ -8544,7 +8566,7 @@ bool QueueModifierDragDispatch(MSG* msg) {
     if (!cookie) {
         cookie = ++nextCookie;
     }
-    g_queuedModifierDrag = {msg->hwnd, point, msg->wParam, cookie};
+    g_queuedModifierDrag = {msg->hwnd, point, msg->wParam, cookie, postedAt};
     {
         std::lock_guard lock(g_modifierDragWindowsMutex);
         g_modifierDragWindows.insert(msg->hwnd);
@@ -8693,7 +8715,7 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_LBUTTONUP:
         case WM_NCLBUTTONUP:
-            ExpireQueuedModifierDrag(false);
+            ObserveModifierDragRelease(*msg, false);
             g_captionMove = {};
             if (ReplayHeldPress(msg, false)) {
                 break;
@@ -8703,7 +8725,7 @@ void ProcessRetrievedMessage(MSG* msg) {
 
         case WM_RBUTTONUP:
         case WM_NCRBUTTONUP:
-            ExpireQueuedModifierDrag(true);
+            ObserveModifierDragRelease(*msg, true);
             if (ReplayHeldPress(msg, true)) {
                 break;
             }
