@@ -700,7 +700,7 @@ static LRESULT CALLBACK AppCaptionDragForTest(HWND hwnd, UINT msg, WPARAM wp,
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
-static void TestCaptionPrimaryButtonTimer() {
+static void TestCaptionPressMessages() {
     HWND owner = CreateTestWindow(L"Hypr primary button timer", false, 120, 120);
     if (!owner || !MakeFrameless(owner, false)) {
         CHECK(false, "create the primary button timer test owner");
@@ -727,8 +727,11 @@ static void TestCaptionPrimaryButtonTimer() {
               "panel retains a press while the swapped primary button is held");
         g_testPhysicalPrimaryDown = false;
         SendMessageW(window, WM_TIMER, kCaptionPanelTimer, 0);
+        CHECK(panel->pressed == WindowAction::Close,
+              "a timer cannot cancel a press before the window receives button-up");
+        SendMessageW(window, WM_MOUSEMOVE, 0, 0);
         CHECK(panel->pressed == WindowAction::None,
-              "panel clears the press when the swapped primary button is released");
+              "logical mouse input without the primary button can cancel a stale press");
         g_testSwapButtons = false;
         g_testDragCursor = previousCursor;
         DestroyWindow(window);
@@ -740,7 +743,7 @@ static void TestCaptionPrimaryButtonTimer() {
 }
 
 static void TestCaptionPanel() {
-    TestCaptionPrimaryButtonTimer();
+    TestCaptionPressMessages();
     printf("\n== caption buttons on hover ==\n");
     constexpr PCWSTR widthKey = L"titleBar.captionPanelOptions.revealWidth";
     g_testIntSettings[widthKey] = 56;
@@ -816,8 +819,9 @@ static void TestCaptionPanel() {
         mouse.pt = pointer(button);
         ProcessRetrievedMessage(&mouse);
     };
-    auto click = [&](int button) {
+    auto click = [&](int button, bool timerBeforeRelease = false) {
         POINT point = pointer(button, true);
+        const POINT screen = point;
         HWND hit = WindowFromPoint(point);
         const bool ownHit = g_captionPanel && hit == g_captionPanel->window;
         CHECK(ownHit, "Windows targets the panel below the reveal strip");
@@ -826,6 +830,11 @@ static void TestCaptionPanel() {
         }
         const LPARAM client = MAKELPARAM(point.x, point.y);
         SendMessageW(hit, WM_LBUTTONDOWN, MK_LBUTTON, client);
+        if (timerBeforeRelease) {
+            const POINT* previousCursor = std::exchange(g_testDragCursor, &screen);
+            SendMessageW(hit, WM_TIMER, kCaptionPanelTimer, 0);
+            g_testDragCursor = previousCursor;
+        }
         SendMessageW(hit, WM_LBUTTONUP, 0, client);
         Pump(80);
     };
@@ -866,10 +875,11 @@ static void TestCaptionPanel() {
                       WindowFromPoint(pointer(1, true)) == obstruction &&
                       WindowFromPoint(pointer(2, true)) == panel,
                   "the inactive panel draws and takes clicks only on the exposed side");
-            click(0);
+            click(0, true);
             CHECK(IsIconic(owner) && !IsWindow(panel),
-                  "the minimize button works on the inactive window");
+                  "the minimize button works on the inactive window when a timer precedes release");
             ShowWindow(owner, SW_RESTORE);
+            DismissCaptionPanel(owner);
         }
         DestroyWindow(obstruction);
         g_testForegroundWindow = owner;
@@ -949,9 +959,18 @@ static void TestCaptionPanel() {
         hover(0);
         CHECK(IsWindow(panel) && g_captionPanel->hot == 0,
               "moving from the corner across the buttons keeps the panel open");
+        // The menu might still show the state from when last opened on a
+        // normal window, even after the system has maximized the window.
+        const HMENU menu = GetSystemMenu(owner, FALSE);
+        const UINT oldRestore = EnableMenuItem(menu, SC_RESTORE, MF_BYCOMMAND | MF_GRAYED);
         click(1);
         CHECK(IsZoomed(owner), "middle button maximizes the owner");
-        hover(2);
+        CHECK(!IsSystemCommandEnabled(owner, SC_RESTORE),
+              "the fixture retains a stale normal-window Restore menu state");
+        const auto maximizedLayout = GetCaptionPanelLayout(owner);
+        const int rightmost = static_cast<int>(std::bitset<ARRAYSIZE(kCaptionPanelActions)>(
+            maximizedLayout.buttons).count()) - 1;
+        if (rightmost >= 0) hover(rightmost);
         if (g_captionPanel) {
             const auto layout = g_captionPanel->layout;
             MONITORINFO monitor{sizeof(monitor)};
@@ -960,11 +979,17 @@ static void TestCaptionPanel() {
                       layout.bounds.right == monitor.rcWork.right &&
                       layout.bounds.top == monitor.rcWork.top,
                   "maximized panel aligns with the visible work area");
-            click(1);
-            CHECK(!IsZoomed(owner), "middle button restores the owner");
+            const bool canRestore = CaptionPanelActionAt(layout, 1) == WindowAction::ToggleMaximize;
+            CHECK(canRestore, "the Restore button remains available with a stale menu state");
+            if (canRestore) {
+                click(1);
+                CHECK(!IsZoomed(owner), "middle button restores the owner");
+            }
         } else {
             CHECK(false, "open the panel while the owner is maximized");
         }
+        if (IsZoomed(owner)) ShowWindow(owner, SW_RESTORE);
+        EnableMenuItem(menu, SC_RESTORE, MF_BYCOMMAND | (oldRestore & (MF_DISABLED | MF_GRAYED)));
     }
 
     hover(2);

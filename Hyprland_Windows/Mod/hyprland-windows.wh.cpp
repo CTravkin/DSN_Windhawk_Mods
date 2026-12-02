@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.14
+// @version         1.10.15
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 148
+// Build: 149
 
 // ==WindhawkModReadme==
 /*
@@ -2226,9 +2226,10 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
             return 1;
         case WM_MOUSEMOVE:
         case WM_TIMER: {
-            if (panel->pressed != WindowAction::None &&
-                (message == WM_MOUSEMOVE ? !(wp & MK_LBUTTON) :
-                 !(GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000))) {
+            // Button-up can still be queued when the timer runs. Use the
+            // button state attached to mouse input to cancel a stale press.
+            if (message == WM_MOUSEMOVE && panel->pressed != WindowAction::None &&
+                !(wp & MK_LBUTTON)) {
                 CancelCaptionPanelPress(*panel);
                 if (!IsLiveCaptionPanel(*panel)) {
                     return 0;
@@ -6623,10 +6624,17 @@ bool CanTakeAction(HWND root, WindowAction action) {
             return (style & WS_MINIMIZEBOX) && !IsIconic(root) &&
                    IsFrameWindow(root) && IsSystemCommandEnabled(root, SC_MINIMIZE);
         case WindowAction::ToggleMaximize: {
+            if (!IsFrameWindow(root)) {
+                return false;
+            }
             const UINT command = MaximizeOrRestoreCommand(root);
-            return IsFrameWindow(root) &&
-                   (command == SC_RESTORE || (style & WS_MAXIMIZEBOX)) &&
-                   IsSystemCommandEnabled(root, command);
+            if (command == SC_RESTORE) {
+                // Windows can leave Restore grayed in the menu even after
+                // the window has been maximized, until the menu is opened.
+                const HMENU menu = GetSystemMenu(root, FALSE);
+                return menu && GetMenuState(menu, SC_RESTORE, MF_BYCOMMAND) != static_cast<UINT>(-1);
+            }
+            return (style & WS_MAXIMIZEBOX) && IsSystemCommandEnabled(root, command);
         }
         case WindowAction::ToggleTitleBar:
             return IsFrameWindow(root);

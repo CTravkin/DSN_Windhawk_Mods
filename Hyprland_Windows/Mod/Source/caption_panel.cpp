@@ -466,9 +466,10 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
             return 1;
         case WM_MOUSEMOVE:
         case WM_TIMER: {
-            if (panel->pressed != WindowAction::None &&
-                (message == WM_MOUSEMOVE ? !(wp & MK_LBUTTON) :
-                 !(GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000))) {
+            // Button-up can still be queued when the timer runs. Use the
+            // button state attached to mouse input to cancel a stale press.
+            if (message == WM_MOUSEMOVE && panel->pressed != WindowAction::None &&
+                !(wp & MK_LBUTTON)) {
                 CancelCaptionPanelPress(*panel);
                 if (!IsLiveCaptionPanel(*panel)) {
                     return 0;

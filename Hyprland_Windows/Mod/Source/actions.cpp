@@ -117,10 +117,17 @@ bool CanTakeAction(HWND root, WindowAction action) {
             return (style & WS_MINIMIZEBOX) && !IsIconic(root) &&
                    IsFrameWindow(root) && IsSystemCommandEnabled(root, SC_MINIMIZE);
         case WindowAction::ToggleMaximize: {
+            if (!IsFrameWindow(root)) {
+                return false;
+            }
             const UINT command = MaximizeOrRestoreCommand(root);
-            return IsFrameWindow(root) &&
-                   (command == SC_RESTORE || (style & WS_MAXIMIZEBOX)) &&
-                   IsSystemCommandEnabled(root, command);
+            if (command == SC_RESTORE) {
+                // Windows can leave Restore grayed in the menu even after
+                // the window has been maximized, until the menu is opened.
+                const HMENU menu = GetSystemMenu(root, FALSE);
+                return menu && GetMenuState(menu, SC_RESTORE, MF_BYCOMMAND) != static_cast<UINT>(-1);
+            }
+            return (style & WS_MAXIMIZEBOX) && IsSystemCommandEnabled(root, command);
         }
         case WindowAction::ToggleTitleBar:
             return IsFrameWindow(root);
