@@ -9,6 +9,12 @@ struct CornerOverride {
     DWM_WINDOW_CORNER_PREFERENCE applied = DWMWCP_DEFAULT;
 };
 
+struct CaptionProbe {
+    bool known = false;
+    bool found = false;
+    DWORD checked = 0;
+};
+
 struct FramelessState {
     ULONGLONG id = 0;
     CornerOverride corners;
@@ -22,9 +28,10 @@ struct FramelessState {
     bool reconcileAfterStyleChange = false;
     // Hide mode: the menu bar is drawn for now, while the keyboard is in it.
     bool menuBarShown = false;
-    bool captionButtonsKnown = false;
-    bool hasCaptionButtons = false;
-    DWORD captionButtonsChecked = 0;
+    struct {
+        CaptionProbe buttons;
+        CaptionProbe dragArea;
+    } captionProbes;
 };
 std::mutex g_windowsMutex;
 std::unordered_map<HWND, FramelessState> g_windows;
@@ -48,7 +55,7 @@ static thread_local CaptionQuery* g_captionQuery;
 static thread_local CaptionQuery g_lastCaptionHit{};
 static thread_local ULONGLONG g_lastCaptionHitId;
 static thread_local DWORD g_lastCaptionHitTime;
-static constexpr DWORD kCaptionButtonCheckInterval = 100;
+static constexpr DWORD kCaptionCheckInterval = 100;
 
 ULONGLONG FramelessWindowId(HWND hwnd) {
     std::lock_guard lock(g_windowsMutex);
@@ -63,15 +70,19 @@ static void InvalidateCaptionHit(HWND hwnd) {
     std::lock_guard lock(g_windowsMutex);
     const auto it = g_windows.find(hwnd);
     if (it != g_windows.end()) {
-        it->second.captionButtonsKnown = false;
+        it->second.captionProbes = {};
     }
 }
 
-bool HasAppCaptionButtons(HWND owner, DWORD now, bool refresh) {
-    if (g_uninitializing || IsProbingAppCaptionButtons() ||
+static bool HasAppCaptionPart(HWND owner, AppCaptionPart part, DWORD now, bool refresh) {
+    if (g_uninitializing || IsProbingAppCaption() ||
         GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
         return false;
     }
+    const bool buttons = part == AppCaptionPart::Buttons;
+    const auto probeFor = [buttons](FramelessState& state) -> CaptionProbe& {
+        return buttons ? state.captionProbes.buttons : state.captionProbes.dragArea;
+    };
     ULONGLONG id;
     {
         std::lock_guard lock(g_windowsMutex);
@@ -79,33 +90,39 @@ bool HasAppCaptionButtons(HWND owner, DWORD now, bool refresh) {
         if (it == g_windows.end()) {
             return false;
         }
-        const auto& state = it->second;
-        if (!refresh && state.captionButtonsKnown &&
-            now - state.captionButtonsChecked < kCaptionButtonCheckInterval) {
-            return state.hasCaptionButtons;
+        const auto& probe = probeFor(it->second);
+        if (!refresh && probe.known && now - probe.checked < kCaptionCheckInterval) {
+            return probe.found;
         }
-        id = state.id;
+        id = it->second.id;
     }
 
-    const bool found = ProbeAppCaptionButtons(owner);
+    const bool found = ProbeAppCaption(owner, part);
     std::lock_guard lock(g_windowsMutex);
     const auto it = g_windows.find(owner);
     if (it == g_windows.end() || it->second.id != id) {
         return false;
     }
-    auto& state = it->second;
-    if (state.captionButtonsKnown && state.hasCaptionButtons != found &&
+    auto& probe = probeFor(it->second);
+    if (buttons && probe.known && probe.found != found &&
         g_lastCaptionHit.hwnd == owner) {
         g_lastCaptionHitId = 0;
     }
-    state.captionButtonsKnown = true;
-    state.hasCaptionButtons = found;
-    state.captionButtonsChecked = now;
+    probe = {true, found, now};
     return found;
 }
 
+bool HasAppCaptionButtons(HWND owner, DWORD now, bool refresh) {
+    return HasAppCaptionPart(owner, AppCaptionPart::Buttons, now, refresh);
+}
+
+bool HasAppCaptionControls(HWND owner, DWORD now, bool refresh) {
+    return HasAppCaptionButtons(owner, now, refresh) ||
+           HasAppCaptionPart(owner, AppCaptionPart::DragArea, now, refresh);
+}
+
 CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point) {
-    if (g_uninitializing || g_captionQuery || IsProbingAppCaptionButtons() ||
+    if (g_uninitializing || g_captionQuery || IsProbingAppCaption() ||
         GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
         return CaptionSource::None;
     }
@@ -126,7 +143,7 @@ CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point) {
 }
 
 static bool IsModTopEdgeDragPoint(HWND hwnd, LPARAM point) {
-    if (!g_settings.topEdgeDrag || g_uninitializing || IsProbingAppCaptionButtons() ||
+    if (!g_settings.topEdgeDrag || g_uninitializing || IsProbingAppCaption() ||
         AdjustHitTest(hwnd, HTCLIENT, point, false) != HTCAPTION) {
         return false;
     }
@@ -134,7 +151,7 @@ static bool IsModTopEdgeDragPoint(HWND hwnd, LPARAM point) {
     // Use its exact result instead of sending it again for each notification.
     if (g_lastCaptionHit.hwnd == hwnd && g_lastCaptionHit.point == point &&
         g_lastCaptionHitId && g_lastCaptionHitId == FramelessWindowId(hwnd) &&
-        GetTickCount() - g_lastCaptionHitTime < kCaptionButtonCheckInterval) {
+        GetTickCount() - g_lastCaptionHitTime < kCaptionCheckInterval) {
         return g_lastCaptionHit.source == CaptionSource::Mod;
     }
     return GetFramelessCaptionSource(hwnd, point) == CaptionSource::Mod;
@@ -145,7 +162,7 @@ static bool MenuBarRect(HWND hwnd, RECT* rect, bool withEdges);
 
 static LRESULT ClassifyFramelessHit(HWND hwnd, ULONGLONG id, LRESULT original,
                                     LPARAM point, bool keepMenu) {
-    if (!id || g_uninitializing || IsProbingAppCaptionButtons() ||
+    if (!id || g_uninitializing || IsProbingAppCaption() ||
         FramelessWindowId(hwnd) != id) {
         return original;
     }
@@ -198,12 +215,12 @@ static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
         if (edge != g_edgeChildren.end()) {
             const auto frame = g_windows.find(edge->second);
             if (frame != g_windows.end()) {
-                frame->second.captionButtonsKnown = false;
+                frame->second.captionProbes = {};
             }
             g_edgeChildren.erase(edge);
         }
     } else if (message == WM_NCHITTEST && refData && !g_uninitializing &&
-               !IsProbingAppCaptionButtons() &&
+               !IsProbingAppCaption() &&
                (g_settings.topEdgeDrag || g_settings.topEdgeResize)) {
         const HWND root = reinterpret_cast<HWND>(refData);
         const ULONGLONG rootId = FramelessWindowId(root);
@@ -274,7 +291,7 @@ void TrackFramelessEdgeChild(HWND child) {
         return;
     }
     g_edgeChildren[child] = root;
-    frame->second.captionButtonsKnown = false;
+    frame->second.captionProbes = {};
 }
 
 static BOOL CALLBACK TrackFramelessEdgeChildProc(HWND child, LPARAM) {
@@ -735,7 +752,7 @@ static LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
 
         case WM_NCHITTEST: {
             const LRESULT hit = DefSubclassProc(hwnd, uMsg, wParam, lParam);
-            if (IsProbingAppCaptionButtons()) {
+            if (IsProbingAppCaption()) {
                 return hit;
             }
             const LRESULT adjusted = ClassifyFramelessHit(hwnd, frame.id, hit, lParam, keepMenu);

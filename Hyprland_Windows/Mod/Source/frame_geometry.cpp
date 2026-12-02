@@ -2,10 +2,10 @@
 // client area starts and which edges still resize.
 #include "common.h"
 
-static thread_local bool g_probingAppCaptionButtons;
+static thread_local bool g_probingAppCaption;
 
-bool IsProbingAppCaptionButtons() {
-    return g_probingAppCaptionButtons;
+bool IsProbingAppCaption() {
+    return g_probingAppCaption;
 }
 
 static bool IsAppCaptionButtonHit(LRESULT hit) {
@@ -23,7 +23,7 @@ RECT CaptionFrameOf(HWND hwnd) {
     return frame;
 }
 
-static bool IsCaptionButtonAt(HWND owner, POINT screen, ULONGLONG id) {
+static bool IsAppCaptionPartAt(HWND owner, POINT screen, ULONGLONG id, AppCaptionPart part) {
     const DWORD thread = GetCurrentThreadId();
     for (HWND window = owner; window &&
          GetWindowThreadProcessId(window, nullptr) == thread;) {
@@ -39,7 +39,7 @@ static bool IsCaptionButtonAt(HWND owner, POINT screen, ULONGLONG id) {
         if (FramelessWindowId(owner) != id) {
             return false;
         }
-        if (IsAppCaptionButtonHit(hit)) {
+        if (part == AppCaptionPart::Buttons ? IsAppCaptionButtonHit(hit) : hit == HTCAPTION) {
             return true;
         }
         // The hit test may have destroyed or reparented the child.
@@ -58,9 +58,9 @@ static bool IsCaptionButtonAt(HWND owner, POINT screen, ULONGLONG id) {
     return false;
 }
 
-bool ProbeAppCaptionButtons(HWND owner) {
+bool ProbeAppCaption(HWND owner, AppCaptionPart part) {
     const ULONGLONG id = FramelessWindowId(owner);
-    if (!id || g_probingAppCaptionButtons ||
+    if (!id || g_probingAppCaption ||
         GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
         return false;
     }
@@ -69,26 +69,34 @@ bool ProbeAppCaptionButtons(HWND owner) {
         return false;
     }
     const UINT dpi = WindowDpi(owner);
-    const LONG width = std::min<LONG>(GetSystemMetricsForDpi(SM_CXSIZE, dpi),
-                                      (frame.right - frame.left) / 3);
+    const bool buttons = part == AppCaptionPart::Buttons;
+    const LONG width = frame.right - frame.left;
+    const LONG step = buttons ? std::min<LONG>(GetSystemMetricsForDpi(SM_CXSIZE, dpi), width / 3)
+                              : width / 4;
     const LONG height = std::min<LONG>(GetSystemMetricsForDpi(SM_CYSIZE, dpi),
                                        frame.bottom - frame.top);
-    if (width <= 0 || height <= 0) {
+    if (step <= 0 || height <= 0) {
         return false;
     }
-    // Probe native-sized caption slots independently of the actual overlay.
-    // The revealed edge can be above the app's own button targets.
-    g_probingAppCaptionButtons = true;
-    const LONG middle = frame.top + height / 2;
-    const LONG bottom = frame.top + height - 1;
+    // Sample the system title-bar height independently of the reveal strip.
+    // Take the app's original hit tests before the mod can add its drag area.
+    g_probingAppCaption = true;
+    const LONG rows[] = {frame.top + height - 1, frame.top + height / 2,
+                         frame.top + height / 4};
     bool found = false;
     for (int i = 0; i < 3 && !found && FramelessWindowId(owner) == id; ++i) {
-        const LONG x = frame.right - 1 - width / 2 - i * width;
-        found = IsCaptionButtonAt(owner, {x, bottom}, id) ||
-                (bottom != middle && FramelessWindowId(owner) == id &&
-                 IsCaptionButtonAt(owner, {x, middle}, id));
+        const LONG x = buttons ? frame.right - 1 - step / 2 - i * step
+                               : frame.left + (i + 1) * step;
+        const int rowCount = buttons ? 2 : 3;
+        for (int row = 0; row < rowCount && FramelessWindowId(owner) == id; ++row) {
+            if ((row == 0 || rows[row] != rows[row - 1]) &&
+                IsAppCaptionPartAt(owner, {x, rows[row]}, id, part)) {
+                found = true;
+                break;
+            }
+        }
     }
-    g_probingAppCaptionButtons = false;
+    g_probingAppCaption = false;
     return found;
 }
 

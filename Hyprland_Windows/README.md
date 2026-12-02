@@ -58,7 +58,8 @@ switch, along with using the same translucency and magnetic edge settings.
 
 **Show window buttons on hover** reveals the system icons in the upper-right
 corner of a window with a hidden title bar, including inactive windows. The
-panel hides unavailable buttons and aligns the remaining buttons to the right.
+panel stays hidden if the app keeps its own drag area or title-bar buttons.
+Unavailable buttons are omitted and the remaining buttons align to the right.
 The reveal area starts at the top and right edges and can be sized separately
 from the buttons. The fade-in and fade-out times are adjustable.
 

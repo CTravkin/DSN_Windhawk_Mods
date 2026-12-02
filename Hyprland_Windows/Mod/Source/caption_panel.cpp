@@ -364,11 +364,11 @@ static void UpdateCaptionPanel(CaptionPanel& panel, POINT point, DWORD now) {
         DestroyWindow(panel.window);
         return;
     }
-    const bool hasAppButtons = HasAppCaptionButtons(panel.owner, now);
+    const bool hasAppControls = HasAppCaptionControls(panel.owner, now);
     if (!IsLiveCaptionPanel(panel)) {
         return;
     }
-    if (hasAppButtons) {
+    if (hasAppControls) {
         DestroyWindow(panel.window);
         return;
     }
@@ -538,7 +538,7 @@ static LRESULT CALLBACK CaptionPanelProc(HWND window, UINT message, WPARAM wp, L
                     UpdateCaptionPanel(*panel, point, GetTickCount());
                     return 0;
                 }
-                if (!HasAppCaptionButtons(panel->owner, GetTickCount(), true) &&
+                if (!HasAppCaptionControls(panel->owner, GetTickCount(), true) &&
                     IsLiveCaptionPanel(*panel) && PlaceCaptionPanel(*panel) &&
                     CaptionPanelOwnsPoint(panel->owner, window, point) &&
                     IsLiveCaptionPanel(*panel) &&
@@ -633,7 +633,7 @@ struct CaptionPanelDpiContext {
 
 void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
     if (g_uninitializing || g_creatingCaptionPanel || g_destroyingCaptionPanel ||
-        IsProbingAppCaptionButtons()) {
+        IsProbingAppCaption()) {
         return;
     }
     const HWND owner = GetAncestor(hwnd, GA_ROOT);
@@ -669,7 +669,7 @@ void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
         !CaptionPanelOwnsPoint(owner, nullptr, point)) {
         return;
     }
-    if (HasAppCaptionButtons(owner, now) || g_captionPanel ||
+    if (HasAppCaptionControls(owner, now) || g_captionPanel ||
         !CaptionPanelEligible(owner) || FramelessWindowId(owner) != id) {
         return;
     }

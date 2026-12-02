@@ -685,6 +685,21 @@ static LRESULT CALLBACK AppCaptionButtonsForTest(HWND hwnd, UINT msg, WPARAM wp,
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
+static LRESULT CALLBACK AppCaptionDragForTest(HWND hwnd, UINT msg, WPARAM wp,
+                                             LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_NCHITTEST) {
+        const RECT frame = CaptionFrameOf(hwnd);
+        const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        const int halfHeight = GetSystemMetricsForDpi(SM_CYSIZE, WindowDpi(hwnd)) / 2;
+        if (PtInRect(&frame, point) && point.y >= frame.top + halfHeight &&
+            point.y < frame.top + halfHeight * 2 &&
+            point.x < frame.left + (frame.right - frame.left) / 2) {
+            return HTCAPTION;
+        }
+    }
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
+
 static void TestCaptionPrimaryButtonTimer() {
     HWND owner = CreateTestWindow(L"Hypr primary button timer", false, 120, 120);
     if (!owner || !MakeFrameless(owner, false)) {
@@ -1028,6 +1043,26 @@ static void TestCaptionPanel() {
         RemoveWindowSubclass(owner, AppCaptionButtonsForTest, 10);
     } else {
         CHECK(false, "switch the app to its own title-bar controls while the panel is visible");
+    }
+    InvalidateCaptionHit(owner);
+    hover(2);
+    if (g_captionPanel && SetWindowSubclass(owner, AppCaptionDragForTest, 11, 0)) {
+        const POINT point = pointer(2, true);
+        CHECK(SendMessageW(owner, WM_NCHITTEST, 0, MAKELPARAM(point.x, point.y)) == HTCLIENT,
+              "the app's preserved drag region can leave the button area entirely client-owned");
+        UpdateCaptionPanel(*g_captionPanel, point, GetTickCount() + 300);
+        CHECK(!g_captionPanel, "the panel closes when the app adds its own drag region");
+        DismissCaptionPanel(owner);
+        hover(2);
+        CHECK(!g_captionPanel, "the app's own drag region suppresses the panel");
+        DismissCaptionPanel(owner);
+        RemoveWindowSubclass(owner, AppCaptionDragForTest, 11);
+        InvalidateCaptionHit(owner);
+        hover(2);
+        CHECK(g_captionPanel, "the panel can return when the app removes its drag region");
+        DismissCaptionPanel(owner);
+    } else {
+        CHECK(false, "switch the app to its own drag region while the panel is visible");
     }
     const auto childLayout = GetCaptionPanelLayout(owner);
     const auto clientBounds = ClientRectOnScreen(owner);
@@ -1745,7 +1780,7 @@ static void TestChildInTopEdge() {
         HasAppCaptionButtons(hwnd, GetTickCount(), true);
         DestroyWindow(edit);
         std::lock_guard lock(g_windowsMutex);
-        CHECK(!g_edgeChildren.contains(edit) && !g_windows.at(hwnd).captionButtonsKnown,
+        CHECK(!g_edgeChildren.contains(edit) && !g_windows.at(hwnd).captionProbes.buttons.known,
               "destroying a child without parent notification invalidates the caption scan");
     } else {
         CHECK(false, "create an interactive child without parent notification");
