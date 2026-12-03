@@ -3,6 +3,7 @@
 #include "common.h"
 
 UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
+UINT g_msgEdgeInput;
 
 struct CornerOverride {
     DWM_WINDOW_CORNER_PREFERENCE original = DWMWCP_DEFAULT;
@@ -212,11 +213,32 @@ void ForgetManuallyShownWindow(HWND hwnd) {
     g_manuallyShownWindows.erase(hwnd);
 }
 
-static bool IsTopResizeHit(LRESULT hit) {
+bool IsTopResizeHit(LRESULT hit) {
     return hit == HTTOP || hit == HTTOPLEFT || hit == HTTOPRIGHT;
 }
 
-static bool FillsClientArea(HWND child, HWND root) {
+static LRESULT FramelessEdgeHit(HWND hwnd, LPARAM point) {
+    if (g_uninitializing || g_captionQuery || IsProbingAppCaption() ||
+        !IsWindowEnabled(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)) {
+        return HTNOWHERE;
+    }
+    const auto wanted = AdjustHitTest(hwnd, HTCLIENT, point, false);
+    const auto id = FramelessWindowId(hwnd);
+    if (!id || wanted == HTCLIENT || !IsNativeCaptionHidden(hwnd)) {
+        return HTNOWHERE;
+    }
+    CaptionQuery query{hwnd, point};
+    const auto hit = QueryFramelessHit(query);
+    if (g_uninitializing || FramelessWindowId(hwnd) != id) {
+        return HTNOWHERE;
+    }
+    if (wanted == HTCAPTION && hit == HTCAPTION && query.source == CaptionSource::Mod) {
+        return HTCAPTION;
+    }
+    return IsTopResizeHit(wanted) && IsTopResizeHit(hit) ? hit : HTNOWHERE;
+}
+
+bool FillsClientArea(HWND child, HWND root) {
     RECT client{}, childBounds{};
     POINT origin{};
     if (!GetClientRect(root, &client) || !ClientToScreen(root, &origin) ||
@@ -244,7 +266,7 @@ static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
         }
     } else if (message == WM_NCHITTEST && !g_uninitializing &&
                !IsProbingAppCaption() && !g_captionQuery &&
-               (g_settings.topEdgeResize || (toolbar && g_settings.topEdgeDrag))) {
+               (g_settings.topEdgeResize || g_settings.topEdgeDrag)) {
         const HWND root = GetAncestor(child, GA_ROOT);
         const ULONGLONG rootId = FramelessWindowId(root);
         const auto hit = DefSubclassProc(child, message, wp, lp);
@@ -269,16 +291,11 @@ static LRESULT CALLBACK EdgeChildSubclass(HWND child, UINT message, WPARAM wp,
             return hit;
         }
         if (!toolbar) {
-            // A full-size client surface can cover the frame's resize strip.
-            // Yield only if the owner itself can resize from this point.
-            if (IsTopResizeHit(adjusted) && IsNativeCaptionHidden(root) &&
-                FillsClientArea(child, root)) {
-                CaptionQuery query{root, lp};
-                if (IsTopResizeHit(QueryFramelessHit(query)) && !g_uninitializing &&
-                    g_settings.topEdgeResize &&
-                    FramelessWindowId(root) == rootId && GetAncestor(child, GA_ROOT) == root) {
-                    return HTTRANSPARENT;
-                }
+            // Embedded views can cover the entire client. Let a same-thread
+            // frame receive hits in its active drag and resize bands.
+            if (FillsClientArea(child, root) && FramelessEdgeHit(root, lp) != HTNOWHERE &&
+                FramelessWindowId(root) == rootId && GetAncestor(child, GA_ROOT) == root) {
+                return HTTRANSPARENT;
             }
             return hit;
         }
@@ -758,6 +775,41 @@ static LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
                                        DWORD_PTR) {
     ModRef ref;  // the image must not go away under this procedure
 
+    if (uMsg == g_msgEdgeInput) {
+        // An embedded surface on another GUI thread cannot yield with
+        // HTTRANSPARENT. Handle its input here, after the child returns to
+        // its message loop, and let Windows enter the usual move/size loop.
+        const auto hit = FramelessEdgeHit(hwnd, lParam);
+        if (wParam == 0) {
+            return hit;
+        }
+        switch (wParam) {
+            case WM_NCLBUTTONDOWN:
+                if (hit != HTNOWHERE && (GetAsyncKeyState(PhysicalButtonVk(false)) & 0x8000)) {
+                    // The child took the real press from its queue. The
+                    // owner's queue needs the button down for a mouse loop.
+                    ForceLeftButtonDown();
+                    if (GetKeyState(VK_LBUTTON) < 0) {
+                        SendMessageW(hwnd, WM_NCLBUTTONDOWN, hit, lParam);
+                    }
+                    ReleaseForcedLeftButton();
+                }
+                break;
+            case WM_NCLBUTTONDBLCLK:
+                if (hit != HTNOWHERE) {
+                    SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, hit, lParam);
+                }
+                break;
+            case WM_NCRBUTTONDOWN:
+            case WM_NCRBUTTONUP:
+                if (hit == HTCAPTION) {
+                    SendMessageW(hwnd, static_cast<UINT>(wParam), hit, lParam);
+                }
+                break;
+        }
+        return 0;
+    }
+
     if (uMsg == g_msgFrameless && lParam != 0) {
         if (wParam == kActionShow && g_topEdgeMenu && g_topEdgeMenu->hwnd == hwnd &&
             MatchesModTeardownToken(lParam)) {
@@ -852,10 +904,9 @@ static LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             if (IsProbingAppCaption()) {
                 return hit;
             }
-            const LRESULT original = IsDefaultCaptionHit(hwnd, hit, lParam) ? HTBORDER : hit;
-            const LRESULT adjusted = ClassifyFramelessHit(hwnd, frame.id, original, lParam, keepMenu);
+            const LRESULT adjusted = ClassifyFramelessHit(hwnd, frame.id, hit, lParam, keepMenu);
             const auto source = adjusted != HTCAPTION ? CaptionSource::None :
-                (original == HTCAPTION ? CaptionSource::Window : CaptionSource::Mod);
+                (hit == HTCAPTION ? CaptionSource::Window : CaptionSource::Mod);
             g_lastCaptionHit = {hwnd, lParam, source};
             g_lastCaptionHitId = frame.id;
             g_lastCaptionHitTime = GetTickCount();

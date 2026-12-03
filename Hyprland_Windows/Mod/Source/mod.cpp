@@ -199,7 +199,8 @@ BOOL Wh_ModInit() {
 
     g_msgFrameless = RegisterWindowMessageW(L"HyprlandWindows_" WH_MOD_ID);
     g_msgDrag = RegisterWindowMessageW(L"HyprlandWindowsDrag_" WH_MOD_ID);
-    if (!g_msgFrameless || !g_msgDrag) {
+    g_msgEdgeInput = RegisterWindowMessageW(L"HyprlandWindows_EdgeInput_" WH_MOD_ID);
+    if (!g_msgFrameless || !g_msgDrag || !g_msgEdgeInput) {
         Wh_Log(L"RegisterWindowMessage failed");
         return FALSE;
     }
@@ -354,18 +355,11 @@ void Wh_ModSettingsChanged() {
 
     bool wasHidingByDefault = g_settings.hideByDefault;
     const MenuBarMode previousMenuBarMode = g_settings.menuBarMode;
-    const bool previousResize = g_settings.topEdgeResize;
-    const bool previousDrag = g_settings.topEdgeDrag;
-    const int previousDragHeight = g_settings.topEdgeDragHeight;
-    const bool previousPanel = g_settings.captionPanelEnabled;
     LoadSettings();
 
-    const bool frameLayoutChanged = previousMenuBarMode != g_settings.menuBarMode ||
-        previousResize != g_settings.topEdgeResize || previousDrag != g_settings.topEdgeDrag ||
-        previousDragHeight != g_settings.topEdgeDragHeight || previousPanel != g_settings.captionPanelEnabled;
     for (HWND hwnd : SnapshotFramelessWindows()) {
         ApplyCorners(hwnd);
-        if (frameLayoutChanged) {
+        if (previousMenuBarMode != g_settings.menuBarMode) {
             RequestFrameless(hwnd, kActionRefreshLayout);
         }
     }

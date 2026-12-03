@@ -246,10 +246,10 @@ int ResizeHandleHeight(HWND hwnd);
 
 int MaximizedTopInset(HWND hwnd, const RECT& proposed);
 bool IsNativeCaptionHidden(HWND hwnd);
-bool IsDefaultCaptionHit(HWND hwnd, LRESULT hit, LPARAM point);
 RECT CaptionFrameOf(HWND hwnd);
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam);
 LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu);
+bool IsTopResizeHit(LRESULT hit);
 enum class CaptionSource { None, Window, Mod };
 CaptionSource GetFramelessCaptionSource(HWND hwnd, LPARAM point);
 
@@ -300,6 +300,7 @@ enum FramelessAction : WPARAM {
 };
 
 extern UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
+extern UINT g_msgEdgeInput;
 
 constexpr UINT_PTR kSubclassId = 0x48597072;  // 'Hypr'
 inline constexpr PCWSTR kManagedFrameProperty = L"HyprlandWindows.ManagedFrame_" WH_MOD_ID;
@@ -310,6 +311,7 @@ bool CanAutomaticallyHide(HWND hwnd);
 bool HasManuallyShownWindows();
 void ForgetManuallyShownWindow(HWND hwnd);
 void TrackFramelessEdgeChild(HWND child);
+bool FillsClientArea(HWND child, HWND root);
 std::vector<HWND> SnapshotFramelessWindows(bool autoHiddenOnly = false);
 void RefreshFrame(HWND hwnd);
 bool MakeFrameless(HWND hwnd, bool autoHidden);

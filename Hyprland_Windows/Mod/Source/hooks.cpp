@@ -320,6 +320,44 @@ static void TrackCaptionMove(HWND hwnd, WPARAM command, LPARAM position) {
     }
 }
 
+static bool ForwardHostedEdgeButton(const MSG* msg, UINT nonClientMessage) {
+    const HWND child = msg->hwnd;
+    if (!child || GetCapture() || (!g_settings.topEdgeDrag && !g_settings.topEdgeResize)) {
+        return false;
+    }
+    const HWND owner = GetAncestor(child, GA_ROOT);
+    if (!owner || owner == child || GetWindowThreadProcessId(owner, nullptr) == GetCurrentThreadId() ||
+        !GetPropW(owner, kManagedFrameProperty)) {
+        return false;
+    }
+
+    POINT pt = msg->pt;
+    if (!AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(child),
+                                      GetWindowDpiAwarenessContext(owner)) &&
+        (!LogicalToPhysicalPointForPerMonitorDPI(child, &pt) ||
+         !PhysicalToLogicalPointForPerMonitorDPI(owner, &pt))) {
+        return false;
+    }
+    const bool right = nonClientMessage == WM_NCRBUTTONDOWN || nonClientMessage == WM_NCRBUTTONUP;
+    const LPARAM point = MAKELPARAM(pt.x, pt.y);
+    const auto candidate = AdjustHitTest(owner, HTCLIENT, point, false);
+    if ((candidate != HTCAPTION && (right || !IsTopResizeHit(candidate))) ||
+        !FillsClientArea(child, owner)) {
+        return false;
+    }
+
+    // The owner confirms it can take the hit. Leave the click with the
+    // embedded window if the owner is busy, inaccessible or no longer managed.
+    DWORD_PTR hit = HTNOWHERE;
+    if (!SendMessageTimeoutW(owner, g_msgEdgeInput, 0, point,
+                             SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 50, &hit) ||
+        (hit != HTCAPTION && (right || !IsTopResizeHit(hit))) ||
+        GetAncestor(child, GA_ROOT) != owner) {
+        return false;
+    }
+    return PostMessageW(owner, g_msgEdgeInput, nonClientMessage, point);
+}
+
 // Called for every message an application removes from its queue. Returns
 // with the message replaced by WM_NULL if it was consumed by the mod.
 void ProcessRetrievedMessage(MSG* msg) {
@@ -405,6 +443,10 @@ void ProcessRetrievedMessage(MSG* msg) {
                 ResetModifierDoubleClick();
             } else {
                 consumed = HandleModifierButtonDown(msg, false);
+                if (!consumed && (msg->message == WM_LBUTTONDOWN || msg->message == WM_LBUTTONDBLCLK)) {
+                    consumed = ForwardHostedEdgeButton(msg, msg->message == WM_LBUTTONDOWN
+                        ? WM_NCLBUTTONDOWN : WM_NCLBUTTONDBLCLK);
+                }
             }
             break;
 
@@ -414,6 +456,9 @@ void ProcessRetrievedMessage(MSG* msg) {
         case WM_NCRBUTTONDBLCLK:
             consumed =
                 HandleShortcutButton(msg) || HandleModifierButtonDown(msg, true);
+            if (!consumed && (msg->message == WM_RBUTTONDOWN || msg->message == WM_RBUTTONDBLCLK)) {
+                consumed = ForwardHostedEdgeButton(msg, WM_NCRBUTTONDOWN);
+            }
             break;
 
         case WM_MBUTTONDOWN:
@@ -442,6 +487,9 @@ void ProcessRetrievedMessage(MSG* msg) {
                 break;
             }
             consumed = HandleShortcutButtonUp(msg) || HandleButtonUp(true);
+            if (!consumed && msg->message == WM_RBUTTONUP) {
+                consumed = ForwardHostedEdgeButton(msg, WM_NCRBUTTONUP);
+            }
             break;
 
         case WM_MBUTTONUP:
@@ -894,6 +942,29 @@ BOOL CALLBACK InstallHookEnumProc(HWND hwnd, LPARAM lParam) {
 
 void InstallMessageHooks() {
     EnumWindows(InstallHookEnumProc, (LPARAM)GetCurrentProcessId());
+    if (!g_settings.topEdgeDrag && !g_settings.topEdgeResize && !g_settings.captionPanelEnabled) {
+        return;
+    }
+
+    // EnumWindows skips threads whose only windows are embedded in another
+    // process. They must be hooked even if their child existed before mod load.
+    const HANDLE threads = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (threads == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    const DWORD process = GetCurrentProcessId();
+    THREADENTRY32 entry{sizeof(entry)};
+    for (BOOL have = Thread32First(threads, &entry); have; have = Thread32Next(threads, &entry)) {
+        if (entry.th32OwnerProcessID != process) {
+            continue;
+        }
+        GUITHREADINFO gui{sizeof(gui)};
+        if (GetGUIThreadInfo(entry.th32ThreadID, &gui)) {
+            std::lock_guard lock(g_messageHooksMutex);
+            InstallMessageHookLocked(entry.th32ThreadID);
+        }
+    }
+    CloseHandle(threads);
 }
 
 static bool RemoveMessageHook(HHOOK& hook) {

@@ -12,17 +12,6 @@ static bool IsAppCaptionButtonHit(LRESULT hit) {
     return hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE || hit == HTHELP;
 }
 
-bool IsDefaultCaptionHit(HWND hwnd, LRESULT hit, LPARAM point) {
-    if (hit != HTCAPTION && hit != HTSYSMENU && !IsAppCaptionButtonHit(hit)) {
-        return false;
-    }
-    // DefWindowProc can still report pieces of the old caption above the
-    // client. They do not signify controls drawn by the application.
-    POINT clientTop{};
-    return ClientToScreen(hwnd, &clientTop) && GET_Y_LPARAM(point) < clientTop.y &&
-           IsNativeCaptionHidden(hwnd) && DefWindowProcW(hwnd, WM_NCHITTEST, 0, point) == hit;
-}
-
 RECT CaptionFrameOf(HWND hwnd) {
     RECT frame = VisibleFrameOf(hwnd);
     if (IsZoomed(hwnd)) {
@@ -45,13 +34,12 @@ static bool IsAppCaptionPartAt(HWND owner, POINT screen, ULONGLONG id, AppCaptio
              !PhysicalToLogicalPointForPerMonitorDPI(window, &hitPoint))) {
             break;
         }
-        const LPARAM point = MAKELPARAM(hitPoint.x, hitPoint.y);
-        const LRESULT hit = SendMessageW(window, WM_NCHITTEST, 0, point);
+        const LRESULT hit = SendMessageW(window, WM_NCHITTEST, 0,
+                                         MAKELPARAM(hitPoint.x, hitPoint.y));
         if (FramelessWindowId(owner) != id) {
             return false;
         }
-        if ((part == AppCaptionPart::Buttons ? IsAppCaptionButtonHit(hit) : hit == HTCAPTION) &&
-            (window != owner || !IsDefaultCaptionHit(owner, hit, point))) {
+        if (part == AppCaptionPart::Buttons ? IsAppCaptionButtonHit(hit) : hit == HTCAPTION) {
             return true;
         }
         // The hit test may have destroyed or reparented the child.
@@ -144,29 +132,16 @@ static TopEdgeBands GetTopEdgeBands(HWND hwnd, bool canResize) {
     };
 }
 
-static LONG ManagedClientTop(HWND hwnd, const RECT& window) {
-    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-    const bool canResize = (style & (WS_MAXIMIZE | WS_THICKFRAME)) == WS_THICKFRAME;
-    const auto bands = GetTopEdgeBands(hwnd, canResize);
-    // Keep an actual non-client input strip. A child in another process
-    // cannot forward its hit test to the frame with HTTRANSPARENT.
-    // Cap the reserved area at the frame thickness. Larger drag zones can
-    // still extend into the client wherever the application permits it.
-    const int minimum = g_settings.captionPanelEnabled ? 1 : 0;
-    const int strip = std::min(ResizeHandleHeight(hwnd), std::max(minimum, bands.resize + bands.drag));
-    return window.top + MaximizedTopInset(hwnd, window) + strip;
-}
-
 bool IsNativeCaptionHidden(HWND hwnd) {
     // Keep-menu mode removes WS_CAPTION. Otherwise the native title bar is
-    // removed by extending the client area up to the remaining input strip.
+    // removed by extending the client area to the top of the visible frame.
     if ((GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) {
         return true;
     }
     RECT frame{};
     POINT clientTop{};
     return GetWindowRect(hwnd, &frame) && ClientToScreen(hwnd, &clientTop) &&
-           clientTop.y <= ManagedClientTop(hwnd, frame);
+           clientTop.y <= frame.top + MaximizedTopInset(hwnd, frame);
 }
 
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
@@ -176,14 +151,14 @@ LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
     const ULONGLONG id = FramelessWindowId(hwnd);
 
     // Let the app / DefWindowProc lay out the frame as usual, then take the
-    // caption away, leaving only the requested input strip. Other edges
-    // stay, so DWM keeps drawing the border, the shadow and rounded corners.
+    // whole top part away. A remaining non-client strip lets DWM paint
+    // parts of the old caption when the pointer hovers there.
     LRESULT result = DefSubclassProc(hwnd, WM_NCCALCSIZE, wParam, lParam);
     if (!id || FramelessWindowId(hwnd) != id || g_uninitializing) {
         return result;
     }
 
-    const LONG top = ManagedClientTop(hwnd, proposed);
+    const LONG top = proposed.top + MaximizedTopInset(hwnd, proposed);
     if (top < rc->top && top < rc->bottom) {
         rc->top = top;
         if (wParam && (result & WVR_VALIDRECTS)) {

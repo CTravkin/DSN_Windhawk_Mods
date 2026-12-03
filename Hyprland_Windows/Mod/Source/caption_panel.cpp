@@ -642,13 +642,14 @@ void OnCaptionPanelMouseMove(HWND hwnd, POINT point) {
     if (g_captionPanel && g_captionPanel->owner != owner) {
         DismissCaptionPanel(g_captionPanel->owner);
     }
-    if (CaptionPanelEligible(owner) &&
-        GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
-        // A child can receive the hover on a different UI thread. Keep the
-        // popups on the owner's thread so the frame can destroy them synchronously.
-        const auto layout = GetCaptionPanelLayout(owner);
-        if (PtInRect(&layout.reveal, point)) {
-            PostMessageW(owner, g_msgFrameless, kActionCaptionHover, 0);
+    if (owner && GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId()) {
+        // The shared property is visible even from an embedded view in a
+        // different process. The owner rechecks eligibility and the cursor.
+        if (GetPropW(owner, kManagedFrameProperty)) {
+            const auto layout = MakeCaptionPanelLayout(CaptionFrameOf(owner), WindowDpi(owner));
+            if (PtInRect(&layout.reveal, point)) {
+                PostMessageW(owner, g_msgFrameless, kActionCaptionHover, 0);
+            }
         }
         return;
     }

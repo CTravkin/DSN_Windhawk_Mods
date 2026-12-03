@@ -1460,14 +1460,13 @@ static void TestTopEdgeDrag() {
         return SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(x, y));
     };
     HWND hwnd = CreateTestWindow(L"Hypr top-edge test", false, 120, 120);
-    auto settings = [hwnd](int resize, int drag, int height) {
+    auto settings = [](int resize, int drag, int height) {
         g_testIntSettings[L"titleBar.topEdgeResize"] = resize;
         g_testIntSettings[L"titleBar.topEdgeDrag"] = drag;
         g_testIntSettings[L"titleBar.topEdgeDragOptions.height"] = height;
         g_testIntSettings[L"titleBar.topEdgeDragOptions.systemMenu"] = 1;
         g_testIntSettings[L"titleBar.topEdgeDragOptions.doubleClick"] = 1;
         LoadSettings();
-        ReconcileFramelessLayout(hwnd);
     };
     auto restoreSettings = [] {
         g_testIntSettings.erase(L"titleBar.topEdgeResize");
@@ -1783,6 +1782,15 @@ static LRESULT CALLBACK AppExtendsClientToTopForTest(HWND hwnd, UINT message, WP
     return 0;
 }
 
+static LRESULT CALLBACK ObserveHostedPress(HWND hwnd, UINT message, WPARAM wp, LPARAM lp,
+                                           UINT_PTR, DWORD_PTR data) {
+    if (message == WM_NCLBUTTONDOWN) {
+        *reinterpret_cast<bool*>(data) = wp == HTCAPTION && GetKeyState(VK_LBUTTON) < 0;
+        return 0;
+    }
+    return DefSubclassProc(hwnd, message, wp, lp);
+}
+
 static void TestForeignThreadClient() {
     HWND owner = CreateTestWindow(L"Hypr fixed-size window with embedded content", false, 120, 120);
     if (!owner) {
@@ -1796,11 +1804,24 @@ static void TestForeignThreadClient() {
     std::atomic<HWND> child{};
     std::atomic<bool> created{};
     std::atomic<bool> stop{};
+    std::atomic<bool> checkInput{};
+    std::atomic<int> inputResults{-1};
+    POINT hovered{}, dragged{};
     std::thread embedded([&] {
         child = CreateWindowExW(WS_EX_NOPARENTNOTIFY, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_NOTIFY,
             0, 0, before.right, before.bottom, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
         created = true;
-        while (!stop) Pump(10);
+        while (!stop) {
+            Pump(10);
+            if (checkInput.exchange(false)) {
+                OnCaptionPanelMouseMove(child, hovered);
+                MSG press{child, WM_LBUTTONDOWN, MK_LBUTTON, 0, 0, dragged};
+                const bool edge = ForwardHostedEdgeButton(&press, WM_NCLBUTTONDOWN);
+                press.pt.y += 40;
+                const bool body = ForwardHostedEdgeButton(&press, WM_NCLBUTTONDOWN);
+                inputResults = (edge ? 1 : 0) | (body ? 2 : 0);
+            }
+        }
         if (child) DestroyWindow(child);
         child = nullptr;
     });
@@ -1811,6 +1832,13 @@ static void TestForeignThreadClient() {
         g_settings.captionPanelEnabled = true;
         g_settings.captionPanelRevealHeight = 8;
         g_settings.captionPanelFadeIn = 0;
+        InstallMessageHooks();
+        {
+            std::lock_guard lock(g_messageHooksMutex);
+            const auto hooks = g_messageHooks.find(GetWindowThreadProcessId(child, nullptr));
+            CHECK(hooks != g_messageHooks.end() && hooks->second.getMessage,
+                  "mod initialization finds a GUI thread hosting only a child");
+        }
         CHECK(MakeFrameless(owner, false), "hide the embedded client's native title bar");
         RECT client{};
         GetClientRect(owner, &client);
@@ -1818,14 +1846,41 @@ static void TestForeignThreadClient() {
         const auto frame = CaptionFrameOf(owner);
         const POINT drag{(frame.left + frame.right) / 2, frame.top + 2};
         const POINT reveal{frame.right - 12, frame.top + 2};
-        CHECK(WindowFromPoint(drag) == owner &&
+        CHECK(ClientRectOnScreen(owner).top == frame.top && WindowFromPoint(drag) == child &&
                   SendMessageW(owner, WM_NCHITTEST, 0, MAKELPARAM(drag.x, drag.y)) == HTCAPTION,
-              "the fixed-size owner receives the drag strip above a foreign-thread client");
+              "the drag band covers the embedded client without leaving a non-client row");
         CHECK(WindowFromPoint({drag.x, frame.top + 40}) == child,
               "the embedded child still receives ordinary client input");
-        OnCaptionPanelMouseMove(WindowFromPoint(reveal), reveal);
+        hovered = reveal;
+        dragged = drag;
+        const POINT* previousCursor = std::exchange(g_testDragCursor, &reveal);
+        checkInput = true;
+        for (int i = 0; i < 100 && inputResults < 0; ++i) Pump(10);
+        Pump(20);
+        g_testDragCursor = previousCursor;
+        CHECK(inputResults == 1, "the owner accepts an embedded edge press and leaves the body alone");
         CHECK(g_captionPanel && g_captionPanel->owner == owner,
               "the owner can reveal its buttons over a foreign-thread client");
+
+        BYTE original[256]{}, released[256]{};
+        bool synchronizedPress = false;
+        if (GetKeyboardState(original) &&
+            SetWindowSubclass(owner, ObserveHostedPress, 18, reinterpret_cast<DWORD_PTR>(&synchronizedPress))) {
+            std::copy(std::begin(original), std::end(original), std::begin(released));
+            released[VK_LBUTTON] &= ~0x80;
+            SetKeyboardState(released);
+            g_testSwapButtons = g_testPhysicalPrimaryDown = true;
+            SendMessageW(owner, g_msgEdgeInput, WM_NCLBUTTONDOWN, MAKELPARAM(drag.x, drag.y));
+            g_testPhysicalPrimaryDown = false;
+            ReleaseForcedLeftButton();
+            CHECK(synchronizedPress && GetKeyState(VK_LBUTTON) >= 0,
+                  "a hosted press starts with the owner's logical button down and releases it");
+            g_testSwapButtons = false;
+            SetKeyboardState(original);
+            RemoveWindowSubclass(owner, ObserveHostedPress, 18);
+        } else {
+            CHECK(false, "observe synchronized button state on the hosted press");
+        }
         RestoreFrame(owner);
         LoadSettings();
     } else {
@@ -1900,8 +1955,8 @@ static void TestChildInTopEdge() {
         CHECK(SendMessageW(hwnd, WM_NCHITTEST, 0, edgePoint) == HTTOP &&
                   WindowFromPoint(resize) == hwnd,
               "a full-client surface lets the frame receive the top resize hit");
-        CHECK(WindowFromPoint(move) == surface && WindowFromPoint(command) == surface,
-              "a full-client surface keeps the drag strip and ordinary client input");
+        CHECK(WindowFromPoint(move) == hwnd && WindowFromPoint(command) == surface,
+              "a full-client surface yields the drag band and keeps ordinary client input");
         if (SetWindowSubclass(hwnd, AppOwnsTopHitForTest, 12, 0)) {
             CHECK(WindowFromPoint(resize) == surface,
                   "the surface keeps input if the frame returns its own drag hit");
@@ -2250,8 +2305,8 @@ static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
               (long)stripHit);
     } else {
         CHECK(style1 == style0, "window styles untouched");
-        CHECK(cli1.top == win1.top + handle,
-              "the top resize strip belongs to the non-client frame");
+        CHECK(cli1.top == win1.top,
+              "the client extends to the top without a visible input strip");
         LRESULT topHit = SendMessageW(hwnd, WM_NCHITTEST, 0,
                                       MAKELPARAM(midX, win1.top + 2));
         LRESULT cornerL = SendMessageW(
@@ -2271,11 +2326,9 @@ static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
         CHECK(menuBand == HTCLIENT,
               "former caption/menu band is plain HTCLIENT (%ld)", (long)menuBand);
         g_settings.topEdgeResize = false;
-        ReconcileFramelessLayout(hwnd);
         LRESULT topHitOff = SendMessageW(hwnd, WM_NCHITTEST, 0,
                                          MAKELPARAM(midX, win1.top + 2));
         g_settings.topEdgeResize = true;
-        ReconcileFramelessLayout(hwnd);
         CHECK(topHitOff == HTCLIENT,
               "top strip is HTCLIENT when topEdgeResize is off (%ld)",
               (long)topHitOff);
