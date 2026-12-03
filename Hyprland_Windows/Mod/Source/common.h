@@ -246,6 +246,7 @@ int ResizeHandleHeight(HWND hwnd);
 
 int MaximizedTopInset(HWND hwnd, const RECT& proposed);
 bool IsNativeCaptionHidden(HWND hwnd);
+bool IsDefaultCaptionHit(HWND hwnd, LRESULT hit, LPARAM point);
 RECT CaptionFrameOf(HWND hwnd);
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam);
 LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu);
@@ -295,7 +296,7 @@ enum FramelessAction : WPARAM {
     kActionAutoHide = 3,
     kActionCaptionHover = 4,
     kActionRestoreAutoHidden = 5,
-    kActionRefreshMenu = 6,
+    kActionRefreshLayout = 6,
 };
 
 extern UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
@@ -313,7 +314,7 @@ std::vector<HWND> SnapshotFramelessWindows(bool autoHiddenOnly = false);
 void RefreshFrame(HWND hwnd);
 bool MakeFrameless(HWND hwnd, bool autoHidden);
 void RestoreFrame(HWND hwnd);
-void ReconcileFramelessMenuMode(HWND hwnd);
+void ReconcileFramelessLayout(HWND hwnd);
 bool IsCaptionPanelWindow(HWND hwnd);
 void CancelCaptionPanelPressFromOtherWindow();
 bool HasAppCaptionButtons(HWND owner, DWORD now = GetTickCount(), bool refresh = false);

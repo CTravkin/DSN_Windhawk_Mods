@@ -1056,7 +1056,7 @@ static void TestCaptionPanel() {
     hover(2);
     if (g_captionPanel && SetWindowSubclass(owner, AppCaptionButtonsForTest, 10, 0)) {
         const POINT point = pointer(2, true);
-        CHECK(ClientRectOnScreen(owner).top == ownerBounds.top &&
+        CHECK(point.y >= ClientRectOnScreen(owner).top &&
                   SendMessageW(owner, WM_NCHITTEST, 0, MAKELPARAM(point.x, point.y)) == HTCLOSE,
               "the frameless client can still expose its own caption buttons");
         UpdateCaptionPanel(*g_captionPanel, point, GetTickCount() + 300);
@@ -1459,13 +1459,15 @@ static void TestTopEdgeDrag() {
     auto hit = [](HWND hwnd, LONG x, LONG y) {
         return SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(x, y));
     };
-    auto settings = [](int resize, int drag, int height) {
+    HWND hwnd = CreateTestWindow(L"Hypr top-edge test", false, 120, 120);
+    auto settings = [hwnd](int resize, int drag, int height) {
         g_testIntSettings[L"titleBar.topEdgeResize"] = resize;
         g_testIntSettings[L"titleBar.topEdgeDrag"] = drag;
         g_testIntSettings[L"titleBar.topEdgeDragOptions.height"] = height;
         g_testIntSettings[L"titleBar.topEdgeDragOptions.systemMenu"] = 1;
         g_testIntSettings[L"titleBar.topEdgeDragOptions.doubleClick"] = 1;
         LoadSettings();
+        ReconcileFramelessLayout(hwnd);
     };
     auto restoreSettings = [] {
         g_testIntSettings.erase(L"titleBar.topEdgeResize");
@@ -1476,7 +1478,6 @@ static void TestTopEdgeDrag() {
         LoadSettings();
     };
 
-    HWND hwnd = CreateTestWindow(L"Hypr top-edge test", false, 120, 120);
     if (!hwnd) {
         CHECK(false, "create the top-edge test window");
         return;
@@ -1644,10 +1645,11 @@ static void TestTopEdgeDrag() {
         CHECK(IsZoomed(hwnd), "a native caption double-click maximizes the window");
         RECT client = ClientRectOnScreen(hwnd);
         middle = (client.left + client.right) / 2;
-        caption = hit(hwnd, middle, client.top);
+        const LONG top = CaptionFrameOf(hwnd).top;
+        caption = hit(hwnd, middle, top);
         CHECK(caption == HTCAPTION, "maximized windows can be dragged from the visible top");
         if (caption == HTCAPTION) {
-            const LPARAM maxPoint = MAKELPARAM(middle, client.top);
+            const LPARAM maxPoint = MAKELPARAM(middle, top);
             if (observing) {
                 commands = {};
                 commands.disableNativeSizeWhileOpen = true;
@@ -1741,7 +1743,7 @@ static void TestTopEdgeDrag() {
                      SWP_FRAMECHANGED);
     RECT client = ClientRectOnScreen(hwnd);
     middle = (client.left + client.right) / 2;
-    CHECK(hit(hwnd, middle, client.top) == HTCAPTION,
+    CHECK(hit(hwnd, middle, CaptionFrameOf(hwnd).top + 2) == HTCAPTION,
           "an unresizable window uses the drag strip from the top");
     DestroyWindow(hwnd);
 
@@ -1768,13 +1770,83 @@ static LRESULT CALLBACK AppOwnsTopHitForTest(HWND hwnd, UINT message, WPARAM wp,
     return message == WM_NCHITTEST ? HTCAPTION : DefSubclassProc(hwnd, message, wp, lp);
 }
 
+static LRESULT CALLBACK AppExtendsClientToTopForTest(HWND hwnd, UINT message, WPARAM wp,
+                                                    LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (message != WM_NCCALCSIZE) {
+        return DefSubclassProc(hwnd, message, wp, lp);
+    }
+    RECT* client = wp ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lp)->rgrc[0]
+                      : reinterpret_cast<RECT*>(lp);
+    const LONG top = client->top;
+    DefSubclassProc(hwnd, message, wp, lp);
+    client->top = top;
+    return 0;
+}
+
+static void TestForeignThreadClient() {
+    HWND owner = CreateTestWindow(L"Hypr fixed-size window with embedded content", false, 120, 120);
+    if (!owner) {
+        CHECK(false, "create a fixed-size window for the embedded client");
+        return;
+    }
+    SetWindowLongPtrW(owner, GWL_STYLE, GetWindowLongPtrW(owner, GWL_STYLE) & ~WS_THICKFRAME);
+    RefreshFrame(owner);
+    RECT before{};
+    GetClientRect(owner, &before);
+    std::atomic<HWND> child{};
+    std::atomic<bool> created{};
+    std::atomic<bool> stop{};
+    std::thread embedded([&] {
+        child = CreateWindowExW(WS_EX_NOPARENTNOTIFY, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_NOTIFY,
+            0, 0, before.right, before.bottom, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+        created = true;
+        while (!stop) Pump(10);
+        if (child) DestroyWindow(child);
+        child = nullptr;
+    });
+    for (int i = 0; i < 100 && !created; ++i) Pump(10);
+    if (created && child) {
+        g_settings.topEdgeDrag = true;
+        g_settings.topEdgeResize = true;
+        g_settings.captionPanelEnabled = true;
+        g_settings.captionPanelRevealHeight = 8;
+        g_settings.captionPanelFadeIn = 0;
+        CHECK(MakeFrameless(owner, false), "hide the embedded client's native title bar");
+        RECT client{};
+        GetClientRect(owner, &client);
+        CHECK(EqualRect(&before, &client), "hiding keeps the embedded client's layout size");
+        const auto frame = CaptionFrameOf(owner);
+        const POINT drag{(frame.left + frame.right) / 2, frame.top + 2};
+        const POINT reveal{frame.right - 12, frame.top + 2};
+        CHECK(WindowFromPoint(drag) == owner &&
+                  SendMessageW(owner, WM_NCHITTEST, 0, MAKELPARAM(drag.x, drag.y)) == HTCAPTION,
+              "the fixed-size owner receives the drag strip above a foreign-thread client");
+        CHECK(WindowFromPoint({drag.x, frame.top + 40}) == child,
+              "the embedded child still receives ordinary client input");
+        OnCaptionPanelMouseMove(WindowFromPoint(reveal), reveal);
+        CHECK(g_captionPanel && g_captionPanel->owner == owner,
+              "the owner can reveal its buttons over a foreign-thread client");
+        RestoreFrame(owner);
+        LoadSettings();
+    } else {
+        CHECK(false, "create client content on a separate thread");
+    }
+    stop = true;
+    while (child) Pump(10);
+    embedded.join();
+    DestroyWindow(owner);
+}
+
 static void TestChildInTopEdge() {
-    printf("\n== top edge with child windows ==\n");
+    printf("\n== top edge with a custom full-client frame ==\n");
     HWND hwnd = CreateTestWindow(L"Hypr top edge toolbar", false, 120, 120);
     if (!hwnd) {
         CHECK(false, "create the toolbar test window");
         return;
     }
+    CHECK(SetWindowSubclass(hwnd, AppExtendsClientToTopForTest, 12, 0),
+          "the application extends its client to the top of the frame");
+    RefreshFrame(hwnd);
     INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
     InitCommonControlsEx(&controls);
     auto toolbar = [hwnd] {
@@ -2139,10 +2211,12 @@ static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
     GetWindowRect(hwnd, &win1);
     LONG_PTR style1 = GetWindowLongPtrW(hwnd, GWL_STYLE);
     PrintRects("hidden", hwnd);
-    CHECK(EqualRect(&win0, &win1), "window rect unchanged after hiding");
+    CHECK(win1.left == win0.left && win1.top == win0.top &&
+              win1.right == win0.right && win1.bottom < win0.bottom,
+          "the outer window loses height at its bottom edge");
     CHECK(cli1.left == cli0.left && cli1.right == cli0.right &&
-              cli1.bottom == cli0.bottom,
-          "left/right/bottom client edges unchanged");
+              cli1.bottom - cli1.top == cli0.bottom - cli0.top,
+          "the client keeps its width and height");
 
     long midX = (win1.left + win1.right) / 2;
     long menuHeight = 0;
@@ -2176,8 +2250,8 @@ static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
               (long)stripHit);
     } else {
         CHECK(style1 == style0, "window styles untouched");
-        CHECK(cli1.top == win1.top,
-              "client starts at the very top of the window (no strip)");
+        CHECK(cli1.top == win1.top + handle,
+              "the top resize strip belongs to the non-client frame");
         LRESULT topHit = SendMessageW(hwnd, WM_NCHITTEST, 0,
                                       MAKELPARAM(midX, win1.top + 2));
         LRESULT cornerL = SendMessageW(
@@ -2197,9 +2271,11 @@ static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
         CHECK(menuBand == HTCLIENT,
               "former caption/menu band is plain HTCLIENT (%ld)", (long)menuBand);
         g_settings.topEdgeResize = false;
+        ReconcileFramelessLayout(hwnd);
         LRESULT topHitOff = SendMessageW(hwnd, WM_NCHITTEST, 0,
                                          MAKELPARAM(midX, win1.top + 2));
         g_settings.topEdgeResize = true;
+        ReconcileFramelessLayout(hwnd);
         CHECK(topHitOff == HTCLIENT,
               "top strip is HTCLIENT when topEdgeResize is off (%ld)",
               (long)topHitOff);
@@ -2262,7 +2338,7 @@ static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
     RECT winRestored;
     GetWindowRect(hwnd, &winRestored);
     PrintRects("restored", hwnd);
-    CHECK(EqualRect(&winRestored, &win0), "restored window rect");
+    CHECK(EqualRect(&winRestored, &win1), "restored window keeps its compact rect");
     CHECK(cliRestored.top == cli1.top, "restored client top");
 
     // Show the title bar again.
@@ -5841,6 +5917,7 @@ int main(int argc, char** argv) {
         } else if (onlyTopEdge) {
             TestTopEdgeDrag();
             TestChildInTopEdge();
+            TestForeignThreadClient();
         } else if (onlyGestures) {
             TestGestures();
             TestShortcutConfiguration(!noInput);
@@ -5856,6 +5933,7 @@ int main(int argc, char** argv) {
     TestFramelessGeometry(true, MenuBarMode::KeepMenu);
     TestTopEdgeDrag();
     TestChildInTopEdge();
+    TestForeignThreadClient();
     g_settings.topEdgeResize = true;
     g_settings.snap = SnapMode::Off;
     TestHiddenMenuBar();

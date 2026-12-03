@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.16
+// @version         1.10.17
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 150
+// Build: 151
 
 // ==WindhawkModReadme==
 /*
@@ -634,6 +634,7 @@ int ResizeHandleHeight(HWND hwnd);
 
 int MaximizedTopInset(HWND hwnd, const RECT& proposed);
 bool IsNativeCaptionHidden(HWND hwnd);
+bool IsDefaultCaptionHit(HWND hwnd, LRESULT hit, LPARAM point);
 RECT CaptionFrameOf(HWND hwnd);
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam);
 LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu);
@@ -683,7 +684,7 @@ enum FramelessAction : WPARAM {
     kActionAutoHide = 3,
     kActionCaptionHover = 4,
     kActionRestoreAutoHidden = 5,
-    kActionRefreshMenu = 6,
+    kActionRefreshLayout = 6,
 };
 
 extern UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
@@ -701,7 +702,7 @@ std::vector<HWND> SnapshotFramelessWindows(bool autoHiddenOnly = false);
 void RefreshFrame(HWND hwnd);
 bool MakeFrameless(HWND hwnd, bool autoHidden);
 void RestoreFrame(HWND hwnd);
-void ReconcileFramelessMenuMode(HWND hwnd);
+void ReconcileFramelessLayout(HWND hwnd);
 bool IsCaptionPanelWindow(HWND hwnd);
 void CancelCaptionPanelPressFromOtherWindow();
 bool HasAppCaptionButtons(HWND owner, DWORD now = GetTickCount(), bool refresh = false);
@@ -1552,6 +1553,17 @@ static bool IsAppCaptionButtonHit(LRESULT hit) {
     return hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE || hit == HTHELP;
 }
 
+bool IsDefaultCaptionHit(HWND hwnd, LRESULT hit, LPARAM point) {
+    if (hit != HTCAPTION && hit != HTSYSMENU && !IsAppCaptionButtonHit(hit)) {
+        return false;
+    }
+    // DefWindowProc can still report pieces of the old caption above the
+    // client. They do not signify controls drawn by the application.
+    POINT clientTop{};
+    return ClientToScreen(hwnd, &clientTop) && GET_Y_LPARAM(point) < clientTop.y &&
+           IsNativeCaptionHidden(hwnd) && DefWindowProcW(hwnd, WM_NCHITTEST, 0, point) == hit;
+}
+
 RECT CaptionFrameOf(HWND hwnd) {
     RECT frame = VisibleFrameOf(hwnd);
     if (IsZoomed(hwnd)) {
@@ -1574,12 +1586,13 @@ static bool IsAppCaptionPartAt(HWND owner, POINT screen, ULONGLONG id, AppCaptio
              !PhysicalToLogicalPointForPerMonitorDPI(window, &hitPoint))) {
             break;
         }
-        const LRESULT hit = SendMessageW(window, WM_NCHITTEST, 0,
-                                         MAKELPARAM(hitPoint.x, hitPoint.y));
+        const LPARAM point = MAKELPARAM(hitPoint.x, hitPoint.y);
+        const LRESULT hit = SendMessageW(window, WM_NCHITTEST, 0, point);
         if (FramelessWindowId(owner) != id) {
             return false;
         }
-        if (part == AppCaptionPart::Buttons ? IsAppCaptionButtonHit(hit) : hit == HTCAPTION) {
+        if ((part == AppCaptionPart::Buttons ? IsAppCaptionButtonHit(hit) : hit == HTCAPTION) &&
+            (window != owner || !IsDefaultCaptionHit(owner, hit, point))) {
             return true;
         }
         // The hit test may have destroyed or reparented the child.
@@ -1657,16 +1670,44 @@ int MaximizedTopInset(HWND hwnd, const RECT& proposed) {
     return (int)std::clamp<LONG>(info.rcWork.top - proposed.top, 0, handle);
 }
 
+struct TopEdgeBands {
+    int resize;
+    int drag;
+};
+
+static TopEdgeBands GetTopEdgeBands(HWND hwnd, bool canResize) {
+    const int handle = ResizeHandleHeight(hwnd);
+    const bool drag = g_settings.topEdgeDrag;
+    return {
+        g_settings.topEdgeResize && canResize ? (drag ? (handle + 1) / 2 : handle) : 0,
+        drag ? std::max(1, MulDiv(g_settings.topEdgeDragHeight, handle,
+                                 ResizeHandleHeightForDpi(USER_DEFAULT_SCREEN_DPI))) : 0,
+    };
+}
+
+static LONG ManagedClientTop(HWND hwnd, const RECT& window) {
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const bool canResize = (style & (WS_MAXIMIZE | WS_THICKFRAME)) == WS_THICKFRAME;
+    const auto bands = GetTopEdgeBands(hwnd, canResize);
+    // Keep an actual non-client input strip. A child in another process
+    // cannot forward its hit test to the frame with HTTRANSPARENT.
+    // Cap the reserved area at the frame thickness. Larger drag zones can
+    // still extend into the client wherever the application permits it.
+    const int minimum = g_settings.captionPanelEnabled ? 1 : 0;
+    const int strip = std::min(ResizeHandleHeight(hwnd), std::max(minimum, bands.resize + bands.drag));
+    return window.top + MaximizedTopInset(hwnd, window) + strip;
+}
+
 bool IsNativeCaptionHidden(HWND hwnd) {
     // Keep-menu mode removes WS_CAPTION. Otherwise the native title bar is
-    // removed by extending the client area to the top of the visible frame.
+    // removed by extending the client area up to the remaining input strip.
     if ((GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) {
         return true;
     }
     RECT frame{};
     POINT clientTop{};
     return GetWindowRect(hwnd, &frame) && ClientToScreen(hwnd, &clientTop) &&
-           clientTop.y <= frame.top + MaximizedTopInset(hwnd, frame);
+           clientTop.y <= ManagedClientTop(hwnd, frame);
 }
 
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
@@ -1676,16 +1717,19 @@ LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
     const ULONGLONG id = FramelessWindowId(hwnd);
 
     // Let the app / DefWindowProc lay out the frame as usual, then take the
-    // whole top part (frame + caption) away. Left, right and bottom frames
+    // caption away, leaving only the requested input strip. Other edges
     // stay, so DWM keeps drawing the border, the shadow and rounded corners.
     LRESULT result = DefSubclassProc(hwnd, WM_NCCALCSIZE, wParam, lParam);
     if (!id || FramelessWindowId(hwnd) != id || g_uninitializing) {
         return result;
     }
 
-    LONG top = proposed.top + MaximizedTopInset(hwnd, proposed);
+    const LONG top = ManagedClientTop(hwnd, proposed);
     if (top < rc->top && top < rc->bottom) {
         rc->top = top;
+        if (wParam && (result & WVR_VALIDRECTS)) {
+            return WVR_REDRAW;
+        }
     }
 
     return result;
@@ -1725,7 +1769,8 @@ LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu) {
     }
 
     const int handle = ResizeHandleHeight(hwnd);
-    const int resizeHeight = resize && canResize ? (drag ? (handle + 1) / 2 : handle) : 0;
+    const auto bands = GetTopEdgeBands(hwnd, canResize);
+    const int resizeHeight = bands.resize;
     if (offset < resizeHeight) {
         if (hit == HTLEFT || hit == HTTOPLEFT || pt.x < rc.left + 2 * handle) {
             return HTTOPLEFT;
@@ -1739,9 +1784,7 @@ LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu) {
         return hit;
     }
 
-    const int baseHandle = ResizeHandleHeightForDpi(USER_DEFAULT_SCREEN_DPI);
-    const int dragHeight = std::max(
-        1, MulDiv(g_settings.topEdgeDragHeight, handle, baseHandle));
+    const int dragHeight = bands.drag;
     if (canResize && nativeTop) {
         if (pt.x < rc.left + handle) {
             return HTLEFT;
@@ -2830,6 +2873,8 @@ struct FramelessState {
     bool reconcileAfterStyleChange = false;
     // Hide mode: the menu bar is drawn for now, while the keyboard is in it.
     bool menuBarShown = false;
+    LONG heightCompensation = 0;
+    UINT compensationDpi = USER_DEFAULT_SCREEN_DPI;
     struct {
         CaptionProbe buttons;
         CaptionProbe dragArea;
@@ -3205,10 +3250,73 @@ std::vector<HWND> SnapshotFramelessWindows(bool autoHiddenOnly) {
     }
     return result;
 }
+static constexpr UINT kFrameChangeFlags = SWP_NOMOVE | SWP_NOZORDER |
+    SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+
 void RefreshFrame(HWND hwnd) {
-    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER |
-                     SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, kFrameChangeFlags | SWP_NOSIZE);
+}
+
+struct FrameSize {
+    RECT window{};
+    LONG clientHeight = 0;
+    UINT dpi = 0;
+};
+
+static FrameSize FloatingFrameSize(HWND hwnd) {
+    using IsWindowArrangedFn = BOOL (WINAPI*)(HWND);
+    static const auto isWindowArranged = reinterpret_cast<IsWindowArrangedFn>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"), "IsWindowArranged"));
+    FrameSize size;
+    RECT client{};
+    if (!IsIconic(hwnd) && !IsZoomed(hwnd) &&
+        !(isWindowArranged && isWindowArranged(hwnd)) &&
+        !IsThreadInMoveSizeLoop(GetCurrentThreadId()) &&
+        GetWindowRect(hwnd, &size.window) && GetClientRect(hwnd, &client) &&
+        !IsRectEmpty(&size.window) && !IsRectEmpty(&client)) {
+        size.clientHeight = client.bottom;
+        size.dpi = WindowDpi(hwnd);
+    }
+    return size;
+}
+
+static void SetFrameHeight(HWND hwnd, const RECT& window, LONG heightChange) {
+    const LONG height = window.bottom - window.top + heightChange;
+    if (heightChange && height > 0) {
+        SetWindowPos(hwnd, nullptr, 0, 0, window.right - window.left, height, kFrameChangeFlags);
+    } else {
+        RefreshFrame(hwnd);
+    }
+}
+
+static void RefreshManagedFrame(HWND hwnd, ULONGLONG id, const FrameSize& before) {
+    RefreshFrame(hwnd);
+    if (!before.dpi || FramelessWindowId(hwnd) != id || g_uninitializing) {
+        return;
+    }
+    const FrameSize after = FloatingFrameSize(hwnd);
+    if (after.dpi != before.dpi || !EqualRect(&before.window, &after.window) ||
+        before.clientHeight == after.clientHeight) {
+        return;
+    }
+
+    // Measure the app's actual client layout. A classic menu can wrap and
+    // custom frames need not use the system caption metrics.
+    SetFrameHeight(hwnd, after.window, before.clientHeight - after.clientHeight);
+    const FrameSize resized = FloatingFrameSize(hwnd);
+    if (resized.dpi != after.dpi || resized.window.top != after.window.top ||
+        resized.window.left != after.window.left || resized.window.right != after.window.right) {
+        return;
+    }
+    std::lock_guard lock(g_windowsMutex);
+    const auto it = g_windows.find(hwnd);
+    if (it != g_windows.end() && it->second.id == id) {
+        auto& state = it->second;
+        state.heightCompensation = MulDiv(state.heightCompensation, resized.dpi,
+                                          state.compensationDpi) +
+                                   resized.window.bottom - after.window.bottom;
+        state.compensationDpi = resized.dpi;
+    }
 }
 
 // A classic menu bar stays where the system lays it out, below where the
@@ -3589,9 +3697,10 @@ static LRESULT CALLBACK FramelessSubclassProc(HWND hwnd,
             if (IsProbingAppCaption()) {
                 return hit;
             }
-            const LRESULT adjusted = ClassifyFramelessHit(hwnd, frame.id, hit, lParam, keepMenu);
+            const LRESULT original = IsDefaultCaptionHit(hwnd, hit, lParam) ? HTBORDER : hit;
+            const LRESULT adjusted = ClassifyFramelessHit(hwnd, frame.id, original, lParam, keepMenu);
             const auto source = adjusted != HTCAPTION ? CaptionSource::None :
-                (hit == HTCAPTION ? CaptionSource::Window : CaptionSource::Mod);
+                (original == HTCAPTION ? CaptionSource::Window : CaptionSource::Mod);
             g_lastCaptionHit = {hwnd, lParam, source};
             g_lastCaptionHitId = frame.id;
             g_lastCaptionHitTime = GetTickCount();
@@ -3712,7 +3821,7 @@ static void SetManagedFrameStyle(HWND hwnd, ULONGLONG id, LONG_PTR style) {
     if (restore) {
         RestoreFrame(hwnd);
     } else if (reconcile) {
-        ReconcileFramelessMenuMode(hwnd);
+        ReconcileFramelessLayout(hwnd);
     }
 }
 
@@ -3728,6 +3837,7 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
     // the title bar or fall back to plain WS_CAPTION removal.
     DWORD removedStyle = 0;
     bool keepMenu = false;
+    const FrameSize before = FloatingFrameSize(hwnd);
     if (GetMenu(hwnd)) {
         switch (g_settings.menuBarMode) {
             case MenuBarMode::Skip:
@@ -3784,7 +3894,7 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
     if (FramelessWindowId(hwnd) != id || g_uninitializing) {
         return false;
     }
-    RefreshFrame(hwnd);
+    RefreshManagedFrame(hwnd, id, before);
     if (FramelessWindowId(hwnd) != id || g_uninitializing) {
         return false;
     }
@@ -3829,7 +3939,16 @@ void RestoreFrame(HWND hwnd) {
         WriteWindowCorners(hwnd, state.corners.original);
     }
     RefreshBorderColor(hwnd);
-    RefreshFrame(hwnd);
+    if (GetPropW(hwnd, kManagedFrameProperty) != ManagedFrameMarker()) {
+        return;
+    }
+    const FrameSize size = FloatingFrameSize(hwnd);
+    if (size.dpi) {
+        SetFrameHeight(hwnd, size.window,
+                       -MulDiv(state.heightCompensation, size.dpi, state.compensationDpi));
+    } else {
+        RefreshFrame(hwnd);
+    }
     if (GetPropW(hwnd, kManagedFrameProperty) == ManagedFrameMarker()) {
         RemovePropW(hwnd, kManagedFrameProperty);
     }
@@ -3838,7 +3957,7 @@ void RestoreFrame(HWND hwnd) {
     }
 }
 
-void ReconcileFramelessMenuMode(HWND hwnd) {
+void ReconcileFramelessLayout(HWND hwnd) {
     if (g_uninitializing || GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
         return;
     }
@@ -3850,6 +3969,7 @@ void ReconcileFramelessMenuMode(HWND hwnd) {
     }
     const bool keepMenu = hasMenu && mode == MenuBarMode::KeepMenu;
     const auto style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const FrameSize before = FloatingFrameSize(hwnd);
     DWORD restoreStyle;
     DWORD removeStyle;
     ULONGLONG id;
@@ -3864,15 +3984,14 @@ void ReconcileFramelessMenuMode(HWND hwnd) {
             state.reconcileAfterStyleChange = true;
             return;
         }
-        if (state.keepMenu == keepMenu) {
-            return;
-        }
         id = state.id;
         restoreStyle = state.removedStyle;
-        removeStyle = keepMenu ? (DWORD)style & WS_DLGFRAME : 0;
-        state.keepMenu = keepMenu;
-        state.removedStyle = removeStyle;
-        state.menuBarShown = false;
+        if (state.keepMenu != keepMenu) {
+            state.keepMenu = keepMenu;
+            state.removedStyle = keepMenu ? (DWORD)style & WS_DLGFRAME : 0;
+            state.menuBarShown = false;
+        }
+        removeStyle = state.removedStyle;
     }
     InvalidateCaptionHit(hwnd);
     const LONG_PTR nextStyle = (style | static_cast<LONG_PTR>(restoreStyle)) &
@@ -3883,15 +4002,15 @@ void ReconcileFramelessMenuMode(HWND hwnd) {
     if (FramelessWindowId(hwnd) != id || g_uninitializing) {
         return;
     }
-    RefreshFrame(hwnd);
+    RefreshManagedFrame(hwnd, id, before);
     if (FramelessWindowId(hwnd) == id && !g_uninitializing) {
         RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     }
 }
 
 void HandleFramelessRequest(HWND hwnd, WPARAM action) {
-    if (action == kActionRefreshMenu) {
-        ReconcileFramelessMenuMode(hwnd);
+    if (action == kActionRefreshLayout) {
+        ReconcileFramelessLayout(hwnd);
         return;
     }
     if (action == kActionRestoreAutoHidden) {
@@ -9863,12 +9982,19 @@ void Wh_ModSettingsChanged() {
 
     bool wasHidingByDefault = g_settings.hideByDefault;
     const MenuBarMode previousMenuBarMode = g_settings.menuBarMode;
+    const bool previousResize = g_settings.topEdgeResize;
+    const bool previousDrag = g_settings.topEdgeDrag;
+    const int previousDragHeight = g_settings.topEdgeDragHeight;
+    const bool previousPanel = g_settings.captionPanelEnabled;
     LoadSettings();
 
+    const bool frameLayoutChanged = previousMenuBarMode != g_settings.menuBarMode ||
+        previousResize != g_settings.topEdgeResize || previousDrag != g_settings.topEdgeDrag ||
+        previousDragHeight != g_settings.topEdgeDragHeight || previousPanel != g_settings.captionPanelEnabled;
     for (HWND hwnd : SnapshotFramelessWindows()) {
         ApplyCorners(hwnd);
-        if (previousMenuBarMode != g_settings.menuBarMode) {
-            RequestFrameless(hwnd, kActionRefreshMenu);
+        if (frameLayoutChanged) {
+            RequestFrameless(hwnd, kActionRefreshLayout);
         }
     }
     // Which windows the border colors apply to is a setting of its own, so

@@ -354,12 +354,19 @@ void Wh_ModSettingsChanged() {
 
     bool wasHidingByDefault = g_settings.hideByDefault;
     const MenuBarMode previousMenuBarMode = g_settings.menuBarMode;
+    const bool previousResize = g_settings.topEdgeResize;
+    const bool previousDrag = g_settings.topEdgeDrag;
+    const int previousDragHeight = g_settings.topEdgeDragHeight;
+    const bool previousPanel = g_settings.captionPanelEnabled;
     LoadSettings();
 
+    const bool frameLayoutChanged = previousMenuBarMode != g_settings.menuBarMode ||
+        previousResize != g_settings.topEdgeResize || previousDrag != g_settings.topEdgeDrag ||
+        previousDragHeight != g_settings.topEdgeDragHeight || previousPanel != g_settings.captionPanelEnabled;
     for (HWND hwnd : SnapshotFramelessWindows()) {
         ApplyCorners(hwnd);
-        if (previousMenuBarMode != g_settings.menuBarMode) {
-            RequestFrameless(hwnd, kActionRefreshMenu);
+        if (frameLayoutChanged) {
+            RequestFrameless(hwnd, kActionRefreshLayout);
         }
     }
     // Which windows the border colors apply to is a setting of its own, so

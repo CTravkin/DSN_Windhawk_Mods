@@ -12,6 +12,17 @@ static bool IsAppCaptionButtonHit(LRESULT hit) {
     return hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE || hit == HTHELP;
 }
 
+bool IsDefaultCaptionHit(HWND hwnd, LRESULT hit, LPARAM point) {
+    if (hit != HTCAPTION && hit != HTSYSMENU && !IsAppCaptionButtonHit(hit)) {
+        return false;
+    }
+    // DefWindowProc can still report pieces of the old caption above the
+    // client. They do not signify controls drawn by the application.
+    POINT clientTop{};
+    return ClientToScreen(hwnd, &clientTop) && GET_Y_LPARAM(point) < clientTop.y &&
+           IsNativeCaptionHidden(hwnd) && DefWindowProcW(hwnd, WM_NCHITTEST, 0, point) == hit;
+}
+
 RECT CaptionFrameOf(HWND hwnd) {
     RECT frame = VisibleFrameOf(hwnd);
     if (IsZoomed(hwnd)) {
@@ -34,12 +45,13 @@ static bool IsAppCaptionPartAt(HWND owner, POINT screen, ULONGLONG id, AppCaptio
              !PhysicalToLogicalPointForPerMonitorDPI(window, &hitPoint))) {
             break;
         }
-        const LRESULT hit = SendMessageW(window, WM_NCHITTEST, 0,
-                                         MAKELPARAM(hitPoint.x, hitPoint.y));
+        const LPARAM point = MAKELPARAM(hitPoint.x, hitPoint.y);
+        const LRESULT hit = SendMessageW(window, WM_NCHITTEST, 0, point);
         if (FramelessWindowId(owner) != id) {
             return false;
         }
-        if (part == AppCaptionPart::Buttons ? IsAppCaptionButtonHit(hit) : hit == HTCAPTION) {
+        if ((part == AppCaptionPart::Buttons ? IsAppCaptionButtonHit(hit) : hit == HTCAPTION) &&
+            (window != owner || !IsDefaultCaptionHit(owner, hit, point))) {
             return true;
         }
         // The hit test may have destroyed or reparented the child.
@@ -117,16 +129,44 @@ int MaximizedTopInset(HWND hwnd, const RECT& proposed) {
     return (int)std::clamp<LONG>(info.rcWork.top - proposed.top, 0, handle);
 }
 
+struct TopEdgeBands {
+    int resize;
+    int drag;
+};
+
+static TopEdgeBands GetTopEdgeBands(HWND hwnd, bool canResize) {
+    const int handle = ResizeHandleHeight(hwnd);
+    const bool drag = g_settings.topEdgeDrag;
+    return {
+        g_settings.topEdgeResize && canResize ? (drag ? (handle + 1) / 2 : handle) : 0,
+        drag ? std::max(1, MulDiv(g_settings.topEdgeDragHeight, handle,
+                                 ResizeHandleHeightForDpi(USER_DEFAULT_SCREEN_DPI))) : 0,
+    };
+}
+
+static LONG ManagedClientTop(HWND hwnd, const RECT& window) {
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const bool canResize = (style & (WS_MAXIMIZE | WS_THICKFRAME)) == WS_THICKFRAME;
+    const auto bands = GetTopEdgeBands(hwnd, canResize);
+    // Keep an actual non-client input strip. A child in another process
+    // cannot forward its hit test to the frame with HTTRANSPARENT.
+    // Cap the reserved area at the frame thickness. Larger drag zones can
+    // still extend into the client wherever the application permits it.
+    const int minimum = g_settings.captionPanelEnabled ? 1 : 0;
+    const int strip = std::min(ResizeHandleHeight(hwnd), std::max(minimum, bands.resize + bands.drag));
+    return window.top + MaximizedTopInset(hwnd, window) + strip;
+}
+
 bool IsNativeCaptionHidden(HWND hwnd) {
     // Keep-menu mode removes WS_CAPTION. Otherwise the native title bar is
-    // removed by extending the client area to the top of the visible frame.
+    // removed by extending the client area up to the remaining input strip.
     if ((GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) {
         return true;
     }
     RECT frame{};
     POINT clientTop{};
     return GetWindowRect(hwnd, &frame) && ClientToScreen(hwnd, &clientTop) &&
-           clientTop.y <= frame.top + MaximizedTopInset(hwnd, frame);
+           clientTop.y <= ManagedClientTop(hwnd, frame);
 }
 
 LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
@@ -136,16 +176,19 @@ LRESULT OnNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) {
     const ULONGLONG id = FramelessWindowId(hwnd);
 
     // Let the app / DefWindowProc lay out the frame as usual, then take the
-    // whole top part (frame + caption) away. Left, right and bottom frames
+    // caption away, leaving only the requested input strip. Other edges
     // stay, so DWM keeps drawing the border, the shadow and rounded corners.
     LRESULT result = DefSubclassProc(hwnd, WM_NCCALCSIZE, wParam, lParam);
     if (!id || FramelessWindowId(hwnd) != id || g_uninitializing) {
         return result;
     }
 
-    LONG top = proposed.top + MaximizedTopInset(hwnd, proposed);
+    const LONG top = ManagedClientTop(hwnd, proposed);
     if (top < rc->top && top < rc->bottom) {
         rc->top = top;
+        if (wParam && (result & WVR_VALIDRECTS)) {
+            return WVR_REDRAW;
+        }
     }
 
     return result;
@@ -185,7 +228,8 @@ LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu) {
     }
 
     const int handle = ResizeHandleHeight(hwnd);
-    const int resizeHeight = resize && canResize ? (drag ? (handle + 1) / 2 : handle) : 0;
+    const auto bands = GetTopEdgeBands(hwnd, canResize);
+    const int resizeHeight = bands.resize;
     if (offset < resizeHeight) {
         if (hit == HTLEFT || hit == HTTOPLEFT || pt.x < rc.left + 2 * handle) {
             return HTTOPLEFT;
@@ -199,9 +243,7 @@ LRESULT AdjustHitTest(HWND hwnd, LRESULT hit, LPARAM lParam, bool keepMenu) {
         return hit;
     }
 
-    const int baseHandle = ResizeHandleHeightForDpi(USER_DEFAULT_SCREEN_DPI);
-    const int dragHeight = std::max(
-        1, MulDiv(g_settings.topEdgeDragHeight, handle, baseHandle));
+    const int dragHeight = bands.drag;
     if (canResize && nativeTop) {
         if (pt.x < rc.left + handle) {
             return HTLEFT;
