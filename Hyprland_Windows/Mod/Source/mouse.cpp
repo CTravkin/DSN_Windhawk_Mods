@@ -588,7 +588,7 @@ void KeepTouchpadFromApp(HWND hwnd, WPARAM pointerHitTest) {
         g_uninitializing) {
         return;
     }
-    if (SetWindowSubclass(hwnd, TouchpadSubclassProc, kTouchpadSubclassId, 0)) {
+    if (TryInstallWindowSubclass(hwnd, TouchpadSubclassProc, kTouchpadSubclassId, 0)) {
         g_touchpadAsked.push_back(hwnd);
     }
 }

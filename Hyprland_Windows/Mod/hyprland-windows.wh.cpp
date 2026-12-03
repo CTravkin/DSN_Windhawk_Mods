@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.20
+// @version         1.10.21
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 154
+// Build: 155
 
 // ==WindhawkModReadme==
 /*
@@ -86,6 +86,9 @@ the title bar.
 
 * Apps that draw their own title bar instead of using the system one (Chrome,
   Electron apps, VS Code, Office) are not affected by the hotkey.
+* Windows whose message delivery is owned by InputHost keep their native title
+  bar and move and resize controls. Subclass-based options are skipped for
+  those windows.
 * A window with a classic menu bar (File, Edit, ...) can't keep that menu where it
   is once the title bar is gone, so by default it is hidden along with it and
   stays reachable from the keyboard: letting go of `Alt`, or `F10`, brings it
@@ -696,6 +699,8 @@ inline constexpr PCWSTR kManagedFrameProperty = L"HyprlandWindows.ManagedFrame_"
 bool IsFrameless(HWND hwnd);
 ULONGLONG FramelessWindowId(HWND hwnd);
 bool CanAutomaticallyHide(HWND hwnd);
+bool CanInstallWindowSubclass(HWND hwnd);
+bool TryInstallWindowSubclass(HWND hwnd, SUBCLASSPROC proc, UINT_PTR id, DWORD_PTR data);
 bool HasManuallyShownWindows();
 void ForgetManuallyShownWindow(HWND hwnd);
 void TrackFramelessEdgeChild(HWND child);
@@ -1463,6 +1468,17 @@ void LoadSettings() {
 ////////////////////////////////////////////////////////////////////////////////
 // Deciding which windows the mod may touch, and basic window metrics.
 
+bool CanInstallWindowSubclass(HWND hwnd) {
+    // InputHost's delivery adapter can require its own WndProc to stay at
+    // the head of the chain. It fail-fasts on a mismatch even when messages
+    // are passed through unchanged by the comctl32 subclass dispatcher.
+    return !GetPropW(hwnd, L"Microsoft.Windows.System.WindowsMessageDeliveryAdapter");
+}
+
+bool TryInstallWindowSubclass(HWND hwnd, SUBCLASSPROC proc, UINT_PTR id, DWORD_PTR data) {
+    return CanInstallWindowSubclass(hwnd) && SetWindowSubclass(hwnd, proc, id, data);
+}
+
 bool IsExcludedClass(HWND hwnd) {
     WCHAR cls[64];
     if (!GetClassNameW(hwnd, cls, ARRAYSIZE(cls))) {
@@ -1511,7 +1527,7 @@ bool IsFrameWindow(HWND hwnd) {
 // Stricter rule for "hide by default": only ordinary windows with a real
 // title bar, no tool windows and no non-activatable helper windows.
 bool IsAutoHideCandidate(HWND hwnd) {
-    if (!IsFrameWindow(hwnd)) {
+    if (!IsFrameWindow(hwnd) || !CanInstallWindowSubclass(hwnd)) {
         return false;
     }
     LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
@@ -3161,7 +3177,7 @@ void TrackFramelessEdgeChild(HWND child) {
     WCHAR windowClass[32];
     const bool toolbar = RealGetWindowClassW(child, windowClass, ARRAYSIZE(windowClass)) &&
                          _wcsicmp(windowClass, TOOLBARCLASSNAMEW) == 0;
-    if (!SetWindowSubclass(child, EdgeChildSubclass, kSubclassId, toolbar ? 1 : 0)) {
+    if (!TryInstallWindowSubclass(child, EdgeChildSubclass, kSubclassId, toolbar ? 1 : 0)) {
         return;
     }
     g_edgeChildren[child] = root;
@@ -3533,7 +3549,7 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, ULONGLONG id) {
                GetSystemMenu(hwnd, FALSE) == original;
     };
     const bool manualInit = CanCopySystemMenu(original) &&
-        SetWindowSubclass(hwnd, TopEdgeMenuSubclassProc, kSubclassId, 0);
+        TryInstallWindowSubclass(hwnd, TopEdgeMenuSubclassProc, kSubclassId, 0);
     if (manualInit) {
         // Let the application update its original menu before the snapshot.
         // Styling the detached popup leaves every native command untouched.
@@ -3855,7 +3871,8 @@ static void SetManagedFrameStyle(HWND hwnd, ULONGLONG id, LONG_PTR style) {
 }
 
 bool MakeFrameless(HWND hwnd, bool autoHidden) {
-    if (!IsFrameWindow(hwnd) || GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
+    if (!IsFrameWindow(hwnd) || !CanInstallWindowSubclass(hwnd) ||
+        GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
         ModLog(L"Window %p is not eligible", hwnd);
         return false;
     }
@@ -3896,7 +3913,7 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
             !SetPropW(hwnd, kManagedFrameProperty, ManagedFrameMarker())) {
             return false;
         }
-        if (!SetWindowSubclass(hwnd, FramelessSubclassProc, kSubclassId, 0)) {
+        if (!TryInstallWindowSubclass(hwnd, FramelessSubclassProc, kSubclassId, 0)) {
             RemovePropW(hwnd, kManagedFrameProperty);
             return false;
         }
@@ -6627,8 +6644,8 @@ void BeginDragFade(HWND root, WPARAM kind) {
         if (!SetPropW(root, kDragFadeProperty, reinterpret_cast<HANDLE>(fade.generation))) {
             return;
         }
-        if (!SetWindowSubclass(root, DragFadeSubclassProc, kDragFadeSubclassId,
-                               fade.generation)) {
+        if (!TryInstallWindowSubclass(root, DragFadeSubclassProc, kDragFadeSubclassId,
+                                      fade.generation)) {
             RemovePropW(root, kDragFadeProperty);
             return;
         }
@@ -7666,7 +7683,7 @@ void KeepTouchpadFromApp(HWND hwnd, WPARAM pointerHitTest) {
         g_uninitializing) {
         return;
     }
-    if (SetWindowSubclass(hwnd, TouchpadSubclassProc, kTouchpadSubclassId, 0)) {
+    if (TryInstallWindowSubclass(hwnd, TouchpadSubclassProc, kTouchpadSubclassId, 0)) {
         g_touchpadAsked.push_back(hwnd);
     }
 }
@@ -8452,7 +8469,8 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
     bool wantSnap = g_settings.snap != SnapMode::Off;
     bool wantRatio = kind == kDragResize && g_settings.keepAspectVk != 0;
     bool wantScale = source == DragSource::Modifier && kind == kDragMove && g_settings.wheelScale;
-    if (g_uninitializing || (!wantSnap && !wantRatio && !wantScale)) {
+    if (g_uninitializing || (!wantSnap && !wantRatio && !wantScale) ||
+        !CanInstallWindowSubclass(root)) {
         return;
     }
 
@@ -8480,7 +8498,7 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
         return;
     }
 
-    if (!SetWindowSubclass(root, SnapSubclassProc, kSnapSubclassId, 0)) {
+    if (!TryInstallWindowSubclass(root, SnapSubclassProc, kSnapSubclassId, 0)) {
         ModLog(L"SetWindowSubclass failed for %p", root);
         g_snaps.erase(root);
     }
@@ -8760,7 +8778,7 @@ bool QueueModifierDragDispatch(MSG* msg) {
     }
     std::lock_guard admission(g_registrationMutex);
     if (g_uninitializing ||
-        !SetWindowSubclass(msg->hwnd, ModifierDragDispatchProc, kModifierDragDispatchSubclass, 0)) {
+        !TryInstallWindowSubclass(msg->hwnd, ModifierDragDispatchProc, kModifierDragDispatchSubclass, 0)) {
         return false;
     }
     static std::atomic<UINT_PTR> nextCookie{[] {
@@ -9376,7 +9394,8 @@ static bool AreModifierDragHooksReady(DWORD threadId) {
 bool CanRequestModifierDrag(HWND root) {
     DWORD pid = 0;
     const DWORD owner = GetWindowThreadProcessId(root, &pid);
-    if (!owner || !AreModifierDragHooksReady(GetCurrentThreadId())) {
+    if (!owner || !CanInstallWindowSubclass(root) ||
+        !AreModifierDragHooksReady(GetCurrentThreadId())) {
         return false;
     }
     // We can verify a temporary hook synchronously on the current thread.

@@ -618,7 +618,8 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
     bool wantSnap = g_settings.snap != SnapMode::Off;
     bool wantRatio = kind == kDragResize && g_settings.keepAspectVk != 0;
     bool wantScale = source == DragSource::Modifier && kind == kDragMove && g_settings.wheelScale;
-    if (g_uninitializing || (!wantSnap && !wantRatio && !wantScale)) {
+    if (g_uninitializing || (!wantSnap && !wantRatio && !wantScale) ||
+        !CanInstallWindowSubclass(root)) {
         return;
     }
 
@@ -646,7 +647,7 @@ void BeginDragSnap(HWND root, WPARAM kind, POINT pt, DragSource source) {
         return;
     }
 
-    if (!SetWindowSubclass(root, SnapSubclassProc, kSnapSubclassId, 0)) {
+    if (!TryInstallWindowSubclass(root, SnapSubclassProc, kSnapSubclassId, 0)) {
         ModLog(L"SetWindowSubclass failed for %p", root);
         g_snaps.erase(root);
     }

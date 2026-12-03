@@ -259,7 +259,7 @@ bool QueueModifierDragDispatch(MSG* msg) {
     }
     std::lock_guard admission(g_registrationMutex);
     if (g_uninitializing ||
-        !SetWindowSubclass(msg->hwnd, ModifierDragDispatchProc, kModifierDragDispatchSubclass, 0)) {
+        !TryInstallWindowSubclass(msg->hwnd, ModifierDragDispatchProc, kModifierDragDispatchSubclass, 0)) {
         return false;
     }
     static std::atomic<UINT_PTR> nextCookie{[] {
@@ -875,7 +875,8 @@ static bool AreModifierDragHooksReady(DWORD threadId) {
 bool CanRequestModifierDrag(HWND root) {
     DWORD pid = 0;
     const DWORD owner = GetWindowThreadProcessId(root, &pid);
-    if (!owner || !AreModifierDragHooksReady(GetCurrentThreadId())) {
+    if (!owner || !CanInstallWindowSubclass(root) ||
+        !AreModifierDragHooksReady(GetCurrentThreadId())) {
         return false;
     }
     // We can verify a temporary hook synchronously on the current thread.

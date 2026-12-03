@@ -338,7 +338,7 @@ void TrackFramelessEdgeChild(HWND child) {
     WCHAR windowClass[32];
     const bool toolbar = RealGetWindowClassW(child, windowClass, ARRAYSIZE(windowClass)) &&
                          _wcsicmp(windowClass, TOOLBARCLASSNAMEW) == 0;
-    if (!SetWindowSubclass(child, EdgeChildSubclass, kSubclassId, toolbar ? 1 : 0)) {
+    if (!TryInstallWindowSubclass(child, EdgeChildSubclass, kSubclassId, toolbar ? 1 : 0)) {
         return;
     }
     g_edgeChildren[child] = root;
@@ -710,7 +710,7 @@ static void ShowTopEdgeSystemMenu(HWND hwnd, LPARAM click, ULONGLONG id) {
                GetSystemMenu(hwnd, FALSE) == original;
     };
     const bool manualInit = CanCopySystemMenu(original) &&
-        SetWindowSubclass(hwnd, TopEdgeMenuSubclassProc, kSubclassId, 0);
+        TryInstallWindowSubclass(hwnd, TopEdgeMenuSubclassProc, kSubclassId, 0);
     if (manualInit) {
         // Let the application update its original menu before the snapshot.
         // Styling the detached popup leaves every native command untouched.
@@ -1032,7 +1032,8 @@ static void SetManagedFrameStyle(HWND hwnd, ULONGLONG id, LONG_PTR style) {
 }
 
 bool MakeFrameless(HWND hwnd, bool autoHidden) {
-    if (!IsFrameWindow(hwnd) || GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
+    if (!IsFrameWindow(hwnd) || !CanInstallWindowSubclass(hwnd) ||
+        GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) {
         ModLog(L"Window %p is not eligible", hwnd);
         return false;
     }
@@ -1073,7 +1074,7 @@ bool MakeFrameless(HWND hwnd, bool autoHidden) {
             !SetPropW(hwnd, kManagedFrameProperty, ManagedFrameMarker())) {
             return false;
         }
-        if (!SetWindowSubclass(hwnd, FramelessSubclassProc, kSubclassId, 0)) {
+        if (!TryInstallWindowSubclass(hwnd, FramelessSubclassProc, kSubclassId, 0)) {
             RemovePropW(hwnd, kManagedFrameProperty);
             return false;
         }

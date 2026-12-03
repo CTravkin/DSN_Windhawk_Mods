@@ -1,6 +1,17 @@
 // Deciding which windows the mod may touch, and basic window metrics.
 #include "common.h"
 
+bool CanInstallWindowSubclass(HWND hwnd) {
+    // InputHost's delivery adapter can require its own WndProc to stay at
+    // the head of the chain. It fail-fasts on a mismatch even when messages
+    // are passed through unchanged by the comctl32 subclass dispatcher.
+    return !GetPropW(hwnd, L"Microsoft.Windows.System.WindowsMessageDeliveryAdapter");
+}
+
+bool TryInstallWindowSubclass(HWND hwnd, SUBCLASSPROC proc, UINT_PTR id, DWORD_PTR data) {
+    return CanInstallWindowSubclass(hwnd) && SetWindowSubclass(hwnd, proc, id, data);
+}
+
 bool IsExcludedClass(HWND hwnd) {
     WCHAR cls[64];
     if (!GetClassNameW(hwnd, cls, ARRAYSIZE(cls))) {
@@ -49,7 +60,7 @@ bool IsFrameWindow(HWND hwnd) {
 // Stricter rule for "hide by default": only ordinary windows with a real
 // title bar, no tool windows and no non-activatable helper windows.
 bool IsAutoHideCandidate(HWND hwnd) {
-    if (!IsFrameWindow(hwnd)) {
+    if (!IsFrameWindow(hwnd) || !CanInstallWindowSubclass(hwnd)) {
         return false;
     }
     LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);

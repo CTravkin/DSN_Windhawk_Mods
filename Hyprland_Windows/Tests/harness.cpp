@@ -2233,6 +2233,77 @@ static void TestReviewedWindowBehavior() {
     LoadSettings();
 }
 
+static void TestInputHostWindowProtection() {
+    printf("\n== InputHost window procedure ownership ==\n");
+    constexpr PCWSTR adapter = L"Microsoft.Windows.System.WindowsMessageDeliveryAdapter";
+    const auto setAdapter = [](HWND hwnd) {
+        return SetPropW(hwnd, adapter, reinterpret_cast<HANDLE>(1));
+    };
+
+    HWND protectedWindow = CreateTestWindow(L"InputHost owned window", false, 120, 120);
+    if (!protectedWindow || !setAdapter(protectedWindow)) {
+        CHECK(false, "create a window with an InputHost delivery adapter");
+        if (protectedWindow) DestroyWindow(protectedWindow);
+        return;
+    }
+
+    const auto procedure = GetWindowLongPtrW(protectedWindow, GWLP_WNDPROC);
+    const auto style = GetWindowLongPtrW(protectedWindow, GWL_STYLE);
+    const auto client = ClientRectOnScreen(protectedWindow);
+    const bool automatic = g_settings.hideByDefault.exchange(true);
+    CHECK(!CanAutomaticallyHide(protectedWindow), "automatic hiding skips InputHost windows");
+    CHECK(!MakeFrameless(protectedWindow, false), "manual hiding skips InputHost windows");
+    auto after = ClientRectOnScreen(protectedWindow);
+    CHECK(!IsFrameless(protectedWindow) && !GetPropW(protectedWindow, kManagedFrameProperty) &&
+          GetWindowLongPtrW(protectedWindow, GWL_STYLE) == style &&
+          GetWindowLongPtrW(protectedWindow, GWLP_WNDPROC) == procedure &&
+          EqualRect(&client, &after), "a refused frame change leaves the procedure and geometry intact");
+    RestoreFrame(protectedWindow);
+    g_settings.hideByDefault = automatic;
+
+    InstallMessageHooks();
+    CHECK(!CanRequestModifierDrag(protectedWindow),
+          "the modifier leaves the original click with the InputHost window");
+
+    const auto snap = g_settings.snap.exchange(SnapMode::Monitor);
+    BeginDragSnap(protectedWindow, kDragMove, {170, 170}, DragSource::Caption);
+    CHECK(GetWindowLongPtrW(protectedWindow, GWLP_WNDPROC) == procedure &&
+          !g_snaps.contains(protectedWindow), "a caption move never subclasses InputHost for snap");
+    EndDragSnap(protectedWindow);
+    g_settings.snap = snap;
+
+    const auto translucency = g_settings.dragTranslucency.exchange(DragTranslucency::Both);
+    const int opacity = g_settings.dragOpacity.exchange(85);
+    const auto exStyle = GetWindowLongPtrW(protectedWindow, GWL_EXSTYLE);
+    BeginDragFade(protectedWindow, kDragMove);
+    CHECK(!IsDragFading(protectedWindow) &&
+          GetWindowLongPtrW(protectedWindow, GWLP_WNDPROC) == procedure &&
+          GetWindowLongPtrW(protectedWindow, GWL_EXSTYLE) == exStyle,
+          "a drag leaves InputHost's procedure and composition unchanged");
+    EndDragFade(protectedWindow);
+    g_settings.dragTranslucency = translucency;
+    g_settings.dragOpacity = opacity;
+    RemovePropW(protectedWindow, adapter);
+    DestroyWindow(protectedWindow);
+
+    HWND owner = CreateTestWindow(L"Ordinary owner of an InputHost child", false, 120, 120);
+    HWND child = owner ? CreateWindowExW(0, L"STATIC", L"", WS_VISIBLE | WS_CHILD,
+                                         0, 0, 400, 40, owner, nullptr,
+                                         GetModuleHandleW(nullptr), nullptr) : nullptr;
+    if (!child || !setAdapter(child)) {
+        CHECK(false, "create an InputHost child under a normal window");
+        if (owner) DestroyWindow(owner);
+        return;
+    }
+    const auto childProcedure = GetWindowLongPtrW(child, GWLP_WNDPROC);
+    CHECK(MakeFrameless(owner, false), "a normal owner can still hide its caption");
+    CHECK(!g_edgeChildren.contains(child) &&
+          GetWindowLongPtrW(child, GWLP_WNDPROC) == childProcedure,
+          "the mod leaves an InputHost child's procedure intact");
+    RemovePropW(child, adapter);
+    DestroyWindow(owner);
+}
+
 static void TestFramelessGeometry(bool withMenu, MenuBarMode mode) {
     const char* modeName = mode == MenuBarMode::KeepMenu ? "keepMenu" : "hide";
     printf("\n== frameless geometry (%s%s) ==\n",
@@ -5957,6 +6028,7 @@ int main(int argc, char** argv) {
         } else if (onlyShutdown) {
             TestWindowTeardown(shutdownMode);
         } else if (onlyReview) {
+            TestInputHostWindowProtection();
             TestReviewedWindowBehavior();
             TestReviewedWindowOwnership();
             TestSnapGeometry();
@@ -5981,6 +6053,7 @@ int main(int argc, char** argv) {
         return g_failures ? 1 : 0;
     }
     TestParsers();
+    TestInputHostWindowProtection();
     TestFramelessGeometry(false, MenuBarMode::Hide);
     TestFramelessGeometry(true, MenuBarMode::Hide);
     TestFramelessGeometry(true, MenuBarMode::KeepMenu);

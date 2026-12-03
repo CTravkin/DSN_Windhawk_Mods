@@ -227,8 +227,8 @@ void BeginDragFade(HWND root, WPARAM kind) {
         if (!SetPropW(root, kDragFadeProperty, reinterpret_cast<HANDLE>(fade.generation))) {
             return;
         }
-        if (!SetWindowSubclass(root, DragFadeSubclassProc, kDragFadeSubclassId,
-                               fade.generation)) {
+        if (!TryInstallWindowSubclass(root, DragFadeSubclassProc, kDragFadeSubclassId,
+                                      fade.generation)) {
             RemovePropW(root, kDragFadeProperty);
             return;
         }

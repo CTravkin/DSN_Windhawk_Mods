@@ -308,6 +308,8 @@ inline constexpr PCWSTR kManagedFrameProperty = L"HyprlandWindows.ManagedFrame_"
 bool IsFrameless(HWND hwnd);
 ULONGLONG FramelessWindowId(HWND hwnd);
 bool CanAutomaticallyHide(HWND hwnd);
+bool CanInstallWindowSubclass(HWND hwnd);
+bool TryInstallWindowSubclass(HWND hwnd, SUBCLASSPROC proc, UINT_PTR id, DWORD_PTR data);
 bool HasManuallyShownWindows();
 void ForgetManuallyShownWindow(HWND hwnd);
 void TrackFramelessEdgeChild(HWND child);

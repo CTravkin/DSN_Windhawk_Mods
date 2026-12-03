@@ -92,6 +92,9 @@ the title bar.
 
 * Apps that draw their own title bar instead of using the system one (Chrome,
   Electron apps, VS Code, Office) are not affected by the hotkey.
+* Windows whose message delivery is owned by InputHost keep their native title
+  bar and move and resize controls. Subclass-based options are skipped for
+  those windows.
 * A window with a classic menu bar (File, Edit, …) can't keep that menu where it
   is once the title bar is gone, so by default it is hidden along with it and
   stays reachable from the keyboard: letting go of `Alt`, or `F10`, brings it
