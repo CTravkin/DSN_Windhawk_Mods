@@ -154,33 +154,52 @@ static void SendWindowTeardown(const WindowTeardown& request, DWORD timeout) {
                         timeout, nullptr);
 }
 
-static void FinishWindowTeardown() {
-    for (;;) {
+static bool FinishWindowTeardown(DWORD budget) {
+    const DWORD start = GetTickCount();
+    const auto remaining = [=] {
+        if (budget == INFINITE) {
+            return budget;
+        }
+        const DWORD elapsed = GetTickCount() - start;
+        return elapsed < budget ? budget - elapsed : 0;
+    };
+
+    for (DWORD time = remaining(); time; time = remaining()) {
         const auto pending = PendingWindowTeardowns();
         if (pending.empty()) {
-            break;
+            if (HasUncoveredWindows()) {
+                RestoreAllUncovered();
+            }
+            const bool ready = ModThreadsStopped() && UnregisterCaptionPanelClass();
+            if (AcknowledgeCallbackReturns(GetTickCount(), std::min<DWORD>(50, remaining()), ready)) {
+                RemoveMessageHooks();
+                JoinModThreads();
+                return true;
+            }
+        } else {
+            AcknowledgeCallbackReturns(GetTickCount(), std::min<DWORD>(50, remaining()), false);
+            for (const WindowTeardown& request : pending) {
+                const DWORD left = remaining();
+                if (!left) {
+                    break;
+                }
+                SendWindowTeardown(request, std::min<DWORD>(50, left));
+            }
         }
-        AcknowledgeCallbackReturns(GetTickCount(), 50, false);
-        for (const WindowTeardown& request : pending) {
-            SendWindowTeardown(request, 50);
-        }
-        Sleep(100);
+        Sleep(std::min<DWORD>(100, remaining()));
     }
-    RestoreAllUncovered();
-    for (;;) {
-        const bool ready = ModThreadsStopped() && UnregisterCaptionPanelClass();
-        if (AcknowledgeCallbackReturns(GetTickCount(), 50, ready)) {
-            break;
-        }
-        Sleep(100);
-    }
-    RemoveMessageHooks();
-    JoinModThreads();
+    return false;
 }
 
 static DWORD WINAPI DeferredWindowTeardownThread(void*) {
-    FinishWindowTeardown();
-    g_deferredTeardown = false;
+    constexpr DWORD waitBudget = 1500;
+    if (FinishWindowTeardown(waitBudget)) {
+        g_deferredTeardown = false;
+    } else {
+        // The image is pinned. Keep pending owner-thread cleanup valid, but
+        // leave no coordinator polling when an owner cannot answer.
+        AbandonCallbackReturnProof();
+    }
     return 0;
 }
 
@@ -188,7 +207,7 @@ BOOL Wh_ModInit() {
     Wh_Log(L"Init");
 
     if (g_deferredTeardown) {
-        Wh_Log(L"The previous instance is still restoring a window");
+        Wh_Log(L"The previous instance still has pending window cleanup");
         return FALSE;
     }
     if (g_modPinnedForTeardown) {
@@ -322,7 +341,7 @@ void Wh_ModUninit() {
                                 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             address, &module)) {
         Wh_Log(L"Cannot locate the mod image (%u)", GetLastError());
-        FinishWindowTeardown();
+        FinishWindowTeardown(INFINITE);
         return;
     }
     if (module != GetModuleHandleW(nullptr)) {
@@ -330,7 +349,7 @@ void Wh_ModUninit() {
                                     GET_MODULE_HANDLE_EX_FLAG_PIN,
                                 address, &module)) {
             Wh_Log(L"Cannot retain the mod image (%u)", GetLastError());
-            FinishWindowTeardown();
+            FinishWindowTeardown(INFINITE);
             return;
         }
         g_modPinnedForTeardown = true;

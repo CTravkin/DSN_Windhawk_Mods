@@ -78,6 +78,7 @@ bool CanTeardownOnCurrentThread();
 bool RestoreDragInput();
 bool RecordModCallbackThread();
 bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowledge);
+void AbandonCallbackReturnProof();
 
 ////////////////////////////////////////////////////////////////////////////////
 // Animation

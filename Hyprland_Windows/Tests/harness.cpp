@@ -18,6 +18,8 @@
 //   --shutdown-active  same cleanup with the UI blocked inside the subclass chain
 //   --shutdown-responsive  verifies the acknowledged synchronous cleanup path
 //   --shutdown-windowless  verifies teardown and timer cleanup after the last window closes
+//   --shutdown-stalled     verifies the deferred worker stops for a stalled owner
+//   --shutdown-late-window verifies queued cleanup after the deferred worker stops
 //   --shutdown-mouse       verifies pending releases when a new press arrives during teardown
 static int TestGetIntSetting(PCWSTR format, ...);
 static PCWSTR TestGetStringSetting(PCWSTR format, ...);
@@ -5787,7 +5789,7 @@ static LRESULT CALLBACK BlockInsideWindowHandler(HWND hwnd, UINT message, WPARAM
     return DefSubclassProc(hwnd, message, wp, lp);
 }
 
-enum class ShutdownTestMode { Busy, InsideCallback, Responsive, Windowless, MouseReplay };
+enum class ShutdownTestMode { Busy, InsideCallback, Responsive, Windowless, LateWindow, MouseReplay };
 
 static void TestMouseReplayAtShutdown() {
     printf("\n== pending mouse releases at teardown ==\n");
@@ -5886,10 +5888,52 @@ static void TestWindowlessTeardown() {
     CloseHandle(ready);
 }
 
+static void TestStalledCallbackOwnerTeardown() {
+    printf("\n== teardown with a stalled windowless callback owner ==\n");
+    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE resume = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE finished = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!ready || !resume || !finished) {
+        CHECK(false, "create the stalled owner synchronization events");
+        if (ready) CloseHandle(ready);
+        if (resume) CloseHandle(resume);
+        if (finished) CloseHandle(finished);
+        return;
+    }
+
+    bool registered = false;
+    std::thread owner([&] {
+        registered = RecordModCallbackThread();
+        SetEvent(ready);
+        WaitForSingleObject(resume, INFINITE);
+    });
+    const bool readyInTime = WaitForSingleObject(ready, 4000) == WAIT_OBJECT_0;
+    CHECK(readyInTime && registered, "register a live thread that cannot service a cleanup request");
+    if (readyInTime && registered) {
+        Wh_ModBeforeUninit();
+        std::thread worker([&] {
+            DeferredWindowTeardownThread(nullptr);
+            SetEvent(finished);
+        });
+        CHECK(WaitForSingleObject(finished, 2500) == WAIT_OBJECT_0,
+              "the deferred worker stops while the windowless owner is still alive");
+        SetEvent(resume);
+        owner.join();
+        worker.join();
+    } else {
+        SetEvent(resume);
+        owner.join();
+    }
+    CloseHandle(finished);
+    CloseHandle(resume);
+    CloseHandle(ready);
+}
+
 static void TestWindowTeardown(ShutdownTestMode mode) {
     printf("\n== teardown with a busy window thread ==\n");
     const bool insideCallback = mode == ShutdownTestMode::InsideCallback;
     const bool responsive = mode == ShutdownTestMode::Responsive;
+    const bool lateWindow = mode == ShutdownTestMode::LateWindow;
     HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     HANDLE resume = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!ready || !resume) {
@@ -5942,6 +5986,21 @@ static void TestWindowTeardown(ShutdownTestMode mode) {
         if (responsive) {
             CHECK(teardownReturned && !g_deferredTeardown && !IsFrameless(window),
                   "a responsive owner acknowledges cleanup without retaining the module");
+        } else if (lateWindow) {
+            bool workerStopped = false;
+            const auto deadline = GetTickCount64() + 2500;
+            while (GetTickCount64() < deadline) {
+                {
+                    std::lock_guard lock(g_messageHooksMutex);
+                    workerStopped = g_teardownProofAbandoned;
+                }
+                if (workerStopped) {
+                    break;
+                }
+                Sleep(20);
+            }
+            CHECK(workerStopped && IsFrameless(window),
+                  "the worker stops without changing a window on a stalled owner");
         } else if (teardownReturned) {
             HWND late = CreateTestWindow(L"Hypr late registration test", false, 160, 160);
             g_settings.snap = SnapMode::Both;
@@ -5967,7 +6026,7 @@ int main(int argc, char** argv) {
     bool dpiUnaware = false, noInput = false, onlyDesktops = false;
     bool onlyGestures = false, onlyTopEdge = false, onlyTitleBarFade = false;
     bool onlyCaptionPanel = false, onlyAutoHide = false, onlyReview = false;
-    bool onlyShutdown = false;
+    bool onlyShutdown = false, onlyStalledShutdown = false;
     ShutdownTestMode shutdownMode = ShutdownTestMode::Busy;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dpi-unaware")) dpiUnaware = true;
@@ -5992,6 +6051,13 @@ int main(int argc, char** argv) {
             onlyShutdown = true;
             shutdownMode = ShutdownTestMode::Windowless;
         }
+        if (!strcmp(argv[i], "--shutdown-stalled")) {
+            onlyStalledShutdown = true;
+        }
+        if (!strcmp(argv[i], "--shutdown-late-window")) {
+            onlyShutdown = true;
+            shutdownMode = ShutdownTestMode::LateWindow;
+        }
         if (!strcmp(argv[i], "--shutdown-mouse")) {
             onlyShutdown = true;
             shutdownMode = ShutdownTestMode::MouseReplay;
@@ -6013,6 +6079,11 @@ int main(int argc, char** argv) {
     }
 
     Wh_ModInit();  // registers the message, settings come from stubs
+    if (onlyStalledShutdown) {
+        TestStalledCallbackOwnerTeardown();
+        printf("\n%d passed, %d failed\n", g_passes, g_failures);
+        return g_failures ? 1 : 0;
+    }
     g_settings.topEdgeResize = true;
     g_settings.dragModifier = DragModifier::Win;
     // Off for the tests that check where a drag put a window: whatever else

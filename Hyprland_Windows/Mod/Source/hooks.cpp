@@ -542,14 +542,20 @@ struct ThreadHooks {
     HHOOK callWndProc = nullptr;
     HHOOK modifierDrag = nullptr;
     HWND teardownWindow = nullptr;
+    HWND teardownProbeWindow = nullptr;
     bool teardownPosted = false;
     bool teardownSent = false;
+    bool teardownProbeSearched = false;
     bool preparingTeardown = false;
     bool acknowledged = false;
 };
 
 std::mutex g_messageHooksMutex;
 std::unordered_map<DWORD, ThreadHooks> g_messageHooks;
+static bool g_teardownFallbackSearched;
+static std::unordered_map<DWORD, HWND> g_teardownFallbackWindows;
+static bool g_teardownProofAbandoned;
+static constexpr PCWSTR kTeardownProofProperty = L"HyprlandWindows.TeardownProof_" WH_MOD_ID;
 // A callback without a thread handle still owes a return proof. Keep its ID
 // until we can track the current owner of that ID or prove the callback's
 // thread exited.
@@ -564,6 +570,15 @@ static WPARAM CallbackTeardownMarker() {
     return reinterpret_cast<WPARAM>(&g_messageHooks);
 }
 
+static HANDLE CallbackTeardownProofMarker() {
+    return reinterpret_cast<HANDLE>(&g_teardownProofAbandoned);
+}
+
+static bool IsCallbackTeardownProofWindow(HWND window, DWORD owner) {
+    return GetWindowThreadProcessId(window, nullptr) == owner &&
+           GetPropW(window, kTeardownProofProperty) == CallbackTeardownProofMarker();
+}
+
 static bool RestoreCallbackThreadInput() {
     if (!CanTeardownOnCurrentThread()) {
         return false;
@@ -574,6 +589,7 @@ static bool RestoreCallbackThreadInput() {
 
 static void PrepareCallbackThreadTeardown(bool sent) {
     const DWORD id = GetCurrentThreadId();
+    bool needProof;
     {
         std::lock_guard lock(g_messageHooksMutex);
         const auto it = g_messageHooks.find(id);
@@ -590,19 +606,32 @@ static void PrepareCallbackThreadTeardown(bool sent) {
             return;
         }
         hooks.preparingTeardown = true;
+        needProof = !g_teardownProofAbandoned;
     }
 
     HWND window = nullptr;
     // The system owns this window procedure. A sent message can prove the
     // owner left our removed hooks even if the app has no windows.
-    if (RestoreCallbackThreadInput()) {
+    if (RestoreCallbackThreadInput() && needProof) {
         window = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0,
                                  HWND_MESSAGE, nullptr, nullptr, nullptr);
+        if (window && !SetPropW(window, kTeardownProofProperty, CallbackTeardownProofMarker())) {
+            DestroyWindow(window);
+            window = nullptr;
+        }
     }
-    std::lock_guard lock(g_messageHooksMutex);
-    auto& hooks = g_messageHooks.at(id);
-    hooks.preparingTeardown = false;
-    hooks.teardownWindow = window;
+    {
+        std::lock_guard lock(g_messageHooksMutex);
+        auto& hooks = g_messageHooks.at(id);
+        hooks.preparingTeardown = false;
+        if (!g_teardownProofAbandoned) {
+            hooks.teardownWindow = window;
+            return;
+        }
+    }
+    if (window) {
+        DestroyWindow(window);
+    }
 }
 
 LRESULT CALLBACK GetMessageProc(int code, WPARAM wParam, LPARAM lParam) {
@@ -999,6 +1028,30 @@ void RemoveMessageHooks() {
     }
     if (g_uninitializing) {
         g_messageHooks.clear();
+        g_teardownFallbackWindows.clear();
+        g_teardownFallbackSearched = false;
+        g_teardownProofAbandoned = false;
+    }
+}
+
+void AbandonCallbackReturnProof() {
+    std::vector<std::pair<HWND, DWORD>> probes;
+    {
+        std::lock_guard lock(g_messageHooksMutex);
+        g_teardownProofAbandoned = true;
+        g_teardownFallbackWindows.clear();
+        for (auto& [id, hooks] : g_messageHooks) {
+            if (hooks.teardownWindow) {
+                probes.emplace_back(std::exchange(hooks.teardownWindow, nullptr), id);
+            }
+        }
+    }
+    // The pinned image still services pending cleanup on each owner. Close
+    // only the system-owned proof windows, which have no coordinator now.
+    for (const auto& [window, owner] : probes) {
+        if (IsCallbackTeardownProofWindow(window, owner)) {
+            SendNotifyMessageW(window, WM_CLOSE, 0, 0);
+        }
     }
 }
 
@@ -1016,29 +1069,67 @@ static BOOL CALLBACK FindCallbackChildWindow(HWND hwnd, LPARAM param) {
     return FALSE;
 }
 
-static BOOL CALLBACK FindCallbackWindowTree(HWND hwnd, LPARAM param) {
-    if (FindCallbackChildWindow(hwnd, param)) {
-        EnumChildWindows(hwnd, FindCallbackChildWindow, param);
+struct CallbackFallbackSearch {
+    DWORD process;
+    DWORD start;
+    DWORD budget;
+
+    bool HasTime() const {
+        return GetTickCount() - start < budget;
     }
-    return !reinterpret_cast<CallbackWindowSearch*>(param)->window;
+};
+
+static BOOL CALLBACK RememberCallbackWindow(HWND hwnd, LPARAM param) {
+    const auto& search = *reinterpret_cast<const CallbackFallbackSearch*>(param);
+    if (!search.HasTime()) {
+        return FALSE;
+    }
+    DWORD process = 0;
+    const DWORD owner = GetWindowThreadProcessId(hwnd, &process);
+    if (process == search.process && g_messageHooks.contains(owner)) {
+        g_teardownFallbackWindows.try_emplace(owner, hwnd);
+    }
+    return TRUE;
 }
 
-static HWND FindCallbackThreadWindow(DWORD id) {
+static BOOL CALLBACK RememberCallbackWindowTree(HWND hwnd, LPARAM param) {
+    if (!RememberCallbackWindow(hwnd, param)) {
+        return FALSE;
+    }
+    // The owning thread can have only a child hosted by a foreign process.
+    EnumChildWindows(hwnd, RememberCallbackWindow, param);
+    return reinterpret_cast<const CallbackFallbackSearch*>(param)->HasTime();
+}
+
+static HWND FindCallbackThreadWindow(DWORD id, DWORD start, DWORD budget) {
+    GUITHREADINFO gui{sizeof(gui)};
+    if (!GetGUIThreadInfo(id, &gui)) {
+        return nullptr;
+    }
     CallbackWindowSearch search{id};
-    auto param = reinterpret_cast<LPARAM>(&search);
-    EnumThreadWindows(id, FindCallbackChildWindow, param);
-    if (!search.window) {
+    EnumThreadWindows(id, FindCallbackChildWindow, reinterpret_cast<LPARAM>(&search));
+    if (search.window) {
+        return search.window;
+    }
+    // EnumThreadWindows misses child and message-only windows. Build one
+    // shared index for all recorded owners rather than rescan for each one.
+    CallbackFallbackSearch fallback{GetCurrentProcessId(), start, budget};
+    if (!g_teardownFallbackSearched && fallback.HasTime()) {
+        g_teardownFallbackSearched = true;
+        const auto param = reinterpret_cast<LPARAM>(&fallback);
         for (HWND candidate = nullptr;
+             fallback.HasTime() &&
              (candidate = FindWindowExW(HWND_MESSAGE, candidate, nullptr, nullptr));) {
-            if (!FindCallbackWindowTree(candidate, param)) {
+            if (!RememberCallbackWindowTree(candidate, param)) {
                 break;
             }
         }
+        if (fallback.HasTime()) {
+            EnumWindows(RememberCallbackWindowTree, param);
+        }
     }
-    if (!search.window) {
-        EnumWindows(FindCallbackWindowTree, param);
-    }
-    return search.window;
+    const auto found = g_teardownFallbackWindows.find(id);
+    return found == g_teardownFallbackWindows.end() ? nullptr : found->second;
 }
 
 bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowledge) {
@@ -1095,7 +1186,14 @@ bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowled
                     GetTickCount() - start < budget) {
                     // A filtered queue may skip thread messages, but a
                     // sent probe can reach the owner through any of its HWNDs.
-                    sentProbe = FindCallbackThreadWindow(id);
+                    if (!hooks.teardownProbeSearched) {
+                        hooks.teardownProbeSearched = true;
+                        hooks.teardownProbeWindow = FindCallbackThreadWindow(id, start, budget);
+                    }
+                    sentProbe = hooks.teardownProbeWindow;
+                    if (sentProbe && GetWindowThreadProcessId(sentProbe, nullptr) != id) {
+                        hooks.teardownProbeWindow = sentProbe = nullptr;
+                    }
                     if (sentProbe && !hooks.callWndProc) {
                         hooks.callWndProc = SetWindowsHookExW(WH_CALLWNDPROC, CallWndProc,
                                                               nullptr, id);
@@ -1122,7 +1220,7 @@ bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowled
         // No callback can still be in its epilogue when the owner handles a
         // sent message after unhooking and the last ModRef decrement.
         if (!readyToAcknowledge || !window || g_modRefCount != 0 || elapsed >= budget ||
-            GetWindowThreadProcessId(window, nullptr) != id ||
+            !IsCallbackTeardownProofWindow(window, id) ||
             !SendMessageTimeoutW(window, WM_NULL, 0, 0,
                                  SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
                                  std::min<DWORD>(50, budget - elapsed), nullptr)) {
@@ -1135,6 +1233,7 @@ bool AcknowledgeCallbackReturns(DWORD start, DWORD budget, bool readyToAcknowled
         auto it = g_messageHooks.find(id);
         if (it != g_messageHooks.end() && it->second.owner == owner) {
             it->second.acknowledged = true;
+            it->second.teardownWindow = nullptr;
         }
     }
 
