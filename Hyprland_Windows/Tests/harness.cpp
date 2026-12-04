@@ -1739,6 +1739,24 @@ static void TestTopEdgeDrag() {
         } else {
             CHECK(false, "add app-owned caption buttons for the top-edge test");
         }
+        if (SetWindowSubclass(hwnd, AppCaptionDragForTest, 11, 0)) {
+            const POINT button{rect.right - 4 * handle, rect.top + split};
+            g_testDragCursor = &button;
+            CHECK(!HasAppCaptionButtons(hwnd, GetTickCount(), true) &&
+                      HasAppCaptionControls(hwnd, GetTickCount(), true),
+                  "the app exposes a drag area but keeps its caption buttons in the client");
+            const auto buttonHit = hit(hwnd, button.x, button.y);
+            CHECK(buttonHit == HTCLIENT, "the app's client-side caption button keeps client input");
+            SetCursor(arrow);
+            SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd),
+                         MAKELPARAM(buttonHit, WM_MOUSEMOVE));
+            CHECK(GetCursor() == arrow, "the move cursor does not cover the app's client-side button");
+            CHECK(hit(hwnd, button.x, rect.top) == HTTOP, "the top resize edge still works");
+            RemoveWindowSubclass(hwnd, AppCaptionDragForTest, 11);
+            HasAppCaptionControls(hwnd, GetTickCount(), true);
+        } else {
+            CHECK(false, "add a caption with client-side buttons for the top-edge test");
+        }
         g_testAppSetsCaptionCursor = false;
         SetCursor(previousCursor);
         g_testIntSettings.erase(L"titleBar.topEdgeDragOptions.cursor");

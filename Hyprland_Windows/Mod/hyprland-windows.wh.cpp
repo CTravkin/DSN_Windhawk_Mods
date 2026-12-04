@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.23
+// @version         1.10.24
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 157
+// Build: 158
 
 // ==WindhawkModReadme==
 /*
@@ -2961,8 +2961,7 @@ static bool HasAppCaptionPart(HWND owner, AppCaptionPart part, DWORD now, bool r
         return false;
     }
     auto& probe = probeFor(it->second);
-    if (buttons && probe.known && probe.found != found &&
-        g_lastCaptionHit.hwnd == owner) {
+    if (probe.known && probe.found != found && g_lastCaptionHit.hwnd == owner) {
         g_lastCaptionHitId = 0;
     }
     probe = {true, found, now};
@@ -3029,8 +3028,12 @@ static LRESULT ClassifyFramelessHit(HWND hwnd, ULONGLONG id, LRESULT original,
         return original;
     }
     const LRESULT adjusted = AdjustHitTest(hwnd, original, point, keepMenu);
+    // Some custom title bars report HTCAPTION for their drag area but keep
+    // their buttons in the client. A synthetic drag strip would cover them.
     if (adjusted == original || !IsNativeCaptionHidden(hwnd) ||
-        HasAppCaptionButtons(hwnd) || FramelessWindowId(hwnd) != id ||
+        (adjusted == HTCAPTION ? HasAppCaptionControls(hwnd, GetTickCount())
+                               : HasAppCaptionButtons(hwnd)) ||
+        FramelessWindowId(hwnd) != id ||
         g_uninitializing) {
         return original;
     }

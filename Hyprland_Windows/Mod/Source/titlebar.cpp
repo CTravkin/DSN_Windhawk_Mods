@@ -107,8 +107,7 @@ static bool HasAppCaptionPart(HWND owner, AppCaptionPart part, DWORD now, bool r
         return false;
     }
     auto& probe = probeFor(it->second);
-    if (buttons && probe.known && probe.found != found &&
-        g_lastCaptionHit.hwnd == owner) {
+    if (probe.known && probe.found != found && g_lastCaptionHit.hwnd == owner) {
         g_lastCaptionHitId = 0;
     }
     probe = {true, found, now};
@@ -175,8 +174,12 @@ static LRESULT ClassifyFramelessHit(HWND hwnd, ULONGLONG id, LRESULT original,
         return original;
     }
     const LRESULT adjusted = AdjustHitTest(hwnd, original, point, keepMenu);
+    // Some custom title bars report HTCAPTION for their drag area but keep
+    // their buttons in the client. A synthetic drag strip would cover them.
     if (adjusted == original || !IsNativeCaptionHidden(hwnd) ||
-        HasAppCaptionButtons(hwnd) || FramelessWindowId(hwnd) != id ||
+        (adjusted == HTCAPTION ? HasAppCaptionControls(hwnd, GetTickCount())
+                               : HasAppCaptionButtons(hwnd)) ||
+        FramelessWindowId(hwnd) != id ||
         g_uninitializing) {
         return original;
     }
