@@ -271,6 +271,7 @@ void RestoreBorderColor(HWND hwnd);
 void RefreshBorderColor(HWND hwnd);
 void RefreshBorderColors();
 void RestoreAllBorderColors();
+void ReapplyBorderColorAfterActivation(HWND hwnd);
 std::vector<HWND> SnapshotColoredWindows();
 void ForgetBorderColor(HWND hwnd);
 // A window's own thread reporting that it has gained or lost focus.
@@ -298,6 +299,7 @@ enum FramelessAction : WPARAM {
     kActionCaptionHover = 4,
     kActionRestoreAutoHidden = 5,
     kActionRefreshLayout = 6,
+    kActionRefreshBorder = 7,
 };
 
 extern UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit

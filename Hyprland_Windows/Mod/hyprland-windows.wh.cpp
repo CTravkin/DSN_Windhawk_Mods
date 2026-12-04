@@ -2,7 +2,7 @@
 // @id              hyprland-windows
 // @name            Hyprland Windows
 // @description     Hyprland-style window handling: move, resize, maximize and close windows with Win + mouse from anywhere on them, hide title bars, color window borders, and go round the virtual desktops with Win+Tab
-// @version         1.10.22
+// @version         1.10.23
 // @author          hiword9
 // @github          https://github.com/HiWord9
 // @homepage        https://github.com/HiWord9/hyprland-windows
@@ -10,7 +10,7 @@
 // @compilerOptions -lcomctl32 -ldwmapi -lgdi32 -lole32 -luuid
 // @license         GPL-3.0
 // ==/WindhawkMod==
-// Build: 156
+// Build: 157
 
 // ==WindhawkModReadme==
 /*
@@ -662,6 +662,7 @@ void RestoreBorderColor(HWND hwnd);
 void RefreshBorderColor(HWND hwnd);
 void RefreshBorderColors();
 void RestoreAllBorderColors();
+void ReapplyBorderColorAfterActivation(HWND hwnd);
 std::vector<HWND> SnapshotColoredWindows();
 void ForgetBorderColor(HWND hwnd);
 // A window's own thread reporting that it has gained or lost focus.
@@ -689,6 +690,7 @@ enum FramelessAction : WPARAM {
     kActionCaptionHover = 4,
     kActionRestoreAutoHidden = 5,
     kActionRefreshLayout = 6,
+    kActionRefreshBorder = 7,
 };
 
 extern UINT g_msgFrameless;  // RegisterWindowMessage, set in Wh_ModInit
@@ -2758,6 +2760,18 @@ void RefreshBorderColor(HWND hwnd) {
 void OnWindowActivation(HWND hwnd, bool active) {
     if (IsBorderColorTarget(hwnd)) {
         AnimateBorderColor(hwnd, active);
+    }
+}
+
+void ReapplyBorderColorAfterActivation(HWND hwnd) {
+    if (!IsBorderColorTarget(hwnd)) {
+        return;
+    }
+
+    std::lock_guard lock(g_borderMutex);
+    // An in-flight fade already reapplies the color on its next step.
+    if (!g_uninitializing && !g_borderFades.contains(hwnd)) {
+        ApplyBorderColorLocked(hwnd, BorderColorFor(GetForegroundWindow() == hwnd));
     }
 }
 
@@ -9031,6 +9045,8 @@ void ProcessRetrievedMessage(MSG* msg) {
                     if (g_settings.captionPanelEnabled && GetCursorPos(&point)) {
                         OnCaptionPanelMouseMove(msg->hwnd, point);
                     }
+                } else if (msg->wParam == kActionRefreshBorder) {
+                    ReapplyBorderColorAfterActivation(msg->hwnd);
                 } else {
                     HandleFramelessRequest(msg->hwnd, msg->wParam);
                 }
@@ -9225,6 +9241,13 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
                 break;
             case WM_NCACTIVATE:
                 OnWindowActivation(sent->hwnd, sent->wParam != FALSE);
+                break;
+            case WM_ACTIVATE:
+                // Apps can replace the DWM color while handling activation,
+                // after WM_NCACTIVATE. Reapply on the owning thread's queue.
+                if (IsBorderColorTarget(sent->hwnd)) {
+                    PostMessageW(sent->hwnd, g_msgFrameless, kActionRefreshBorder, 0);
+                }
                 break;
             case WM_DWMCOLORIZATIONCOLORCHANGED:
                 // The accent color moved, so a border set to "accent" follows

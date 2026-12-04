@@ -234,6 +234,18 @@ void OnWindowActivation(HWND hwnd, bool active) {
     }
 }
 
+void ReapplyBorderColorAfterActivation(HWND hwnd) {
+    if (!IsBorderColorTarget(hwnd)) {
+        return;
+    }
+
+    std::lock_guard lock(g_borderMutex);
+    // An in-flight fade already reapplies the color on its next step.
+    if (!g_uninitializing && !g_borderFades.contains(hwnd)) {
+        ApplyBorderColorLocked(hwnd, BorderColorFor(GetForegroundWindow() == hwnd));
+    }
+}
+
 BOOL CALLBACK RefreshBorderColorProc(HWND hwnd, LPARAM lParam) {
     DWORD pid = 0;
     GetWindowThreadProcessId(hwnd, &pid);

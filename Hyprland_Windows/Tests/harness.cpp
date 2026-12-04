@@ -3,7 +3,7 @@
 // real windows on the desktop. Run build.ps1, which bundles first.
 //
 // Usage: harness.exe [--dpi-unaware] [--no-input] [--desktops] [--new-desktop]
-//                    [--gestures] [--top-edge] [--title-bar-fade] [--caption-panel]
+//                    [--gestures] [--top-edge] [--title-bar-fade] [--caption-panel] [--border]
 //   --dpi-unaware   don't opt into per-monitor DPI awareness
 //   --no-input      skip the tests that inject mouse input
 //   --desktops      only the Win+Tab tests
@@ -13,6 +13,7 @@
 //   --top-edge      only the upper-edge hit tests on native windows
 //   --title-bar-fade  only native title bar translucency
 //   --caption-panel  only the hover panel for caption buttons
+//   --border         only border color, scope and focus-change tests
 //   --review        only the window-behavior regressions from code review
 //   --shutdown      only delayed cleanup of a window on a busy UI thread
 //   --shutdown-active  same cleanup with the UI blocked inside the subclass chain
@@ -21,6 +22,8 @@
 //   --shutdown-stalled     verifies the deferred worker stops for a stalled owner
 //   --shutdown-late-window verifies queued cleanup after the deferred worker stops
 //   --shutdown-mouse       verifies pending releases when a new press arrives during teardown
+#include <dwmapi.h>
+
 static int TestGetIntSetting(PCWSTR format, ...);
 static PCWSTR TestGetStringSetting(PCWSTR format, ...);
 static HWND TestGetForegroundWindow();
@@ -29,6 +32,7 @@ static BOOL TestGetCursorPos(LPPOINT point);
 static SHORT TestGetAsyncKeyState(int key);
 static int TestGetSystemMetrics(int index);
 static UINT TestSendInput(UINT count, LPINPUT inputs, int size);
+static HRESULT TestDwmSetWindowAttribute(HWND hwnd, DWORD attribute, LPCVOID value, DWORD size);
 
 #define Wh_GetIntSetting TestGetIntSetting
 #define Wh_GetStringSetting TestGetStringSetting
@@ -38,6 +42,7 @@ static UINT TestSendInput(UINT count, LPINPUT inputs, int size);
 #define GetAsyncKeyState TestGetAsyncKeyState
 #define GetSystemMetrics TestGetSystemMetrics
 #define SendInput TestSendInput
+#define DwmSetWindowAttribute TestDwmSetWindowAttribute
 #include "../build/hyprland-windows.wh.cpp"
 #undef Wh_GetIntSetting
 #undef Wh_GetStringSetting
@@ -47,8 +52,8 @@ static UINT TestSendInput(UINT count, LPINPUT inputs, int size);
 #undef GetAsyncKeyState
 #undef GetSystemMetrics
 #undef SendInput
+#undef DwmSetWindowAttribute
 
-#include <dwmapi.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
 
@@ -97,6 +102,11 @@ struct TestMouseInjection {
     DWORD flags = 0;
 };
 static thread_local TestMouseInjection* g_testMouseInjection;
+struct TestBorderAttribute {
+    HWND window;
+    COLORREF color = DWMWA_COLOR_DEFAULT;
+};
+static thread_local TestBorderAttribute* g_testBorderAttribute;
 
 static HWND TestGetForegroundWindow() {
     return g_testForegroundWindow ? g_testForegroundWindow : GetForegroundWindow();
@@ -146,6 +156,15 @@ static UINT TestSendInput(UINT count, LPINPUT inputs, int size) {
         return g_testSendInputResult;
     }
     return SendInput(count, inputs, size);
+}
+
+static HRESULT TestDwmSetWindowAttribute(HWND hwnd, DWORD attribute, LPCVOID value, DWORD size) {
+    HRESULT result = DwmSetWindowAttribute(hwnd, attribute, value, size);
+    if (SUCCEEDED(result) && attribute == DWMWA_BORDER_COLOR && size == sizeof(COLORREF) &&
+        g_testBorderAttribute && hwnd == g_testBorderAttribute->window) {
+        g_testBorderAttribute->color = *static_cast<const COLORREF*>(value);
+    }
+    return result;
 }
 
 static int TestGetIntSetting(PCWSTR format, ...) {
@@ -3761,6 +3780,56 @@ static void SendThroughHook(HWND hwnd, UINT message, WPARAM wParam) {
     CallWndProc(HC_ACTION, 0, (LPARAM)&sent);
 }
 
+static LRESULT CALLBACK ResetAppBorderOnDeactivate(HWND hwnd, UINT message, WPARAM wParam,
+                                                   LPARAM lParam, UINT_PTR, DWORD_PTR) {
+    if (message == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE) {
+        const COLORREF color = DWMWA_COLOR_DEFAULT;
+        TestDwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &color, sizeof(color));
+    }
+    return DefSubclassProc(hwnd, message, wParam, lParam);
+}
+
+static void TestBorderAfterAppActivation() {
+    printf("\n== application overwrites its border on deactivation ==\n");
+    HWND app = CreateTestWindow(L"Hypr app-managed border", false, 220, 220);
+    HWND next = CreateTestWindow(L"Hypr next window", false, 420, 220);
+    CHECK(app && next, "created the two focus targets");
+    if (!app || !next) {
+        if (app) DestroyWindow(app);
+        if (next) DestroyWindow(next);
+        return;
+    }
+    InstallMessageHookForThread();
+    CHECK(SetWindowSubclass(app, ResetAppBorderOnDeactivate, 1, 0),
+          "the application can reset its own border");
+
+    const COLORREF active = RGB(0x33, 0xcc, 0xff);
+    auto oldActive = g_settings.borderActive.exchange(active);
+    auto oldInactive = g_settings.borderInactive.exchange(DWMWA_COLOR_NONE);
+    auto oldScope = g_settings.borderFramelessOnly.exchange(false);
+    auto oldForeground = std::exchange(g_testForegroundWindow, app);
+    TestBorderAttribute border{app};
+    g_testBorderAttribute = &border;
+    ApplyBorderColor(app, true);
+    CHECK(border.color == active, "the application starts with the active color");
+
+    g_testForegroundWindow = next;
+    SendMessageW(app, WM_NCACTIVATE, FALSE, -1);
+    SendMessageW(app, WM_ACTIVATE, WA_INACTIVE, reinterpret_cast<LPARAM>(next));
+    CHECK(border.color == DWMWA_COLOR_DEFAULT, "the application's update restores the system border");
+    Pump(50);
+    CHECK(border.color == DWMWA_COLOR_NONE, "the configured hidden border wins after deactivation");
+
+    g_testBorderAttribute = nullptr;
+    g_testForegroundWindow = oldForeground;
+    RestoreBorderColor(app);
+    g_settings.borderActive = oldActive;
+    g_settings.borderInactive = oldInactive;
+    g_settings.borderFramelessOnly = oldScope;
+    DestroyWindow(app);
+    DestroyWindow(next);
+}
+
 static void TestBorderFade() {
     printf("\n== border color fade ==\n");
 
@@ -6025,7 +6094,7 @@ int main(int argc, char** argv) {
     printf("harness start\n");
     bool dpiUnaware = false, noInput = false, onlyDesktops = false;
     bool onlyGestures = false, onlyTopEdge = false, onlyTitleBarFade = false;
-    bool onlyCaptionPanel = false, onlyAutoHide = false, onlyReview = false;
+    bool onlyCaptionPanel = false, onlyAutoHide = false, onlyReview = false, onlyBorder = false;
     bool onlyShutdown = false, onlyStalledShutdown = false;
     ShutdownTestMode shutdownMode = ShutdownTestMode::Busy;
     for (int i = 1; i < argc; i++) {
@@ -6038,6 +6107,7 @@ int main(int argc, char** argv) {
         if (!strcmp(argv[i], "--caption-panel")) onlyCaptionPanel = true;
         if (!strcmp(argv[i], "--auto-hide")) onlyAutoHide = true;
         if (!strcmp(argv[i], "--review")) onlyReview = true;
+        if (!strcmp(argv[i], "--border")) onlyBorder = true;
         if (!strcmp(argv[i], "--shutdown")) onlyShutdown = true;
         if (!strcmp(argv[i], "--shutdown-active")) {
             onlyShutdown = true;
@@ -6091,7 +6161,7 @@ int main(int argc, char** argv) {
     g_settings.snap = SnapMode::Off;
 
     if (onlyDesktops || onlyGestures || onlyTopEdge || onlyTitleBarFade ||
-        onlyCaptionPanel || onlyAutoHide || onlyReview || onlyShutdown) {
+        onlyCaptionPanel || onlyAutoHide || onlyReview || onlyBorder || onlyShutdown) {
         if (onlyShutdown && shutdownMode == ShutdownTestMode::MouseReplay) {
             TestMouseReplayAtShutdown();
         } else if (onlyShutdown && shutdownMode == ShutdownTestMode::Windowless) {
@@ -6103,6 +6173,10 @@ int main(int argc, char** argv) {
             TestReviewedWindowBehavior();
             TestReviewedWindowOwnership();
             TestSnapGeometry();
+        } else if (onlyBorder) {
+            TestBorderAfterAppActivation();
+            TestBorderFade();
+            TestBorderScope();
         } else if (onlyAutoHide) {
             TestProgramListMatching();
             TestAutoHide();
@@ -6137,6 +6211,7 @@ int main(int argc, char** argv) {
     TestMessageHook();
     TestReusedThreadId();
     TestAutoHide();
+    TestBorderAfterAppActivation();
     TestBorderFade();
     TestBorderScope();
     TestReviewedWindowOwnership();

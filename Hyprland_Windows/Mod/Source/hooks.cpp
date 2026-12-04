@@ -511,6 +511,8 @@ void ProcessRetrievedMessage(MSG* msg) {
                     if (g_settings.captionPanelEnabled && GetCursorPos(&point)) {
                         OnCaptionPanelMouseMove(msg->hwnd, point);
                     }
+                } else if (msg->wParam == kActionRefreshBorder) {
+                    ReapplyBorderColorAfterActivation(msg->hwnd);
                 } else {
                     HandleFramelessRequest(msg->hwnd, msg->wParam);
                 }
@@ -705,6 +707,13 @@ LRESULT CALLBACK CallWndProc(int code, WPARAM wParam, LPARAM lParam) {
                 break;
             case WM_NCACTIVATE:
                 OnWindowActivation(sent->hwnd, sent->wParam != FALSE);
+                break;
+            case WM_ACTIVATE:
+                // Apps can replace the DWM color while handling activation,
+                // after WM_NCACTIVATE. Reapply on the owning thread's queue.
+                if (IsBorderColorTarget(sent->hwnd)) {
+                    PostMessageW(sent->hwnd, g_msgFrameless, kActionRefreshBorder, 0);
+                }
                 break;
             case WM_DWMCOLORIZATIONCOLORCHANGED:
                 // The accent color moved, so a border set to "accent" follows
