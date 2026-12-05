@@ -2,7 +2,7 @@
 
 **English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Explorer_Item_Pins/README.ru.md) · [DSN Windhawk Mods](../README.md)
 
-Explorer Item Pins keeps selected files and folders at the top of their parent folder in Windows File Explorer. Each folder has its own pins.
+Explorer Item Pins keeps selected files and folders at the top of their parent folder in Windows File Explorer and standard file dialogs. Each folder has its own pins.
 
 ## Features
 
@@ -10,6 +10,7 @@ Explorer Item Pins keeps selected files and folders at the top of their parent f
 | :---: | :---: |
 
 - **Two ways to pin.** Use the modern context menu or the pin button between **Share** and **Delete** on the command bar.
+- **File dialogs.** The same pins appear in modern and classic Open and Save dialogs with a file list, and in the modern folder picker. Use the item's context menu to pin or unpin it.
 - **Sort and group.** Pins stay at the top in either sort direction. With grouping on, they appear in the first group, **Pinned**. Explorer's sorting still applies within the group.
 - **Pin indicator.** A pushpin appears at the upper-right corner of the file or folder icon. It follows the icon size and works with thumbnails, lists, details, tiles and content view.
 - **Interface languages.** English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
@@ -48,6 +49,8 @@ To update an existing local installation, edit that mod in Windhawk, replace its
 2. To remove the pin, select the item and choose **Unpin from top** or click the crossed-out pin on the command bar. The item returns to its usual position in the folder.
 
 In Windhawk, open the mod's **Settings** to control these options independently. All three are enabled by default.
+
+Under **Dialog boxes**, choose which standard dialogs show pins and offer the pin command. **Open files**, **Save files**, and **Select folder** are enabled by default. Dialog support requires an x64 or ARM64 host process and an available Shell view. Tree-only folder pickers and app-specific dialogs are outside this scope.
 
 If the pin commands are missing from a File Explorer window that was already open when the mod was enabled or updated, reopen that window.
 
