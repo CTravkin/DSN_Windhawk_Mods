@@ -35,8 +35,8 @@ Explorer Item Pins keeps selected files and folders at the top of their parent f
 | ![Dark theme with large icons and the Pin command](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/716454d4deebcc0180353c60e481a0b68aee37c0/Explorer_Item_Pins/Assets/Screenshots/Dark_Large_Icons.png) | ![Light theme with the Unpin command and its toolbar tooltip](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/716454d4deebcc0180353c60e481a0b68aee37c0/Explorer_Item_Pins/Assets/Screenshots/Light_Small_Icons.png) |
 | :---: | :---: |
 
-- **Pin commands.** Use the File Explorer command bar, the modern context menu, or the classic menu under **Show more options**.
-- **File dialogs.** The same pins appear in supported file dialogs and can be managed from the classic context menu.
+- **Pin and unpin.** Commands are available in the modern and classic context menus and on the File Explorer command bar.
+- **Supported windows.** Pins are available by default in File Explorer, standard Open and Save dialogs, and the modern folder picker.
 - **Sort and group.** Pins stay at the top in either sort direction. With grouping on, they appear in the first group, **Pinned**. Explorer's sorting still applies within the group.
 - **Pin indicator.** A pushpin appears at the upper-right corner of the file or folder icon. It follows the icon size and works with thumbnails, lists, details, tiles and content view.
 - **Interface languages.** English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
