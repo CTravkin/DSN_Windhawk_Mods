@@ -1108,9 +1108,13 @@ namespace {
 
 void VerifyClassicMenuPlacement() {
     const auto shell = GetModuleHandleW(L"shell32.dll");
-    wchar_t favorites[256]{}, quickAccess[256]{}, pinToStart[256]{}, unpinFromStart[256]{};
+    wchar_t favorites[256]{}, removeFavorite[256]{}, quickAccess[256]{}, unpinFromQuickAccess[256]{},
+            removeFromQuickAccess[256]{}, pinToStart[256]{}, unpinFromStart[256]{};
     Require(LoadStringW(shell, 51608, favorites, ARRAYSIZE(favorites)) &&
+            LoadStringW(shell, 51603, removeFavorite, ARRAYSIZE(removeFavorite)) &&
             LoadStringW(shell, 51601, quickAccess, ARRAYSIZE(quickAccess)) &&
+            LoadStringW(shell, 51605, unpinFromQuickAccess, ARRAYSIZE(unpinFromQuickAccess)) &&
+            LoadStringW(shell, 51610, removeFromQuickAccess, ARRAYSIZE(removeFromQuickAccess)) &&
             LoadStringW(shell, 51606, pinToStart, ARRAYSIZE(pinToStart)) &&
             LoadStringW(shell, 51609, unpinFromStart, ARRAYSIZE(unpinFromStart)), "load the localized Shell menu labels");
     const auto check = [](std::initializer_list<PCWSTR> items, bool dialog, UINT expected) {
@@ -1123,13 +1127,17 @@ void VerifyClassicMenuPlacement() {
         }
         Require(explorer_item_pins::ClassicMenuPosition(menu.get(), dialog) == expected, "place the pin command after the preferred anchor");
     };
+    check({L"Open", quickAccess, L"Open with", nullptr, pinToStart, L"Properties"}, false, 2);
+    check({L"Open", pinToStart, unpinFromQuickAccess, nullptr, L"Properties"}, false, 3);
+    check({L"Open", removeFromQuickAccess, unpinFromStart, nullptr, L"Properties"}, false, 2);
     check({L"Open", favorites, L"Compatibility", pinToStart, nullptr, L"Properties"}, false, 4);
-    check({L"Open", quickAccess, unpinFromStart, nullptr, L"Properties"}, false, 3);
     check({L"Open", favorites, nullptr, pinToStart, L"Properties"}, false, 4);
+    check({L"Open", removeFavorite, L"Compatibility", unpinFromStart}, false, 4);
     check({L"Open", favorites, L"Open with", nullptr, L"Properties"}, false, 2);
-    check({L"Open", quickAccess, L"Open with", nullptr, L"Properties"}, false, 2);
+    check({L"Open", removeFavorite, L"Open with", nullptr, L"Properties"}, false, 2);
+    check({L"Open", L"Open with", nullptr, favorites, L"Properties"}, false, 2);
     check({L"Select", nullptr, L"Open", L"Open with", nullptr, L"Properties"}, true, 4);
-    std::cout << "PASS classic menu placement after Start, Favorites or Quick Access, and upper group fallback\n";
+    std::cout << "PASS classic menu priority: Quick Access, Start, Favorites, upper group fallback\n";
 }
 
 }  // namespace

@@ -7,7 +7,7 @@
 // @description:de-DE Heftet Dateien und Ordner im Datei-Explorer und in Dialogfeldern an
 // @description:pt-BR Fixa arquivos e pastas no Explorador de Arquivos e nas caixas de diálogo
 // @description:zh-CN 在文件资源管理器和对话框中固定文件和文件夹
-// @version         1.3.2
+// @version         1.3.3
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -20,7 +20,7 @@
 // @architecture    x86-64
 // @compilerOptions -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -luuid -lgdi32 -lcomctl32 -ladvapi32 -ld2d1
 // ==/WindhawkMod==
-// Build: 42
+// Build: 43
 
 // ==WindhawkModReadme==
 /*
@@ -2883,20 +2883,22 @@ std::wstring ClassicMenuLabel(std::wstring text) {
 }
 
 UINT ClassicMenuPosition(HMENU menu, bool dialog) {
-    // Shell strings for Start, Favorites, and Quick Access commands.
     const auto shell = GetModuleHandleW(L"shell32.dll");
     const auto shellLabel = [shell](UINT id) {
         wchar_t label[256]{};
         LoadStringW(shell, id, label, ARRAYSIZE(label));
         return ClassicMenuLabel(label);
     };
-    const auto pinToStart = shellLabel(51606);
-    const auto unpinFromStart = shellLabel(51609);
-    const auto favorites = shellLabel(51608);
-    const auto quickAccess = shellLabel(51601);
+    // When the Shell offers Quick Access for the item, it takes precedence over Start.
+    const std::array quickAccess{shellLabel(51601), shellLabel(51605), shellLabel(51610)};
+    const std::array start{shellLabel(51606), shellLabel(51609)};
+    const std::array favorites{shellLabel(51608), shellLabel(51603)};
+    const auto matches = [](std::wstring_view text, const auto& labels) {
+        return std::ranges::any_of(labels, [&](const auto& label) { return CompareNames(text, label) == CSTR_EQUAL; });
+    };
     const int count = GetMenuItemCount(menu);
     int upperGroupEnd = count;
-    int homePosition = count;
+    std::optional<UINT> startPosition, favoritesPosition;
     for (int i = 0; i < count; ++i) {
         wchar_t label[256]{};
         MENUITEMINFOW info{};
@@ -2912,11 +2914,11 @@ UINT ClassicMenuPosition(HMENU menu, bool dialog) {
         }
         if (!label[0]) continue;
         const auto text = ClassicMenuLabel(label);
-        if (CompareNames(text, pinToStart) == CSTR_EQUAL || CompareNames(text, unpinFromStart) == CSTR_EQUAL) return i + 1;
-        if (i < upperGroupEnd && homePosition == count &&
-            (CompareNames(text, favorites) == CSTR_EQUAL || CompareNames(text, quickAccess) == CSTR_EQUAL)) homePosition = i + 1;
+        if (matches(text, quickAccess)) return i + 1;
+        if (!startPosition && matches(text, start)) startPosition = i + 1;
+        if (!favoritesPosition && i < upperGroupEnd && matches(text, favorites)) favoritesPosition = i + 1;
     }
-    return std::min(homePosition, upperGroupEnd);
+    return startPosition.value_or(favoritesPosition.value_or(upperGroupEnd));
 }
 
 #ifndef EXPLORER_ITEM_PINS_TEST
