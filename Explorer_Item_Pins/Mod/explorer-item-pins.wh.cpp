@@ -35,8 +35,8 @@ Explorer Item Pins keeps selected files and folders at the top of their parent f
 | ![Dark theme with large icons and the Pin command](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/716454d4deebcc0180353c60e481a0b68aee37c0/Explorer_Item_Pins/Assets/Screenshots/Dark_Large_Icons.png) | ![Light theme with the Unpin command and its toolbar tooltip](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/716454d4deebcc0180353c60e481a0b68aee37c0/Explorer_Item_Pins/Assets/Screenshots/Light_Small_Icons.png) |
 | :---: | :---: |
 
-- **Pin commands.** Use the modern or classic context menu, or the pin button between **Share** and **Delete** on the command bar.
-- **File dialogs.** The same pins appear in modern and classic Open and Save dialogs with a file list, and in the modern folder picker. Use the item's context menu to pin or unpin it.
+- **Pin commands.** Use the File Explorer command bar, the modern context menu, or the classic menu under **Show more options**.
+- **File dialogs.** The same pins appear in supported file dialogs and can be managed from the classic context menu.
 - **Sort and group.** Pins stay at the top in either sort direction. With grouping on, they appear in the first group, **Pinned**. Explorer's sorting still applies within the group.
 - **Pin indicator.** A pushpin appears at the upper-right corner of the file or folder icon. It follows the icon size and works with thumbnails, lists, details, tiles and content view.
 - **Interface languages.** English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
@@ -54,25 +54,15 @@ Pins are stored separately for each Windows account. Uninstalling the mod remove
 1. Select a file or folder and choose **Pin to top** in its context menu, or click the pin on the command bar.
 2. To remove the pin, select the item and choose **Unpin from top** or click the crossed-out pin on the command bar. The item returns to its usual position in the folder.
 
-In Windhawk, open the mod's **Settings** and find **Show elements** to control these options independently. All four are enabled by default.
+In the mod's Windhawk settings, use **Show elements** to control the commands and pin indicator, and **Dialog boxes** to choose which dialogs show pins. All options are enabled by default.
 
-Under **Dialog boxes**, choose which standard dialogs show pins and offer the pin command. **Open files**, **Save files**, and **Select folder** are enabled by default. **Pinned item indicator** also controls the pushpin in supported dialogs. Dialog support requires an x64 or ARM64 host process and an available Shell view. Tree-only folder pickers and app-specific dialogs are outside this scope.
-
-**After updating from 1.1.5**, display settings are reset to their defaults. Check them again if you had changed any.
+Dialog support covers standard Windows file dialogs with a Shell folder view in x64 and ARM64 apps.
 
 If the pin commands are missing from a File Explorer window that was already open when the mod was enabled or updated, reopen that window.
-
-| Setting | Controls |
-| --- | --- |
-| Modern context menu commands | Pin and unpin in the modern File Explorer context menu |
-| Classic context menu commands | Pin and unpin under **Show more options** in File Explorer and in the context menus of supported dialogs |
-| Command bar button | Pin and unpin on the File Explorer command bar |
-| Pinned item indicator | The pushpin on pinned file and folder icons |
 
 ## Links
 
 - [Explorer Item Pins on GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/tree/main/Explorer_Item_Pins)
-- [DSN Windhawk Mods](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/README.md)
 */
 // ==/WindhawkModReadme==
 
