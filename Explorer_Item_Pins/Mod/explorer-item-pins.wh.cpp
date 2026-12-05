@@ -1,13 +1,13 @@
 // ==WindhawkMod==
 // @id              explorer-item-pins
 // @name            Explorer Item Pins
-// @description     Pin files and folders in File Explorer and standard file dialogs
-// @description:ru-RU Закрепляет файлы и папки в Проводнике и стандартных файловых диалогах
-// @description:es-ES Ancla archivos y carpetas en el Explorador de archivos y en los cuadros de diálogo de archivos estándar
-// @description:de-DE Heftet Dateien und Ordner im Datei-Explorer und in Standard-Dateidialogen an
-// @description:pt-BR Fixa arquivos e pastas no Explorador de Arquivos e nas caixas de diálogo de arquivo padrão
-// @description:zh-CN 在文件资源管理器和标准文件对话框中固定文件和文件夹
-// @version         1.2.5
+// @description     Pin files and folders in File Explorer and dialog boxes
+// @description:ru-RU Закрепляет файлы и папки в Проводнике и диалоговых окнах
+// @description:es-ES Ancla archivos y carpetas en el Explorador de archivos y en los cuadros de diálogo
+// @description:de-DE Heftet Dateien und Ordner im Datei-Explorer und in Dialogfeldern an
+// @description:pt-BR Fixa arquivos e pastas no Explorador de Arquivos e nas caixas de diálogo
+// @description:zh-CN 在文件资源管理器和对话框中固定文件和文件夹
+// @version         1.3.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -18,9 +18,9 @@
 // @exclude         windhawk-*-helper.exe
 // @exclude         windhawk-mod*.exe
 // @architecture    x86-64
-// @compilerOptions -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -luuid -lgdi32 -lcomctl32 -ladvapi32
+// @compilerOptions -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -luuid -lgdi32 -lcomctl32 -ladvapi32 -ld2d1
 // ==/WindhawkMod==
-// Build: 39
+// Build: 41
 
 // ==WindhawkModReadme==
 /*
@@ -28,14 +28,14 @@
 
 **English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Explorer_Item_Pins/README.ru.md)
 
-Explorer Item Pins keeps selected files and folders at the top of their parent folder in Windows File Explorer and standard file dialogs. Each folder has its own pins.
+Explorer Item Pins keeps selected files and folders at the top of their parent folder in Windows File Explorer and dialog boxes. Each folder has its own pins.
 
 ## Features
 
 | ![Dark theme with large icons and the Pin command](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/716454d4deebcc0180353c60e481a0b68aee37c0/Explorer_Item_Pins/Assets/Screenshots/Dark_Large_Icons.png) | ![Light theme with the Unpin command and its toolbar tooltip](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/716454d4deebcc0180353c60e481a0b68aee37c0/Explorer_Item_Pins/Assets/Screenshots/Light_Small_Icons.png) |
 | :---: | :---: |
 
-- **Two ways to pin.** Use the modern context menu or the pin button between **Share** and **Delete** on the command bar.
+- **Pin commands.** Use the modern or classic context menu, or the pin button between **Share** and **Delete** on the command bar.
 - **File dialogs.** The same pins appear in modern and classic Open and Save dialogs with a file list, and in the modern folder picker. Use the item's context menu to pin or unpin it.
 - **Sort and group.** Pins stay at the top in either sort direction. With grouping on, they appear in the first group, **Pinned**. Explorer's sorting still applies within the group.
 - **Pin indicator.** A pushpin appears at the upper-right corner of the file or folder icon. It follows the icon size and works with thumbnails, lists, details, tiles and content view.
@@ -54,7 +54,7 @@ Pins are stored separately for each Windows account. Uninstalling the mod remove
 1. Select a file or folder and choose **Pin to top** in its context menu, or click the pin on the command bar.
 2. To remove the pin, select the item and choose **Unpin from top** or click the crossed-out pin on the command bar. The item returns to its usual position in the folder.
 
-In Windhawk, open the mod's **Settings** and find **Show elements** to control these options independently. All three are enabled by default.
+In Windhawk, open the mod's **Settings** and find **Show elements** to control these options independently. All four are enabled by default.
 
 Under **Dialog boxes**, choose which standard dialogs show pins and offer the pin command. **Open files**, **Save files**, and **Select folder** are enabled by default. **Pinned item indicator** also controls the pushpin in supported dialogs. Dialog support requires an x64 or ARM64 host process and an available Shell view. Tree-only folder pickers and app-specific dialogs are outside this scope.
 
@@ -64,7 +64,8 @@ If the pin commands are missing from a File Explorer window that was already ope
 
 | Setting | Controls |
 | --- | --- |
-| Context menu command | Pin and unpin in the context menu |
+| Modern context menu commands | Pin and unpin in the modern File Explorer context menu |
+| Classic context menu commands | Pin and unpin under **Show more options** in File Explorer and in the context menus of supported dialogs |
 | Command bar button | Pin and unpin on the File Explorer command bar |
 | Pinned item indicator | The pushpin on pinned file and folder icons |
 
@@ -79,12 +80,19 @@ If the pin commands are missing from a File Explorer window that was already ope
 /*
 - display:
     - contextMenu: true
-      $name: Context menu command
-      $name:ru-RU: Команда контекстного меню
-      $name:es-ES: Comando del menú contextual
-      $name:de-DE: Befehl im Kontextmenü
-      $name:pt-BR: Comando do menu de contexto
-      $name:zh-CN: 上下文菜单命令
+      $name: Modern context menu commands
+      $name:ru-RU: Команды в современном контекстном меню
+      $name:es-ES: Comandos del menú contextual moderno
+      $name:de-DE: Befehle im modernen Kontextmenü
+      $name:pt-BR: Comandos do menu de contexto moderno
+      $name:zh-CN: 现代上下文菜单命令
+    - classicContextMenu: true
+      $name: Classic context menu commands
+      $name:ru-RU: Команды в классическом контекстном меню
+      $name:es-ES: Comandos del menú contextual clásico
+      $name:de-DE: Befehle im klassischen Kontextmenü
+      $name:pt-BR: Comandos do menu de contexto clássico
+      $name:zh-CN: 经典上下文菜单命令
     - commandBar: true
       $name: Command bar button
       $name:ru-RU: Кнопка на панели команд
@@ -152,6 +160,7 @@ If the pin commands are missing from a File Explorer window that was already ope
 #include <commctrl.h>
 #include <commdlg.h>
 #include <commoncontrols.h>
+#include <d2d1_3.h>
 #include <roapi.h>
 #include <sddl.h>
 #include <shlguid.h>
@@ -184,6 +193,7 @@ If the pin commands are missing from a File Explorer window that was already ope
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -652,29 +662,34 @@ std::optional<fs::path> FileSystemFolderPath(IPersistFolder2& folder) {
 
 }  // namespace
 
-std::optional<ExplorerSelection> CaptureSingleSelection(IFolderView2& view) {
+std::optional<fs::path> SingleFileSystemItem(IShellItemArray* selected) {
     using Microsoft::WRL::ComPtr;
-    ComPtr<IShellItemArray> selected;
-    if (view.GetSelection(FALSE, &selected) != S_OK || !selected) return std::nullopt;
     DWORD count = 0;
-    if (FAILED(selected->GetCount(&count)) || count != 1) return std::nullopt;
-
+    if (!selected || FAILED(selected->GetCount(&count)) || count != 1) return std::nullopt;
     ComPtr<IShellItem> item;
     if (FAILED(selected->GetItemAt(0, &item)) || !item) return std::nullopt;
     PWSTR rawItem = nullptr;
     const HRESULT itemResult = item->GetDisplayName(SIGDN_FILESYSPATH, &rawItem);
     const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> itemName(rawItem, CoTaskMemFree);
     if (FAILED(itemResult) || !itemName) return std::nullopt;
+    fs::path itemPath(itemName.get());
+    if (!itemPath.is_absolute() || !itemPath.has_filename()) return std::nullopt;
+    return itemPath;
+}
 
+std::optional<ExplorerSelection> CaptureSingleSelection(IFolderView2& view) {
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IShellItemArray> selected;
+    if (view.GetSelection(FALSE, &selected) != S_OK) return std::nullopt;
+    auto item = SingleFileSystemItem(selected.Get());
+    if (!item) return std::nullopt;
     ComPtr<IPersistFolder2> folder;
     if (FAILED(view.GetFolder(IID_PPV_ARGS(&folder))) || !folder) return std::nullopt;
     auto folderPath = FileSystemFolderPath(*folder.Get());
-    fs::path itemPath(itemName.get());
-    if (!folderPath || !itemPath.is_absolute() || !itemPath.has_filename() ||
-        CompareNames(FolderKey(itemPath.parent_path()), FolderKey(*folderPath)) != CSTR_EQUAL) {
+    if (!folderPath || CompareNames(FolderKey(item->parent_path()), FolderKey(*folderPath)) != CSTR_EQUAL) {
         return std::nullopt;
     }
-    return ExplorerSelection{std::move(*folderPath), std::move(itemPath)};
+    return ExplorerSelection{std::move(*folderPath), std::move(*item)};
 }
 
 namespace {
@@ -1992,21 +2007,33 @@ HWND CommandWindow(const xaml::XamlRoot& root) {
            WindowHasClass(window, L"CabinetWClass") ? window : nullptr;
 }
 
-xaml::Controls::IconElement CommandSvgIcon(PinAction action, xaml::ElementTheme theme) {
-    wchar_t windows[MAX_PATH]{};
-    if (!GetWindowsDirectoryW(windows, ARRAYSIZE(windows))) return nullptr;
-    std::wstring path = windows;
-    path += LR"(\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images\)";
+bool HighContrastCommands() {
     HIGHCONTRASTW contrast{};
     contrast.cbSize = sizeof(contrast);
-    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
-        (contrast.dwFlags & HCF_HIGHCONTRASTON)) {
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+           (contrast.dwFlags & HCF_HIGHCONTRASTON);
+}
+
+std::wstring CommandIconAsset(PinAction action, bool dark, bool highContrast) {
+    wchar_t windows[MAX_PATH]{};
+    const auto length = GetWindowsDirectoryW(windows, ARRAYSIZE(windows));
+    if (!length || length >= ARRAYSIZE(windows)) return {};
+    std::wstring path = windows;
+    path += LR"(\SystemApps\MicrosoftWindows.Client.FileExp_cw5n1h2txyewy\FileExplorerExtensions\Assets\images\)";
+    if (highContrast) {
         path += GetRValue(GetSysColor(COLOR_WINDOW)) < 128 ? L"contrast-black\\" : L"contrast-white\\";
     } else {
-        path += theme == xaml::ElementTheme::Dark ? L"contrast-standard\\theme-dark\\" : L"contrast-standard\\theme-light\\";
+        path += dark ? L"contrast-standard\\theme-dark\\" : L"contrast-standard\\theme-light\\";
     }
     path += action == PinAction::Pin ? L"PinToStartScreen.svg" : L"windows.unpinfromstartscreen.svg";
-    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return nullptr;
+    return path;
+}
+
+PCWSTR CommandGlyph(PinAction action) { return action == PinAction::Pin ? L"\uE718" : L"\uE77A"; }
+
+xaml::Controls::IconElement CommandSvgIcon(PinAction action, xaml::ElementTheme theme) {
+    auto path = CommandIconAsset(action, theme == xaml::ElementTheme::Dark, HighContrastCommands());
+    if (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return nullptr;
     std::ranges::replace(path, L'\\', L'/');
     xaml::Media::Imaging::SvgImageSource svg;
     svg.UriSource(winrt::Windows::Foundation::Uri(L"file:///" + path));
@@ -2025,7 +2052,7 @@ xaml::Controls::IconElement CommandIcon(PinAction action, xaml::ElementTheme the
     }
     controls::FontIcon icon;
     icon.FontFamily(xaml::Media::FontFamily(L"Segoe Fluent Icons"));
-    icon.Glyph(action == PinAction::Pin ? L"\uE718" : L"\uE77A");
+    icon.Glyph(CommandGlyph(action));
     icon.FontSize(16);
     icon.Width(16);
     icon.Height(16);
@@ -2867,9 +2894,11 @@ HMODULE ownedShell = nullptr;
 HMODULE ownedStorage = nullptr;
 std::atomic_bool indicatorHooksReady = false;
 std::atomic_bool indicatorEnabled;
+std::atomic_bool classicMenuEnabled;
 
 struct ModSettings {
     bool contextMenu;
+    bool classicMenu;
     bool commandBar;
     bool indicator;
     unsigned dialogs;
@@ -2884,7 +2913,8 @@ ModSettings ReadSettings() {
     const unsigned dialogs = (Wh_GetIntSetting(L"dialogs.open") != 0 ? 1u : 0u) |
                              (Wh_GetIntSetting(L"dialogs.save") != 0 ? 2u : 0u) |
                              (Wh_GetIntSetting(L"dialogs.folder") != 0 ? 4u : 0u);
-    return {Wh_GetIntSetting(L"display.contextMenu") != 0, Wh_GetIntSetting(L"display.commandBar") != 0,
+    return {Wh_GetIntSetting(L"display.contextMenu") != 0, Wh_GetIntSetting(L"display.classicContextMenu") != 0,
+            Wh_GetIntSetting(L"display.commandBar") != 0,
             Wh_GetIntSetting(L"display.pinIndicator") != 0, dialogs};
 }
 
@@ -3090,58 +3120,177 @@ using DoClassicMenu = void (*)(void*, IContextMenu*, HMENU, const POINT&, IShell
 using ShowClassicMenu = UINT (*)(HMENU, HWND, POINT, bool, bool, int);
 DoClassicMenu originalDoClassicMenu;
 ShowClassicMenu originalShowClassicMenu;
-thread_local const ExplorerSelection* dialogMenuSelection;
-
-std::optional<ExplorerSelection> CaptureDialogSelection(IShellItemArray* items) {
-    DWORD count{};
-    if (!items || FAILED(items->GetCount(&count)) || count != 1) return std::nullopt;
-    ComPtr<IShellItem> item;
-    if (FAILED(items->GetItemAt(0, &item))) return std::nullopt;
-    PWSTR raw = nullptr;
-    const auto status = item->GetDisplayName(SIGDN_FILESYSPATH, &raw);
-    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> name(raw, CoTaskMemFree);
-    if (FAILED(status) || !name) return std::nullopt;
-    fs::path path(name.get());
-    if (!path.is_absolute() || !path.has_filename()) return std::nullopt;
-    return ExplorerSelection{path.parent_path(), std::move(path)};
-}
+thread_local IShellItemArray* classicMenuItems;
 
 void DoClassicMenuHook(void* view, IContextMenu* contextMenu, HMENU menu, const POINT& point, IShellItemArray* items) {
-    std::optional<ExplorerSelection> selected;
-    if (currentDialog && currentDialog->Enabled()) {
-        try { selected = CaptureDialogSelection(items); } catch (...) {}
-    }
-    struct RestoreSelection {
-        const ExplorerSelection* previous;
-        ~RestoreSelection() { dialogMenuSelection = previous; }
-    } restore{std::exchange(dialogMenuSelection, selected ? &*selected : nullptr)};
+    struct RestoreItems {
+        IShellItemArray* previous;
+        ~RestoreItems() { classicMenuItems = previous; }
+    } restore{std::exchange(classicMenuItems, items)};
     originalDoClassicMenu(view, contextMenu, menu, point, items);
+}
+
+std::optional<ExplorerSelection> ClassicMenuSelection(HWND owner, HWND& explorerWindow) {
+    if (currentDialog && currentDialog->Owns(owner)) {
+        if (!currentDialog->Enabled()) return std::nullopt;
+        auto item = SingleFileSystemItem(classicMenuItems);
+        if (item) return ExplorerSelection{item->parent_path(), std::move(*item)};
+        return std::nullopt;
+    }
+    if (!explorerProcess) return std::nullopt;
+    const auto root = GetAncestor(owner, GA_ROOT);
+    if (!WindowHasClass(root, L"CabinetWClass")) return std::nullopt;
+    const auto shell = ActiveShellView(root);
+    HWND viewWindow{};
+    if (!shell || FAILED(shell->GetWindow(&viewWindow)) || viewWindow != owner) return std::nullopt;
+    auto selection = ViewSelection(shell);
+    const auto item = SingleFileSystemItem(classicMenuItems);
+    if (!selection || !item || CompareNames(selection->item.native(), item->native()) != CSTR_EQUAL) return std::nullopt;
+    explorerWindow = root;
+    return selection;
+}
+
+std::wstring ClassicMenuLabel(std::wstring text) {
+    if (const auto tab = text.find(L'\t'); tab != std::wstring::npos) text.resize(tab);
+    std::erase(text, L'&');
+    return text;
+}
+
+UINT ClassicMenuPosition(HMENU menu, bool dialog) {
+    // Shell strings used by the pintohomefile and pintohome verbs.
+    const auto shell = GetModuleHandleW(L"shell32.dll");
+    wchar_t favorites[256]{}, quickAccess[256]{};
+    LoadStringW(shell, 51608, favorites, ARRAYSIZE(favorites));
+    LoadStringW(shell, 51601, quickAccess, ARRAYSIZE(quickAccess));
+    const auto fileAnchor = ClassicMenuLabel(favorites);
+    const auto folderAnchor = ClassicMenuLabel(quickAccess);
+    const int count = GetMenuItemCount(menu);
+    for (int i = 0; i < count; ++i) {
+        wchar_t label[256]{};
+        MENUITEMINFOW info{};
+        info.cbSize = sizeof(info);
+        info.fMask = MIIM_FTYPE | MIIM_STRING;
+        info.dwTypeData = label;
+        info.cch = ARRAYSIZE(label);
+        if (!GetMenuItemInfoW(menu, i, TRUE, &info)) continue;
+        if (info.fType & MFT_SEPARATOR) {
+            // File dialogs can put their standalone Select action above the file commands.
+            if (dialog && i == 1) continue;
+            return i;
+        }
+        if (!label[0]) continue;
+        const auto text = ClassicMenuLabel(label);
+        if (CompareNames(text, fileAnchor) == CSTR_EQUAL || CompareNames(text, folderAnchor) == CSTR_EQUAL) return i + 1;
+    }
+    return count;
+}
+
+bool RasterizeCommandSvg(PCWSTR path, int size, void* pixels) {
+    ComPtr<IStream> stream;
+    ComPtr<IWICImagingFactory> imaging;
+    ComPtr<IWICBitmap> bitmap;
+    ComPtr<ID2D1Factory> factory;
+    ComPtr<ID2D1RenderTarget> target;
+    ComPtr<ID2D1DeviceContext5> context;
+    ComPtr<ID2D1SvgDocument> document;
+    const auto properties = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+    if (FAILED(SHCreateStreamOnFileW(path, STGM_READ | STGM_SHARE_DENY_NONE, &stream)) ||
+        FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&imaging))) ||
+        FAILED(imaging->CreateBitmap(size, size, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bitmap)) ||
+        FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf())) ||
+        FAILED(factory->CreateWicBitmapRenderTarget(bitmap.Get(), properties, &target)) || FAILED(target.As(&context)) ||
+        FAILED(context->CreateSvgDocument(stream.Get(), D2D1::SizeF(size, size), &document))) return false;
+    context->BeginDraw();
+    context->Clear(D2D1::ColorF(0, 0));
+    context->DrawSvgDocument(document.Get());
+    return SUCCEEDED(context->EndDraw()) && SUCCEEDED(bitmap->CopyPixels(nullptr, size * sizeof(DWORD),
+        size * size * sizeof(DWORD), static_cast<BYTE*>(pixels)));
+}
+
+bool RasterizeCommandGlyph(HBITMAP bitmap, PinAction action, int size, COLORREF foreground, DWORD* pixels) {
+    const std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObject)>
+        font(CreateFontW(-size, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0,
+                        ANTIALIASED_QUALITY, 0, L"Segoe Fluent Icons"), DeleteObject);
+    const std::unique_ptr<std::remove_pointer_t<HDC>, decltype(&DeleteDC)> dc(CreateCompatibleDC(nullptr), DeleteDC);
+    if (!font || !dc || !SelectObject(dc.get(), bitmap) || !SelectObject(dc.get(), font.get())) return false;
+    std::fill_n(pixels, size * size, 0);
+    SetBkMode(dc.get(), TRANSPARENT);
+    SetTextColor(dc.get(), RGB(255, 255, 255));
+    RECT bounds{0, 0, size, size};
+    if (!DrawTextW(dc.get(), CommandGlyph(action), 1, &bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX)) return false;
+    GdiFlush();
+    for (auto& pixel : std::span(pixels, size * size)) {
+        const DWORD alpha = pixel & 0xff;
+        pixel = (alpha << 24) | ((GetRValue(foreground) * alpha / 255) << 16) |
+                ((GetGValue(foreground) * alpha / 255) << 8) | (GetBValue(foreground) * alpha / 255);
+    }
+    return true;
+}
+
+HBITMAP ClassicMenuIcon(HWND owner, PinAction action) {
+    const int size = std::clamp(MulDiv(16, GetDpiForWindow(owner), 96), 16, 64);
+    DWORD light = 1, length = sizeof(light);
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &length);
+    const bool highContrast = HighContrastCommands();
+    const auto color = highContrast ? GetSysColor(COLOR_MENUTEXT) : light ? RGB(0, 0, 0) : RGB(255, 255, 255);
+    auto key = std::tuple(CommandIconAsset(action, !light, highContrast), action, size, color);
+    using Bitmap = std::unique_ptr<std::remove_pointer_t<HBITMAP>, decltype(&DeleteObject)>;
+    static std::mutex mutex;
+    static std::map<decltype(key), Bitmap> icons;
+    {
+        const std::scoped_lock lock(mutex);
+        if (const auto found = icons.find(key); found != icons.end()) return found->second.get();
+    }
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), size, -size, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    void* pixels{};
+    Bitmap bitmap(CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels, nullptr, 0), DeleteObject);
+    if (!bitmap || (!RasterizeCommandSvg(std::get<0>(key).c_str(), size, pixels) &&
+                    !RasterizeCommandGlyph(bitmap.get(), action, size, color, static_cast<DWORD*>(pixels)))) return nullptr;
+    const std::scoped_lock lock(mutex);
+    return icons.try_emplace(std::move(key), std::move(bitmap)).first->second.get();
 }
 
 UINT ShowClassicMenuHook(HMENU menu, HWND owner, POINT point, bool first, bool second, int flags) {
     const auto show = [&] { return originalShowClassicMenu(menu, owner, point, first, second, flags); };
-    if (!dialogMenuSelection || !currentDialog || !currentDialog->Enabled() || !menu || !nativePinStore ||
-        !WindowHasClass(owner, L"SHELLDLL_DefView") || !currentDialog->Owns(owner)) return show();
-    const auto& selection = *dialogMenuSelection;
+    if (!classicMenuEnabled.load(std::memory_order_relaxed) || !classicMenuItems || !menu || !nativePinStore ||
+        !WindowHasClass(owner, L"SHELLDLL_DefView")) return show();
+    HWND explorerWindow{};
+    std::optional<ExplorerSelection> selection;
     auto action = PinAction::Pin;
+    HBITMAP icon{};
+    UINT position{};
     try {
-        const auto names = indicatorPins.Snapshot(*nativePinStore, selection.folder);
-        if (names && names->contains(selection.item.filename().native())) action = PinAction::Unpin;
+        selection = ClassicMenuSelection(owner, explorerWindow);
+        if (!selection) return show();
+        const auto names = indicatorPins.Snapshot(*nativePinStore, selection->folder);
+        if (names && names->contains(selection->item.filename().native())) action = PinAction::Unpin;
+        position = ClassicMenuPosition(menu, !explorerWindow);
+        icon = ClassicMenuIcon(owner, action);
     } catch (...) { return show(); }
     UINT command = 0xfffe;
     while (command >= 0xff00 && GetMenuState(menu, command, MF_BYCOMMAND) != static_cast<UINT>(-1)) --command;
     if (command < 0xff00) return show();
     const auto text = LocalizedPinText(GetUserDefaultUILanguage());
-    if (!AppendMenuW(menu, MF_STRING, command, action == PinAction::Pin ? text.pin : text.unpin)) return show();
+    MENUITEMINFOW entry{};
+    entry.cbSize = sizeof(entry);
+    entry.fMask = MIIM_STRING | MIIM_ID | MIIM_BITMAP;
+    entry.wID = command;
+    entry.dwTypeData = const_cast<PWSTR>(action == PinAction::Pin ? text.pin : text.unpin);
+    entry.hbmpItem = icon;
+    if (!InsertMenuItemW(menu, position, TRUE, &entry)) return show();
     const UINT picked = show();
     RemoveMenu(menu, command, MF_BYCOMMAND);
     if (picked != command) return picked;
     try {
-        QueueModuleWork([store = *nativePinStore, selection, action] {
+        QueueModuleWork([store = *nativePinStore, selection = std::move(*selection), action, explorerWindow] {
             try {
                 if (!ApplyPinAction(store, selection, action)) return;
                 indicatorPins.Invalidate(selection.folder);
                 SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, selection.folder.c_str(), nullptr);
+                if (explorerWindow) PostCommandUpdate(explorerWindow);
             } catch (...) {}
         });
     } catch (...) {}
@@ -3268,7 +3417,7 @@ void StopClassicDialogIndicators() noexcept try {
                        reinterpret_cast<PCWSTR>(ClassicDialogIndicatorSubclass), &retained);
 }
 
-bool HookDialogViews(HMODULE shell) {
+bool HookClassicMenus(HMODULE shell) {
     const WindhawkUtils::SYMBOL_HOOK hooks[]{
         {{L"private: void __cdecl CDefView::DoClassicMenu(struct IContextMenu *,struct HMENU__ *,struct tagPOINT const &,struct IShellItemArray *)"},
          &originalDoClassicMenu, DoClassicMenuHook, true},
@@ -3555,9 +3704,9 @@ bool EnsureShellFeatures(bool initial) {
     ownedStorage = storage.release();
     ownedShell = shell.release();
     indicatorHooksReady = HookNativeIndicator(*native);
-    const bool ready = HookDialogViews(ownedShell) && (initial || Wh_ApplyHookOperations());
+    const bool ready = HookClassicMenus(ownedShell) && (initial || Wh_ApplyHookOperations());
     dialogShellReady = ready;
-    if (!ready) Wh_Log(L"Compatible file dialog view or menu functions are unavailable");
+    if (!ready) Wh_Log(L"Compatible classic context menu functions are unavailable");
     return ready || (initial && explorerProcess);
 }
 #endif
@@ -3576,6 +3725,7 @@ void Wh_ModBeforeUninit() {
     dialogApiActive = false;
     dialogKinds = 0;
     indicatorEnabled = false;
+    classicMenuEnabled = false;
     StopClassicDialogIndicators();
     { const std::scoped_lock lock(shellHooksMutex, dialogHookMutex); }
     if (explorerProcess) BeginStopNativeCommands();
@@ -3595,6 +3745,7 @@ BOOL Wh_ModSettingsChanged(BOOL* reload) {
     *reload = explorerProcess && (next.contextMenu != settings.contextMenu || next.commandBar != settings.commandBar);
     if (!*reload) {
         dialogKinds = next.dialogs;
+        classicMenuEnabled = next.classicMenu;
         settings = next;
         if (indicatorEnabled.exchange(next.indicator, std::memory_order_relaxed) != next.indicator) {
             if (explorerProcess) RedrawExplorerItemIcons();
@@ -3613,6 +3764,7 @@ BOOL Wh_ModInit() {
     settings = ReadSettings();
     dialogKinds = settings.dialogs;
     indicatorEnabled = settings.indicator;
+    classicMenuEnabled = settings.classicMenu;
     if (explorerProcess && !EnsureShellFeatures(true)) return FALSE;
     if (!PrepareFileDialogs() && !explorerProcess) return FALSE;
     if (explorerProcess) PrepareNativeCommands(settings.contextMenu, settings.commandBar);
