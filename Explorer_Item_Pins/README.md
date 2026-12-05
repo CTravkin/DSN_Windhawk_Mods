@@ -10,7 +10,7 @@ Explorer Item Pins keeps selected files and folders at the top of their parent f
 | :---: | :---: |
 
 - **Pin and unpin.** Commands are available in the modern and classic context menus and on the File Explorer command bar.
-- **Supported windows.** Pins are available by default in File Explorer, standard Open and Save dialogs, and the modern folder picker.
+- **File dialogs.** File Explorer pins also appear by default in standard Open and Save dialogs and in the modern folder picker.
 - **Sort and group.** Pins stay at the top in either sort direction. With grouping on, they appear in the first group, **Pinned**. Explorer's sorting still applies within the group.
 - **Pin indicator.** A pushpin appears at the upper-right corner of the file or folder icon. It follows the icon size and works with thumbnails, lists, details, tiles and content view.
 - **Interface languages.** English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
