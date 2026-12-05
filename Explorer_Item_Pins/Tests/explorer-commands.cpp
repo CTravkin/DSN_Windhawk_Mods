@@ -1104,6 +1104,36 @@ void VerifyIndicator(const fs::path& root) {
 }
 }
 
+namespace {
+
+void VerifyClassicMenuPlacement() {
+    const auto shell = GetModuleHandleW(L"shell32.dll");
+    wchar_t favorites[256]{}, quickAccess[256]{}, pinToStart[256]{}, unpinFromStart[256]{};
+    Require(LoadStringW(shell, 51608, favorites, ARRAYSIZE(favorites)) &&
+            LoadStringW(shell, 51601, quickAccess, ARRAYSIZE(quickAccess)) &&
+            LoadStringW(shell, 51606, pinToStart, ARRAYSIZE(pinToStart)) &&
+            LoadStringW(shell, 51609, unpinFromStart, ARRAYSIZE(unpinFromStart)), "load the localized Shell menu labels");
+    const auto check = [](std::initializer_list<PCWSTR> items, bool dialog, UINT expected) {
+        const std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&DestroyMenu)> menu(CreatePopupMenu(), DestroyMenu);
+        Require(menu != nullptr, "create classic menu fixture");
+        UINT command = 1;
+        for (const auto* item : items) {
+            Require(AppendMenuW(menu.get(), item ? MF_STRING : MF_SEPARATOR, item ? command++ : 0, item),
+                    "populate classic menu fixture");
+        }
+        Require(explorer_item_pins::ClassicMenuPosition(menu.get(), dialog) == expected, "place the pin command after the preferred anchor");
+    };
+    check({L"Open", favorites, L"Compatibility", pinToStart, nullptr, L"Properties"}, false, 4);
+    check({L"Open", quickAccess, unpinFromStart, nullptr, L"Properties"}, false, 3);
+    check({L"Open", favorites, nullptr, pinToStart, L"Properties"}, false, 4);
+    check({L"Open", favorites, L"Open with", nullptr, L"Properties"}, false, 2);
+    check({L"Open", quickAccess, L"Open with", nullptr, L"Properties"}, false, 2);
+    check({L"Select", nullptr, L"Open", L"Open with", nullptr, L"Properties"}, true, 4);
+    std::cout << "PASS classic menu placement after Start, Favorites or Quick Access, and upper group fallback\n";
+}
+
+}  // namespace
+
 int wmain(int argc, wchar_t** argv) {
     if (argc != 3) return 2;
     if (FAILED(OleInitialize(nullptr))) return 3;
@@ -1112,6 +1142,7 @@ int wmain(int argc, wchar_t** argv) {
         Require(explorer_item_pins::moduleWork.Start(), "start the module's background work queue");
         const std::wstring_view mode(argv[2]);
         if (mode == L"commands") {
+            VerifyClassicMenuPlacement();
             VerifyCommands(argv[1]);
             std::cout << "PASS native Explorer selection, pin and unpin, rename, replacement, copy and move\n";
             VerifyFolderSnapshots(argv[1]);

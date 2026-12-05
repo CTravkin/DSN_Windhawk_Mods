@@ -7,7 +7,7 @@
 // @description:de-DE Heftet Dateien und Ordner im Datei-Explorer und in Dialogfeldern an
 // @description:pt-BR Fixa arquivos e pastas no Explorador de Arquivos e nas caixas de diálogo
 // @description:zh-CN 在文件资源管理器和对话框中固定文件和文件夹
-// @version         1.3.1
+// @version         1.3.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -20,7 +20,7 @@
 // @architecture    x86-64
 // @compilerOptions -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -luuid -lgdi32 -lcomctl32 -ladvapi32 -ld2d1
 // ==/WindhawkMod==
-// Build: 41
+// Build: 42
 
 // ==WindhawkModReadme==
 /*
@@ -2876,6 +2876,49 @@ bool IsStorageCode(HMODULE storage, const auto address) {
     return frame && WindhawkUtils::HookSymbols(frame, explorerFrameDllHooks, std::size(explorerFrameDllHooks)) ? paint : nullptr;
 }
 
+std::wstring ClassicMenuLabel(std::wstring text) {
+    if (const auto tab = text.find(L'\t'); tab != std::wstring::npos) text.resize(tab);
+    std::erase(text, L'&');
+    return text;
+}
+
+UINT ClassicMenuPosition(HMENU menu, bool dialog) {
+    // Shell strings for Start, Favorites, and Quick Access commands.
+    const auto shell = GetModuleHandleW(L"shell32.dll");
+    const auto shellLabel = [shell](UINT id) {
+        wchar_t label[256]{};
+        LoadStringW(shell, id, label, ARRAYSIZE(label));
+        return ClassicMenuLabel(label);
+    };
+    const auto pinToStart = shellLabel(51606);
+    const auto unpinFromStart = shellLabel(51609);
+    const auto favorites = shellLabel(51608);
+    const auto quickAccess = shellLabel(51601);
+    const int count = GetMenuItemCount(menu);
+    int upperGroupEnd = count;
+    int homePosition = count;
+    for (int i = 0; i < count; ++i) {
+        wchar_t label[256]{};
+        MENUITEMINFOW info{};
+        info.cbSize = sizeof(info);
+        info.fMask = MIIM_FTYPE | MIIM_STRING;
+        info.dwTypeData = label;
+        info.cch = ARRAYSIZE(label);
+        if (!GetMenuItemInfoW(menu, i, TRUE, &info)) continue;
+        if (info.fType & MFT_SEPARATOR) {
+            // File dialogs can put their standalone Select action above the file commands.
+            if (upperGroupEnd == count && !(dialog && i == 1)) upperGroupEnd = i;
+            continue;
+        }
+        if (!label[0]) continue;
+        const auto text = ClassicMenuLabel(label);
+        if (CompareNames(text, pinToStart) == CSTR_EQUAL || CompareNames(text, unpinFromStart) == CSTR_EQUAL) return i + 1;
+        if (i < upperGroupEnd && homePosition == count &&
+            (CompareNames(text, favorites) == CSTR_EQUAL || CompareNames(text, quickAccess) == CSTR_EQUAL)) homePosition = i + 1;
+    }
+    return std::min(homePosition, upperGroupEnd);
+}
+
 #ifndef EXPLORER_ITEM_PINS_TEST
 RunViewSort nativeSortOriginal = nullptr;
 CompareViewItems nativeCompareOriginal = nullptr;
@@ -3148,41 +3191,6 @@ std::optional<ExplorerSelection> ClassicMenuSelection(HWND owner, HWND& explorer
     if (!selection || !item || CompareNames(selection->item.native(), item->native()) != CSTR_EQUAL) return std::nullopt;
     explorerWindow = root;
     return selection;
-}
-
-std::wstring ClassicMenuLabel(std::wstring text) {
-    if (const auto tab = text.find(L'\t'); tab != std::wstring::npos) text.resize(tab);
-    std::erase(text, L'&');
-    return text;
-}
-
-UINT ClassicMenuPosition(HMENU menu, bool dialog) {
-    // Shell strings used by the pintohomefile and pintohome verbs.
-    const auto shell = GetModuleHandleW(L"shell32.dll");
-    wchar_t favorites[256]{}, quickAccess[256]{};
-    LoadStringW(shell, 51608, favorites, ARRAYSIZE(favorites));
-    LoadStringW(shell, 51601, quickAccess, ARRAYSIZE(quickAccess));
-    const auto fileAnchor = ClassicMenuLabel(favorites);
-    const auto folderAnchor = ClassicMenuLabel(quickAccess);
-    const int count = GetMenuItemCount(menu);
-    for (int i = 0; i < count; ++i) {
-        wchar_t label[256]{};
-        MENUITEMINFOW info{};
-        info.cbSize = sizeof(info);
-        info.fMask = MIIM_FTYPE | MIIM_STRING;
-        info.dwTypeData = label;
-        info.cch = ARRAYSIZE(label);
-        if (!GetMenuItemInfoW(menu, i, TRUE, &info)) continue;
-        if (info.fType & MFT_SEPARATOR) {
-            // File dialogs can put their standalone Select action above the file commands.
-            if (dialog && i == 1) continue;
-            return i;
-        }
-        if (!label[0]) continue;
-        const auto text = ClassicMenuLabel(label);
-        if (CompareNames(text, fileAnchor) == CSTR_EQUAL || CompareNames(text, folderAnchor) == CSTR_EQUAL) return i + 1;
-    }
-    return count;
 }
 
 bool RasterizeCommandSvg(PCWSTR path, int size, void* pixels) {
