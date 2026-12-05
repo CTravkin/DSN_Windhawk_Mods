@@ -39,18 +39,19 @@ This edition is based on [caotu2005's original mod](https://github.com/caotu2005
 
 <p align="center"><img src="Assets/Previews/settings.png" alt="Modern Run Settings open to Personalization"></p>
 
-Shared options are available in both Modern Run Settings and Windhawk. In-app settings apply to the current user. Changing an option in Windhawk replaces the in-app choice for that option.
+Shared options are available in both Modern Run Settings and Windhawk. In-app settings apply to the current user. Changing an option in Windhawk replaces the in-app choice for that option. Some changes, including dialog width and font size, take effect the next time Run opens.
 
 ### Personalization
 
-- Choose a built-in theme, follow the Windows color mode or pick light or dark, and select the default icons or **Windows (Fluent)**.
-- Adjust the background color, opacity, and corner radii for panels and highlighted rows. Use a PNG, JPEG, BMP, WebP, or animated GIF as the background (up to 25 MB).
-- Set the border color. Window borders can use the theme, follow Windows, or be turned off. The standard context menu also has its own border setting and can inherit the window border.
+- Choose a built-in theme and follow the Windows color mode or pick light or dark. The dialog uses Windows Fluent icons.
+- Adjust the background color, opacity, and corner radii for panels and highlighted rows. The default opacity is 60%. Use a PNG, JPEG, BMP, WebP, or animated GIF as the background (up to 25 MB).
+- Set the border color. Window borders can use the theme, follow Windows, or be turned off.
+- The optional **macOS 27** style adds macOS-style window controls. The Run dialog supports a Liquid Glass background with an adjustable tint.
 
 ### Layout and position
 
 - Choose a layout, set the window position, and optionally remember it. Width can follow the layout or use **Narrow**, **Wide**, or a custom value. Adjust the window height, font size, and interface scale separately.
-- Hide **Browse**, **Run**, **Close**, or **Settings** in any layout. Hidden actions move to the right-click menu, which has **Standard** and **Windows (Fluent)** styles.
+- Hide **Browse**, **Run**, **Close**, or **Settings** in any layout. Hidden actions move to the right-click menu, which uses the **Windows (Fluent)** style.
 
 ### Behavior
 

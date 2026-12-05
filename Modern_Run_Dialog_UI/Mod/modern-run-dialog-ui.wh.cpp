@@ -1,9 +1,10 @@
 // ==WindhawkMod==
 // @id              modern-run-dialog-ui
-// @name Modern Run Dialog UI
+// @name            Modern Run Dialog UI For Windows 10 & 11
+// @name:vi-VN      Giao diện Hộp thoại Run Hiện đại cho Windows 10 & 11
 // @description Replaces Run (Win + R) and the Run new task dialog in Task Manager, adding themes, history, suggestions, and custom commands
 // @description:ru-RU Заменяет окно «Выполнить» (Win + R) и диалог запуска новой задачи в Диспетчере задач, добавляя темы, историю, подсказки и собственные команды
-// @description:vi-VN Thay thế hộp thoại Chạy (Win + R) và Chạy tác vụ mới trong Trình quản lý Tác vụ, bổ sung chủ đề, lịch sử, gợi ý và lệnh tùy chỉnh
+// @description:vi-VN Thay hộp thoại Run (Win + R) và Tạo tác vụ mới trong Task Manager bằng giao diện hiện đại với 13 chủ đề, lịch sử lệnh, gợi ý ứng dụng và bí danh tùy chỉnh.
 // @description:zh-CN 替换“运行”（Win + R）和任务管理器中的“运行新任务”对话框，添加主题、历史记录、建议和自定义命令
 // @description:zh-TW 取代「執行」（Win + R）和工作管理員的「執行新工作」對話方塊，新增佈景主題、歷程記錄、建議與自訂命令
 // @description:ja-JP 「ファイル名を指定して実行」（Win + R）とタスク マネージャーの「新しいタスクを実行する」を置き換え、テーマ、履歴、候補、カスタム コマンドを追加します
@@ -22,38 +23,38 @@
 // @description:tr-TR Çalıştır (Win + R) ve Görev Yöneticisi’ndeki Yeni görev çalıştır pencerelerinin yerine geçerek temalar, geçmiş, öneriler ve özel komutlar ekler
 // @description:hi-IN रन (Win + R) और कार्य प्रबंधक के «नया कार्य चलाएँ» संवाद की जगह थीम, इतिहास, सुझाव और कस्टम कमांड वाला संवाद देता है
 // @description:ar يستبدل نافذة «تشغيل» (Win + R) ومربع حوار «تشغيل مهمة جديدة» في إدارة المهام ويضيف نُسقًا وسجلًا واقتراحات وأوامر مخصصة
-// @version         6.10.16
-// @author          caotu2005, CTravkin
+// @version         7.0.1.0
+// @author          caotu2005
 // @github          https://github.com/caotu2005
 // @include         explorer.exe
 // @include         Taskmgr.exe
 // @include         windhawk.exe
 // @compilerOptions -ldwmapi -lgdi32 -luser32 -lshell32 -lshlwapi -lcomctl32 -lversion -limm32 -lcomdlg32 -ld2d1 -ldwrite -ladvapi32 -lole32 -luuid -lwindowscodecs -lruntimeobject -loleaut32
 // ==/WindhawkMod==
-// Build: 66
+// Build: 72
 
 // ==WindhawkModReadme==
 /*
 # Modern Run Dialog UI
 
-**English** · [Tiếng Việt](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Modern_Run_Dialog_UI/README.vi.md) · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Modern_Run_Dialog_UI/README.ru.md)
+**English** · [Tiếng Việt](https://github.com/caotu2k5/windhawk-mods-resources/blob/modernrunresources/README-vi.md) · [Русский](https://github.com/caotu2k5/windhawk-mods-resources/blob/modernrunresources/README-ru.md)
 
 Modern Run Dialog UI replaces the Windows **Run** dialog (**Win + R**) and **Run new task** in Task Manager with a customizable launcher for apps, files, and commands.
 
 ## Layouts and themes
 
-| **Classic** | [![Classic · Windows 11 Blur](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/classic-history.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/classic-history.png) | [![Classic · Warm Paper](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/classic-idle.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/classic-idle.png) |
+| **Classic** | [![Classic · Windows 11 Blur](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/classic-history.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/classic-history.png) | [![Classic · Warm Paper](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/classic-idle.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/classic-idle.png) |
 | :--- | :---: | :---: |
 | | Windows 11 Blur | Warm Paper |
-| | | [![Classic · Dracula Velvet](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/classic-elevation.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/classic-elevation.png) |
+| | | [![Classic · Dracula Velvet](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/classic-elevation.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/classic-elevation.png) |
 | | | Dracula Velvet |
-| **Compact Mini-Pill** | [![Compact Mini-Pill · Fluent Solid](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/pill-history.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/pill-history.png) | [![Compact Mini-Pill · Liquid Glass](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/pill-idle.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/pill-idle.png) |
+| **Compact Mini-Pill** | [![Compact Mini-Pill · Fluent Solid](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/pill-history.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/pill-history.png) | [![Compact Mini-Pill · Liquid Glass](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/pill-idle.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/pill-idle.png) |
 | | Fluent Solid | Liquid Glass |
-| | | [![Compact Mini-Pill · Emerald Slate](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/pill-minimal.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/pill-minimal.png) |
+| | | [![Compact Mini-Pill · Emerald Slate](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/pill-minimal.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/pill-minimal.png) |
 | | | Emerald Slate |
-| **Fluent** | [![Fluent · Catppuccin Mocha](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/fluent-history.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/fluent-history.png) | [![Fluent · Windows 11 Mica](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/fluent-idle.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/fluent-idle.png) |
+| **Fluent** | [![Fluent · Catppuccin Mocha](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/fluent-history.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/fluent-history.png) | [![Fluent · Windows 11 Mica](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/fluent-idle.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/fluent-idle.png) |
 | | Catppuccin Mocha | Windows 11 Mica |
-| | | [![Fluent · Nord Frost](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/fluent-elevation.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/fluent-elevation.png) |
+| | | [![Fluent · Nord Frost](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/Thumbnails/fluent-elevation.png)](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/fluent-elevation.png) |
 | | | Nord Frost |
 
 ## Features
@@ -65,20 +66,20 @@ Modern Run Dialog UI replaces the Windows **Run** dialog (**Win + R**) and **Run
 
 ## Settings
 
-![Modern Run Settings open to Personalization](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Modern_Run_Dialog_UI/Assets/Previews/settings.png)
+![Modern Run Settings open to Personalization](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54f4516e04e6fb859c5b0a6bef61982abe2ff5a7/Modern_Run_Dialog_UI/Assets/Previews/settings.png)
 
 Shared options are available in both Modern Run Settings and Windhawk. In-app settings apply to the current user. Changing an option in Windhawk replaces the in-app choice for that option.
 
 ### Personalization
 
-- Choose a built-in theme, follow the Windows color mode or pick light or dark, and select the default icons or **Windows (Fluent)**.
+- Choose a built-in theme and follow the Windows color mode or pick light or dark.
 - Adjust the background color, opacity, and corner radii for panels and highlighted rows. Use a PNG, JPEG, BMP, WebP, or animated GIF as the background (up to 25 MB).
-- Set the border color. Window borders can use the theme, follow Windows, or be turned off. The standard context menu also has its own border setting and can inherit the window border.
+- Set the border color. Window borders can use the theme, follow Windows, or be turned off.
 
 ### Layout and position
 
 - Choose a layout, set the window position, and optionally remember it. Width can follow the layout or use **Narrow**, **Wide**, or a custom value. Adjust the window height, font size, and interface scale separately.
-- Hide **Browse**, **Run**, **Close**, or **Settings** in any layout. Hidden actions move to the right-click menu, which has **Standard** and **Windows (Fluent)** styles.
+- Hide **Browse**, **Run**, **Close**, or **Settings** in any layout. Hidden actions move to the right-click menu.
 
 ### Behavior
 
@@ -89,6 +90,10 @@ Shared options are available in both Modern Run Settings and Windhawk. In-app se
 ### Display language
 
 Follow the Windows display language or choose Arabic, Chinese (Simplified or Traditional), Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Malay, Polish, Portuguese (Brazil), Russian, Spanish, Thai, Turkish, Ukrainian, or Vietnamese.
+
+### Experimental
+
+- **macOS 27 Theme (Experimental)**: An optional, unofficial experimental UI mode available in the **Experimental** tab. It restyles the Run dialog and Modern Run Settings with macOS-style traffic-light controls, **Default Blur** or **Liquid Glass** (with an adjustable Clear-to-Tinted slider, 20% by default), and optional **San Francisco (SF Pro)** font detection. Because this feature is experimental and not an official theme, appearance and behavior may change in future updates.
 
 ## Platforms
 
@@ -107,9 +112,14 @@ Press **Win + R** to open Modern Run in place of the classic Run dialog. Type a 
 
 Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
 
+## Credits
+
+- **Author**: [caotu2005](https://github.com/caotu2005)
+- **Co-author**: [CTravkin](https://github.com/CTravkin)
+
 ## Links
 
-- [Original mod source by caotu2005](https://github.com/caotu2005/windhawk-mods/blob/modernrunui/mods/modern-run-dialog-ui.wh.cpp)
+- [Original mod source by caotu2005](https://github.com/caotu2005/windhawk-mods/blob/5d67700cbed7af01591ac3a87f39d054892c1313/mods/modern-run-dialog-ui.wh.cpp)
 - [DSN Windhawk Mods](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/README.md)
 */
 // ==/WindhawkModReadme==
@@ -120,7 +130,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - themePreset: windows_blur
     $name: "Theme"
     $name:ru-RU: "Тема"
-    $name:vi-VN: "Chủ đề"
+    $name:vi-VN: "Chủ đề giao diện"
     $name:zh-CN: "主题"
     $name:zh-TW: "佈景主題"
     $name:ja-JP: "テーマ"
@@ -141,7 +151,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "النسق"
     $description: "A preset of colors, background, and corner radius"
     $description:ru-RU: "Готовое сочетание цветов, фона и скругления углов"
-    $description:vi-VN: "Bộ màu, nền và bán kính bo góc có sẵn"
+    $description:vi-VN: "Chọn bộ màu, hình nền và độ bo góc có sẵn"
     $description:zh-CN: "预设配色、背景与圆角半径"
     $description:zh-TW: "預設的配色、背景與圓角半徑"
     $description:ja-JP: "配色、背景、角の丸みをまとめたプリセット"
@@ -190,18 +200,18 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - custom: Свои цвета и радиус углов
     $options:vi-VN:
     - windows_blur: Windows 11 Blur (Mặc định khuyên dùng)
-    - liquid_glass: Liquid Glass (Kính khúc xạ)
-    - mica_alt: Windows 11 Mica (Mica gốc dịu nhẹ)
-    - fluent_solid: Fluent Solid (Dạng viên nang đục của Windows 11)
-    - classic_win11: Classic Win11 (Góc bo nhẹ và viền mảnh)
-    - midnight_oled: Midnight OLED (Đen sâu)
-    - nord_frost: Nord Frost (Xám đá và xanh băng)
-    - catppuccin_mocha: Catppuccin Mocha (Nền tối ấm và tím oải hương)
-    - dracula_velvet: Dracula Velvet (Tím mận đậm và tím sáng)
-    - rose_pine: Rosé Pine (Chạng vạng và vàng hồng)
-    - emerald_slate: Emerald Slate (Xanh rừng đậm và xanh bạc hà)
-    - warm_paper: Warm Paper (Trắng ngà dịu)
-    - custom: Tùy chỉnh màu và độ bo góc
+    - liquid_glass: Liquid Glass (Kính trong suốt khúc xạ)
+    - mica_alt: Windows 11 Mica (Bề mặt Mica mềm mại)
+    - fluent_solid: Fluent Solid (Nền đặc Win11 hiện đại)
+    - classic_win11: Classic Win11 (Bo góc nhẹ, viền tinh giản)
+    - midnight_oled: Midnight OLED (Đen sâu tiết kiệm pin)
+    - nord_frost: Nord Frost (Xám Bắc Âu viền băng)
+    - catppuccin_mocha: Catppuccin Mocha (Tối dịu viền oải hương)
+    - dracula_velvet: Dracula Velvet (Tím than viền tím sáng)
+    - rose_pine: Rosé Pine (Tối trầm viền hồng vàng)
+    - emerald_slate: Emerald Slate (Xanh rừng sâu viền ngọc)
+    - warm_paper: Warm Paper (Nền giấy sáng dịu mắt)
+    - custom: Tự tùy chỉnh màu & bo góc (Custom)
     $options:zh-CN:
     - windows_blur: Windows 11 Blur (推荐的默认主题)
     - liquid_glass: Liquid Glass (折射玻璃)
@@ -457,7 +467,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - colorMode: auto
     $name: "Color Mode"
     $name:ru-RU: "Цветовой режим"
-    $name:vi-VN: "Chế độ màu"
+    $name:vi-VN: "Chế độ Sáng / Tối"
     $name:zh-CN: "颜色模式"
     $name:zh-TW: "色彩模式"
     $name:ja-JP: "カラーモード"
@@ -478,7 +488,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "وضع الألوان"
     $description: "Follows Windows settings or a manually selected mode"
     $description:ru-RU: "Соответствие настройкам Windows или выбор вручную"
-    $description:vi-VN: "Dùng chế độ màu của Windows hoặc chọn thủ công"
+    $description:vi-VN: "Tự động theo giao diện Sáng/Tối của Windows hoặc chọn cố định"
     $description:zh-CN: "跟随 Windows 设置，也可手动选择模式"
     $description:zh-TW: "依 Windows 設定，或手動選擇模式"
     $description:ja-JP: "Windows の設定に従うか、モードを手動で選択"
@@ -506,9 +516,9 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - dark: Темный
     - light: Светлый
     $options:vi-VN:
-    - auto: Tự động
-    - dark: Tối
-    - light: Sáng
+    - auto: Tự động theo Windows
+    - dark: Giao diện Tối (Dark)
+    - light: Giao diện Sáng (Light)
     $options:zh-CN:
     - auto: 自动
     - dark: 深色
@@ -581,116 +591,10 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - auto: تلقائي
     - dark: داكن
     - light: فاتح
-  - iconSet: default
-    $name: "Icons"
-    $name:ru-RU: "Иконки"
-    $name:vi-VN: "Biểu tượng"
-    $name:zh-CN: "图标"
-    $name:zh-TW: "圖示"
-    $name:ja-JP: "アイコン"
-    $name:ko-KR: "아이콘"
-    $name:th-TH: "ไอคอน"
-    $name:id-ID: "Ikon"
-    $name:ms-MY: "Ikon"
-    $name:fr-FR: "Icônes"
-    $name:de-DE: "Symbole"
-    $name:es-ES: "Iconos"
-    $name:pt-BR: "Ícones"
-    $name:it-IT: "Icone"
-    $name:uk-UA: "Піктограми"
-    $name:pl-PL: "Ikony"
-    $name:nl-NL: "Pictogrammen"
-    $name:tr-TR: "Simgeler"
-    $name:hi-IN: "आइकन"
-    $name:ar: "الأيقونات"
-    $description: "Icon set for the window and context menu"
-    $description:ru-RU: "Набор значков для окна и контекстного меню"
-    $description:vi-VN: "Bộ biểu tượng cho cửa sổ và menu ngữ cảnh"
-    $description:zh-CN: "窗口和上下文菜单的图标组"
-    $description:zh-TW: "視窗與快顯功能表使用的圖示組"
-    $description:ja-JP: "ウィンドウとコンテキスト メニューで使用するアイコン"
-    $description:ko-KR: "창과 상황에 맞는 메뉴에 사용할 아이콘 모음"
-    $description:th-TH: "ชุดไอคอนสำหรับหน้าต่างและเมนูบริบท"
-    $description:id-ID: "Set ikon untuk jendela dan menu konteks"
-    $description:ms-MY: "Set ikon untuk tetingkap dan menu konteks"
-    $description:fr-FR: "Jeu d’icônes de la fenêtre et du menu contextuel"
-    $description:de-DE: "Symbolsatz für Fenster und Kontextmenü"
-    $description:es-ES: "Conjunto de iconos de la ventana y del menú contextual"
-    $description:pt-BR: "Conjunto de ícones da janela e do menu de contexto"
-    $description:it-IT: "Set di icone per la finestra e il menu di scelta rapida"
-    $description:uk-UA: "Набір піктограм для вікна й контекстного меню"
-    $description:pl-PL: "Zestaw ikon okna i menu kontekstowego"
-    $description:nl-NL: "Pictogrammenset voor het venster en het snelmenu"
-    $description:tr-TR: "Pencere ve bağlam menüsü simgeleri"
-    $description:hi-IN: "विंडो और संदर्भ मेनू के आइकन"
-    $description:ar: "مجموعة أيقونات النافذة وقائمة السياق"
-    $options:
-    - default: Default
-    - windows_fluent: Windows (Fluent)
-    $options:ru-RU:
-    - default: По умолчанию
-    - windows_fluent: Windows (Fluent)
-    $options:vi-VN:
-    - default: Mặc định
-    - windows_fluent: Windows (Fluent)
-    $options:zh-CN:
-    - default: 默认
-    - windows_fluent: Windows (Fluent)
-    $options:zh-TW:
-    - default: 預設
-    - windows_fluent: Windows (Fluent)
-    $options:ja-JP:
-    - default: 既定
-    - windows_fluent: Windows (Fluent)
-    $options:ko-KR:
-    - default: 기본값
-    - windows_fluent: Windows (Fluent)
-    $options:th-TH:
-    - default: ค่าเริ่มต้น
-    - windows_fluent: Windows (Fluent)
-    $options:id-ID:
-    - default: Default
-    - windows_fluent: Windows (Fluent)
-    $options:ms-MY:
-    - default: Lalai
-    - windows_fluent: Windows (Fluent)
-    $options:fr-FR:
-    - default: Par défaut
-    - windows_fluent: Windows (Fluent)
-    $options:de-DE:
-    - default: Standard
-    - windows_fluent: Windows (Fluent)
-    $options:es-ES:
-    - default: Predeterminado
-    - windows_fluent: Windows (Fluent)
-    $options:pt-BR:
-    - default: Padrão
-    - windows_fluent: Windows (Fluent)
-    $options:it-IT:
-    - default: Predefinito
-    - windows_fluent: Windows (Fluent)
-    $options:uk-UA:
-    - default: За замовчуванням
-    - windows_fluent: Windows (Fluent)
-    $options:pl-PL:
-    - default: Domyślne
-    - windows_fluent: Windows (Fluent)
-    $options:nl-NL:
-    - default: Standaard
-    - windows_fluent: Windows (Fluent)
-    $options:tr-TR:
-    - default: Varsayılan
-    - windows_fluent: Windows (Fluent)
-    $options:hi-IN:
-    - default: डिफ़ॉल्ट
-    - windows_fluent: Windows (Fluent)
-    $options:ar:
-    - default: افتراضي
-    - windows_fluent: Windows (Fluent)
   - customBgColor: ""
     $name: "Background Color"
     $name:ru-RU: "Цвет фона"
-    $name:vi-VN: "Màu nền"
+    $name:vi-VN: "Màu nền tùy chỉnh"
     $name:zh-CN: "背景色"
     $name:zh-TW: "背景色彩"
     $name:ja-JP: "背景色"
@@ -711,7 +615,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "لون الخلفية"
     $description: "Color in #RRGGBB format, for example #1E1E24. An empty value uses the theme color"
     $description:ru-RU: "Цвет в формате #RRGGBB, например #1E1E24. Пустое значение использует цвет темы"
-    $description:vi-VN: "Nhập màu theo định dạng #RRGGBB, ví dụ #1E1E24. Để trống để dùng màu của chủ đề"
+    $description:vi-VN: "Mã màu hex (#RRGGBB), ví dụ #1E1E24. Để trống để dùng theo chủ đề đã chọn"
     $description:zh-CN: "使用 #RRGGBB 格式，例如 #1E1E24。留空则使用主题颜色"
     $description:zh-TW: "使用 #RRGGBB 格式，例如 #1E1E24。留白時使用佈景主題的色彩"
     $description:ja-JP: "#RRGGBB 形式で指定します (例: #1E1E24)。空欄の場合はテーマの色を使用します"
@@ -729,7 +633,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $description:nl-NL: "Kleur in de indeling #RRGGBB, bijvoorbeeld #1E1E24. Leeg gebruikt de themakleur"
     $description:tr-TR: "#RRGGBB biçiminde bir renk, örneğin #1E1E24. Boş bırakılırsa tema rengi kullanılır"
     $description:hi-IN: "#RRGGBB फ़ॉर्मैट में रंग, जैसे #1E1E24। फ़ील्ड खाली होने पर थीम का रंग इस्तेमाल होगा"
-    $description:ar: "لون بالتنسيق ‎#RRGGBB‎، مثل ‎#1E1E24‎. يُستخدم لون النسق إذا تُرك الحقل فارغًا"
+    $description:ar: "لون بالتنسيق #RRGGBB، مثل #1E1E24. يُستخدم لون النسق إذا تُرك الحقل فارغًا"
   - customCornerRadius: -1
     $name: "Outer Corner Radius"
     $name:ru-RU: "Радиус внешних углов"
@@ -754,7 +658,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "نصف قطر الزوايا الخارجية"
     $description: "From -1 to 28 px. -1 follows the theme, 0 gives square corners, 14 uses Windows-style corners, and 27 gives a pill shape"
     $description:ru-RU: "От -1 до 28 px; -1 — следование теме, 0 — прямые углы, 14 — стиль Windows, 27 — капсула"
-    $description:vi-VN: "Từ -1 đến 28 px. -1 dùng theo chủ đề, 0 cho góc vuông, 14 bo góc theo kiểu Windows, 27 tạo dạng viên nang"
+    $description:vi-VN: "Từ -1 đến 28 px. -1 = theo chủ đề, 0 = góc vuông, 14 = Win11, 27 = viên thuốc"
     $description:zh-CN: "范围为 -1 至 28 px。-1 跟随主题，0 为直角，14 为 Windows 样式，27 为胶囊形"
     $description:zh-TW: "範圍為 -1 至 28 px。-1 依佈景主題，0 為直角，14 為 Windows 樣式，27 為膠囊形"
     $description:ja-JP: "範囲は -1 ～ 28 px。-1 はテーマに従い、0 は直角、14 は Windows 風の角、27 はカプセル型になります"
@@ -762,17 +666,17 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $description:th-TH: "ตั้งได้ตั้งแต่ -1 ถึง 28 px โดย -1 ใช้ค่าของธีม, 0 เป็นมุมฉาก, 14 เป็นมุมแบบ Windows และ 27 เป็นทรงแคปซูล"
     $description:id-ID: "Antara -1 dan 28 px. -1 mengikuti tema, 0 untuk sudut siku-siku, 14 untuk sudut gaya Windows, dan 27 untuk bentuk kapsul"
     $description:ms-MY: "Antara -1 hingga 28 px. -1 mengikut tema, 0 untuk sudut segi empat, 14 untuk sudut gaya Windows dan 27 untuk bentuk kapsul"
-    $description:fr-FR: "De -1 à 28 px. -1 suit le thème, 0 donne des angles droits, 14 reprend le style Windows et 27 donne une forme de capsule"
-    $description:de-DE: "Von -1 bis 28 px. -1 übernimmt das Design, 0 ergibt rechte Winkel, 14 entspricht dem Windows-Stil und 27 ergibt eine Kapselform"
-    $description:es-ES: "De -1 a 28 px. -1 sigue el tema, 0 da esquinas rectas, 14 usa el estilo de Windows y 27 da forma de cápsula"
-    $description:pt-BR: "De -1 a 28 px. -1 segue o tema, 0 deixa os cantos retos, 14 usa o estilo do Windows e 27 dá formato de cápsula"
-    $description:it-IT: "Da -1 a 28 px. -1 segue il tema, 0 lascia gli angoli retti, 14 usa lo stile di Windows e 27 crea una forma a capsula"
+    $description:fr-FR: "De -1 à 28 px. -1 suit le thème, 0 donne des angles droits, 14 reprend le style Windows et 27 donne une forme de capsule"
+    $description:de-DE: "Von -1 bis 28 px. -1 übernimmt das Design, 0 ergibt rechte Winkel, 14 entspricht dem Windows-Stil und 27 ergibt eine Kapselform"
+    $description:es-ES: "De -1 a 28 px. -1 sigue el tema, 0 da esquinas rectas, 14 usa el estilo de Windows y 27 da forma de cápsula"
+    $description:pt-BR: "De -1 a 28 px. -1 segue o tema, 0 deixa os cantos retos, 14 usa o estilo do Windows e 27 dá formato de cápsula"
+    $description:it-IT: "Da -1 a 28 px. -1 segue il tema, 0 lascia gli angoli retti, 14 usa lo stile di Windows e 27 crea una forma a capsula"
     $description:uk-UA: "Від -1 до 28 px. -1 — як у темі, 0 — прямі кути, 14 — як у Windows, 27 — капсула"
-    $description:pl-PL: "Od -1 do 28 px. -1 używa ustawienia motywu, 0 daje ostre narożniki, 14 odpowiada stylowi systemu Windows, a 27 nadaje kształt kapsuły"
-    $description:nl-NL: "Van -1 tot 28 px. -1 volgt het thema, 0 geeft rechte hoeken, 14 gebruikt de Windows-stijl en 27 geeft een capsulevorm"
+    $description:pl-PL: "Od -1 do 28 px. -1 używa ustawienia motywu, 0 daje ostre narożniki, 14 odpowiada stylowi systemu Windows, a 27 nadaje kształt kapsuły"
+    $description:nl-NL: "Van -1 tot 28 px. -1 volgt het thema, 0 geeft rechte hoeken, 14 gebruikt de Windows-stijl en 27 geeft een capsulevorm"
     $description:tr-TR: "-1 ile 28 px arası. -1 temayı izler, 0 köşeleri dik bırakır, 14 Windows köşelerini kullanır, 27 kapsül şekli verir"
     $description:hi-IN: "-1 से 28 px। -1 थीम के अनुसार, 0 चौकोर कोने, 14 Windows जैसे कोने और 27 कैप्सूल का आकार"
-    $description:ar: "من ‎-1‎ إلى ‎28 px‎. ‎-1‎ لتطبيق إعداد النسق، و0 لزوايا مربعة، و14 لزوايا بنمط Windows، و27 لشكل كبسولة"
+    $description:ar: "من -1 إلى 28 px. -1 لتطبيق إعداد النسق، و0 لزوايا مربعة، و14 لزوايا بنمط Windows، و27 لشكل كبسولة"
   - innerCornerRadius: "-1"
     $name: "Inner Corner Radius"
     $name:ru-RU: "Радиус внутренних углов"
@@ -795,31 +699,31 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:tr-TR: "İç köşe yarıçapı"
     $name:hi-IN: "भीतरी कोनों की गोलाई"
     $name:ar: "نصف قطر الزوايا الداخلية"
-    $description: "Corners of highlighted rows in history, suggestions, and the context menu. From -1 to 28 px"
-    $description:ru-RU: "Углы выделения строк в истории, подсказках и контекстном меню; от -1 до 28 px"
-    $description:vi-VN: "Độ bo góc của các dòng được tô sáng trong lịch sử, danh sách gợi ý và menu ngữ cảnh. Từ -1 đến 28 px"
-    $description:zh-CN: "历史记录、建议列表和上下文菜单中高亮行的圆角。范围为 -1 至 28 px"
-    $description:zh-TW: "歷程記錄、建議清單與快顯功能表中醒目提示列的圓角。範圍為 -1 至 28 px"
-    $description:ja-JP: "履歴、候補一覧、コンテキスト メニューの強調表示行の角の丸み。範囲は -1 ～ 28 px"
-    $description:ko-KR: "기록, 추천 목록 및 상황에 맞는 메뉴에서 강조 표시되는 행의 모서리입니다. 범위는 -1~28 px입니다"
-    $description:th-TH: "ความโค้งของมุมแถวที่ไฮไลต์ในประวัติ รายการแนะนำ และเมนูบริบท ตั้งได้ตั้งแต่ -1 ถึง 28 px"
-    $description:id-ID: "Sudut baris yang disorot pada riwayat, saran, dan menu konteks. Antara -1 dan 28 px"
-    $description:ms-MY: "Sudut baris yang diserlahkan dalam sejarah, cadangan dan menu konteks. Antara -1 hingga 28 px"
-    $description:fr-FR: "Angles des lignes mises en évidence dans l’historique, les suggestions et le menu contextuel. De -1 à 28 px"
-    $description:de-DE: "Ecken der hervorgehobenen Zeilen im Verlauf, in Vorschlägen und im Kontextmenü. Von -1 bis 28 px"
-    $description:es-ES: "Esquinas de las filas resaltadas en el historial, las sugerencias y el menú contextual. De -1 a 28 px"
-    $description:pt-BR: "Cantos das linhas realçadas no histórico, nas sugestões e no menu de contexto. De -1 a 28 px"
-    $description:it-IT: "Angoli delle righe evidenziate nella cronologia, nei suggerimenti e nel menu di scelta rapida. Da -1 a 28 px"
-    $description:uk-UA: "Заокруглення виділених рядків у журналі, підказках і контекстному меню. Від -1 до 28 px"
-    $description:pl-PL: "Narożniki wyróżnionych wierszy w historii, sugestiach i menu kontekstowym. Od -1 do 28 px"
-    $description:nl-NL: "Hoeken van gemarkeerde rijen in de geschiedenis, suggesties en het snelmenu. Van -1 tot 28 px"
-    $description:tr-TR: "Geçmişte, önerilerde ve bağlam menüsünde vurgulanan satırların köşeleri. -1 ile 28 px arası"
-    $description:hi-IN: "इतिहास, सुझावों और संदर्भ मेनू में हाइलाइट की गई पंक्तियों के कोने। -1 से 28 px"
-    $description:ar: "زوايا الصفوف المميزة في السجل والاقتراحات وقائمة السياق. من ‎-1‎ إلى ‎28 px‎"
+    $description: "Corners of highlighted rows in history and suggestions. From -1 to 28 px"
+    $description:ru-RU: "Углы выделения строк в истории и подсказках; от -1 до 28 px"
+    $description:vi-VN: "Độ bo góc của các dòng được chọn trong lịch sử và gợi ý (-1 đến 28 px)"
+    $description:zh-CN: "历史记录和建议列表中高亮行的圆角。范围为 -1 至 28 px"
+    $description:zh-TW: "歷程記錄與建議清單中醒目提示列的圓角。範圍為 -1 至 28 px"
+    $description:ja-JP: "履歴および候補一覧の強調表示行の角の丸み。範囲は -1 ～ 28 px"
+    $description:ko-KR: "기록 및 추천 목록에서 강조 표시되는 행의 모서리입니다. 범위는 -1~28 px입니다"
+    $description:th-TH: "ความโค้งของมุมแถวที่ไฮไลต์ในประวัติและรายการแนะนำ ตั้งได้ตั้งแต่ -1 ถึง 28 px"
+    $description:id-ID: "Sudut baris yang disorot pada riwayat dan saran. Antara -1 dan 28 px"
+    $description:ms-MY: "Sudut baris yang diserlahkan dalam sejarah dan cadangan. Antara -1 hingga 28 px"
+    $description:fr-FR: "Angles des lignes mises en évidence dans l’historique et les suggestions. De -1 à 28 px"
+    $description:de-DE: "Ecken der hervorgehobenen Zeilen im Verlauf und in Vorschlägen. Von -1 bis 28 px"
+    $description:es-ES: "Esquinas de las filas resaltadas en el historial y las sugerencias. De -1 a 28 px"
+    $description:pt-BR: "Cantos das linhas realçadas no histórico e nas sugestões. De -1 a 28 px"
+    $description:it-IT: "Angoli delle righe evidenziate nella cronologia e nei suggerimenti. Da -1 a 28 px"
+    $description:uk-UA: "Заокруглення виділених рядків у журналі й підказках. Від -1 до 28 px"
+    $description:pl-PL: "Narożniki wyróżnionych wierszy w historii i sugestiach. Od -1 do 28 px"
+    $description:nl-NL: "Hoeken van gemarkeerde rijen in de geschiedenis en suggesties. Van -1 tot 28 px"
+    $description:tr-TR: "Geçmişte ve önerilerde vurgulanan satırların köşeleri. -1 ile 28 px arası"
+    $description:hi-IN: "इतिहास और सुझावों में हाइलाइट की गई पंक्तियों के कोने। -1 से 28 px"
+    $description:ar: "زوايا الصفوف المميزة في السجل والاقتراحات. من -1 إلى 28 px"
   - customBackgroundPath: ""
     $name: "Background Image"
     $name:ru-RU: "Фоновое изображение"
-    $name:vi-VN: "Ảnh nền"
+    $name:vi-VN: "Hình nền / Ảnh động (GIF)"
     $name:zh-CN: "背景图像"
     $name:zh-TW: "背景圖片"
     $name:ja-JP: "背景画像"
@@ -840,7 +744,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "صورة الخلفية"
     $description: "PNG, JPG, BMP, WebP, or GIF up to 25 MB"
     $description:ru-RU: "PNG, JPG, BMP, WebP или GIF до 25 МБ"
-    $description:vi-VN: "PNG, JPG, BMP, WebP hoặc GIF, tối đa 25 MB"
+    $description:vi-VN: "Hỗ trợ PNG, JPG, BMP, WebP hoặc GIF động (tối đa 25 MB)"
     $description:zh-CN: "支持 PNG、JPG、BMP、WebP 或 GIF，最大 25 MB"
     $description:zh-TW: "支援 PNG、JPG、BMP、WebP 或 GIF，上限為 25 MB"
     $description:ja-JP: "PNG、JPG、BMP、WebP、GIF に対応 (最大 25 MB)"
@@ -859,10 +763,10 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $description:tr-TR: "25 MB’a kadar PNG, JPG, BMP, WebP veya GIF"
     $description:hi-IN: "25 MB तक की PNG, JPG, BMP, WebP या GIF फ़ाइल"
     $description:ar: "ملف PNG أو JPG أو BMP أو WebP أو GIF بحجم يصل إلى 25 ميغابايت"
-  - backgroundOpacityPercent: 84
+  - backgroundOpacityPercent: 60
     $name: "Background Image Opacity"
     $name:ru-RU: "Видимость фонового изображения"
-    $name:vi-VN: "Độ mờ đục của ảnh nền"
+    $name:vi-VN: "Độ đậm nền hộp thoại & hình nền"
     $name:zh-CN: "背景图像不透明度"
     $name:zh-TW: "背景圖片不透明度"
     $name:ja-JP: "背景画像の不透明度"
@@ -881,19 +785,19 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:tr-TR: "Arka plan opaklığı"
     $name:hi-IN: "पृष्ठभूमि की अपारदर्शिता"
     $name:ar: "عتامة الخلفية"
-    $description: "Opacity of the image and window background, including when no image is set. 12–100% (default 84%)"
+    $description: "Opacity of the image and window background, including when no image is set. 12–100% (default 60%)"
     $description:ru-RU: "Непрозрачность изображения и фона окна, в том числе без изображения; 12–100% (по умолчанию 84%)"
-    $description:vi-VN: "Độ mờ đục của ảnh và nền cửa sổ, kể cả khi không đặt ảnh nền. 12–100% (mặc định 84%)"
+    $description:vi-VN: "Điều chỉnh độ đậm/trong suốt của ảnh nền và nền hộp thoại, kể cả khi không đặt ảnh nền. 12–100% (mặc định 60%)"
     $description:zh-CN: "图像和窗口背景的不透明度，未设置图像时也适用。12–100%（默认 84%）"
     $description:zh-TW: "圖片與視窗背景的不透明度，即使未設定圖片也適用。12–100%（預設 84%）"
     $description:ja-JP: "画像とウィンドウの背景の不透明度です。画像が未設定の場合にも適用されます。12～100% (既定値: 84%)"
     $description:ko-KR: "이미지와 창 배경의 불투명도입니다. 이미지를 설정하지 않은 경우에도 적용됩니다. 12~100%(기본값: 84%)"
     $description:th-TH: "ปรับความทึบของรูปภาพและพื้นหลังหน้าต่าง แม้ไม่ได้ตั้งรูปภาพพื้นหลัง ตั้งได้ 12–100% (ค่าเริ่มต้น 84%)"
-    $description:id-ID: "Opasitas gambar dan latar belakang jendela, termasuk saat gambar belum dipilih. 12–100% (default 84%)"
+    $description:id-ID: "Opasitas gambar dan latar belakang jendela, termasuk saat gambar belum dipilih. 12–100% (default 60%)"
     $description:ms-MY: "Kelegapan imej dan latar belakang tetingkap, walaupun tiada imej dipilih. 12–100% (lalai 84%)"
-    $description:fr-FR: "Opacité de l’image et du fond de la fenêtre, même sans image. 12–100 % (84 % par défaut)"
-    $description:de-DE: "Deckkraft von Bild und Fensterhintergrund, auch ohne Bild. 12–100 % (Standard: 84 %)"
-    $description:es-ES: "Opacidad de la imagen y del fondo de la ventana, incluso si no se ha elegido una imagen. 12–100 % (84 % de forma predeterminada)"
+    $description:fr-FR: "Opacité de l’image et du fond de la fenêtre, même sans image. 12–100 % (84 % par défaut)"
+    $description:de-DE: "Deckkraft von Bild und Fensterhintergrund, auch ohne Bild. 12–100 % (Standard: 84 %)"
+    $description:es-ES: "Opacidad de la imagen y del fondo de la ventana, incluso si no se ha elegido una imagen. 12–100 % (84 % de forma predeterminada)"
     $description:pt-BR: "Opacidade da imagem e do fundo da janela, mesmo sem imagem. 12–100% (padrão: 84%)"
     $description:it-IT: "Opacità dell’immagine e dello sfondo della finestra, anche senza immagine. 12–100% (84% per impostazione predefinita)"
     $description:uk-UA: "Непрозорість зображення й фону вікна, зокрема без зображення. 12–100% (за замовчуванням 84%)"
@@ -971,7 +875,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - hi: हिन्दी
     - ar: العربية
     $options:vi-VN:
-    - auto: Tự động
+    - auto: Tự động theo Windows
     - en: English
     - vi: Tiếng Việt
     - th: ไทย
@@ -1433,7 +1337,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - customBorderColor: ""
     $name: "Border Color"
     $name:ru-RU: "Цвет рамок"
-    $name:vi-VN: "Màu viền"
+    $name:vi-VN: "Màu viền tùy chỉnh"
     $name:zh-CN: "边框颜色"
     $name:zh-TW: "邊框色彩"
     $name:ja-JP: "枠線の色"
@@ -1454,7 +1358,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "لون الإطار"
     $description: "Border color in the default mode. Use #RRGGBB, for example #4C566A. An empty value uses the theme color"
     $description:ru-RU: "Цвет рамок в режиме по умолчанию. Формат #RRGGBB, например #4C566A. Пустое значение использует цвет темы"
-    $description:vi-VN: "Màu viền ở chế độ mặc định. Dùng định dạng #RRGGBB, ví dụ #4C566A. Để trống để dùng màu của chủ đề"
+    $description:vi-VN: "Mã màu hex (#RRGGBB) dùng ở chế độ mặc định, ví dụ #4C566A. Để trống để dùng theo chủ đề"
     $description:zh-CN: "默认模式下的边框颜色。使用 #RRGGBB 格式，例如 #4C566A。留空则使用主题颜色"
     $description:zh-TW: "預設模式的邊框色彩。使用 #RRGGBB 格式，例如 #4C566A。留白時使用佈景主題的色彩"
     $description:ja-JP: "既定モードの枠線の色です。#RRGGBB 形式で指定します (例: #4C566A)。空欄の場合はテーマの色を使用します"
@@ -1472,7 +1376,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $description:nl-NL: "Randkleur in de standaardmodus. Gebruik #RRGGBB, bijvoorbeeld #4C566A. Leeg gebruikt de themakleur"
     $description:tr-TR: "Varsayılan moddaki kenarlık rengi. #RRGGBB biçimini kullanın, örneğin #4C566A. Boş bırakılırsa tema rengi kullanılır"
     $description:hi-IN: "डिफ़ॉल्ट मोड में बॉर्डर का रंग। #RRGGBB फ़ॉर्मैट इस्तेमाल करें, जैसे #4C566A। फ़ील्ड खाली होने पर थीम का रंग इस्तेमाल होगा"
-    $description:ar: "لون الإطار في الوضع الافتراضي. استخدم التنسيق ‎#RRGGBB‎، مثل ‎#4C566A‎. يُستخدم لون النسق إذا تُرك الحقل فارغًا"
+    $description:ar: "لون الإطار في الوضع الافتراضي. استخدم التنسيق #RRGGBB، مثل #4C566A. يُستخدم لون النسق إذا تُرك الحقل فارغًا"
   - windowBorderMode: default
     $name: "Window Borders"
     $name:ru-RU: "Рамки окон"
@@ -1497,7 +1401,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "إطارات النافذة"
     $description: "Color of the outer outlines of the main panels"
     $description:ru-RU: "Цвет внешних контуров основных панелей"
-    $description:vi-VN: "Màu viền ngoài của các khung chính"
+    $description:vi-VN: "Màu viền ngoài của thanh nhập và khung danh sách"
     $description:zh-CN: "主要面板外边框的颜色"
     $description:zh-TW: "主要面板外框的色彩"
     $description:ja-JP: "メイン パネルの外枠の色"
@@ -1600,181 +1504,11 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - default: افتراضي
     - windows: حسب Windows
     - off: إيقاف
-  - menuBorderMode: default
-    $name: "Menu Borders"
-    $name:ru-RU: "Рамки меню"
-    $name:vi-VN: "Viền menu"
-    $name:zh-CN: "菜单边框"
-    $name:zh-TW: "功能表邊框"
-    $name:ja-JP: "メニューの枠線"
-    $name:ko-KR: "메뉴 테두리"
-    $name:th-TH: "เส้นขอบเมนู"
-    $name:id-ID: "Bingkai menu"
-    $name:ms-MY: "Sempadan menu"
-    $name:fr-FR: "Bordures du menu"
-    $name:de-DE: "Menürahmen"
-    $name:es-ES: "Bordes del menú"
-    $name:pt-BR: "Bordas do menu"
-    $name:it-IT: "Bordi del menu"
-    $name:uk-UA: "Рамка меню"
-    $name:pl-PL: "Obramowanie menu"
-    $name:nl-NL: "Menuranden"
-    $name:tr-TR: "Menü kenarlığı"
-    $name:hi-IN: "मेनू का बॉर्डर"
-    $name:ar: "إطار القائمة"
-    $description: "Color and visibility of the context menu border"
-    $description:ru-RU: "Цвет и видимость рамки контекстного меню"
-    $description:vi-VN: "Màu và chế độ hiển thị viền menu ngữ cảnh"
-    $description:zh-CN: "上下文菜单边框的颜色和显示方式"
-    $description:zh-TW: "快顯功能表邊框的色彩與顯示方式"
-    $description:ja-JP: "コンテキスト メニューの枠線の色と表示設定"
-    $description:ko-KR: "상황에 맞는 메뉴의 테두리 색 및 표시 여부"
-    $description:th-TH: "สีและการแสดงเส้นขอบของเมนูบริบท"
-    $description:id-ID: "Warna dan visibilitas bingkai menu konteks"
-    $description:ms-MY: "Warna dan keterlihatan sempadan menu konteks"
-    $description:fr-FR: "Couleur et visibilité de la bordure du menu contextuel"
-    $description:de-DE: "Farbe und Sichtbarkeit des Kontextmenürahmens"
-    $description:es-ES: "Color y visibilidad del borde del menú contextual"
-    $description:pt-BR: "Cor e visibilidade da borda do menu de contexto"
-    $description:it-IT: "Colore e visibilità del bordo del menu di scelta rapida"
-    $description:uk-UA: "Колір і видимість рамки контекстного меню"
-    $description:pl-PL: "Kolor i widoczność obramowania menu kontekstowego"
-    $description:nl-NL: "Kleur en zichtbaarheid van de rand van het snelmenu"
-    $description:tr-TR: "Bağlam menüsü kenarlığının rengi ve görünürlüğü"
-    $description:hi-IN: "संदर्भ मेनू के बॉर्डर का रंग और दृश्यता"
-    $description:ar: "لون إطار قائمة السياق وظهوره"
-    $options:
-    - default: Default
-    - window: Same as window
-    - windows: Windows-defined
-    - off: Off
-    $options:ru-RU:
-    - default: По умолчанию
-    - window: Как у окна
-    - windows: Определено Windows
-    - off: Отключены
-    $options:vi-VN:
-    - default: Mặc định
-    - window: Theo cửa sổ
-    - windows: Theo Windows
-    - off: Tắt
-    $options:zh-CN:
-    - default: 默认
-    - window: 与窗口相同
-    - windows: 由 Windows 决定
-    - off: 关闭
-    $options:zh-TW:
-    - default: 預設
-    - window: 與視窗相同
-    - windows: 依 Windows 設定
-    - off: 關閉
-    $options:ja-JP:
-    - default: 既定
-    - window: ウィンドウと同じ
-    - windows: Windows に従う
-    - off: オフ
-    $options:ko-KR:
-    - default: 기본값
-    - window: 창과 동일
-    - windows: Windows 설정 따르기
-    - off: 끔
-    $options:th-TH:
-    - default: ค่าเริ่มต้น
-    - window: เหมือนหน้าต่าง
-    - windows: ตาม Windows
-    - off: ปิด
-    $options:id-ID:
-    - default: Default
-    - window: Sama seperti jendela
-    - windows: Mengikuti Windows
-    - off: Nonaktif
-    $options:ms-MY:
-    - default: Lalai
-    - window: Sama seperti tetingkap
-    - windows: Mengikut Windows
-    - off: Mati
-    $options:fr-FR:
-    - default: Par défaut
-    - window: Comme la fenêtre
-    - windows: Définies par Windows
-    - off: Désactivées
-    $options:de-DE:
-    - default: Standard
-    - window: Wie beim Fenster
-    - windows: Von Windows festgelegt
-    - off: Aus
-    $options:es-ES:
-    - default: Predeterminado
-    - window: Igual que la ventana
-    - windows: Según Windows
-    - off: Desactivados
-    $options:pt-BR:
-    - default: Padrão
-    - window: Igual à janela
-    - windows: Definidas pelo Windows
-    - off: Desativadas
-    $options:it-IT:
-    - default: Predefinito
-    - window: Come per la finestra
-    - windows: Definiti da Windows
-    - off: Disattivati
-    $options:uk-UA:
-    - default: За замовчуванням
-    - window: Як у вікна
-    - windows: За параметрами Windows
-    - off: Вимкнено
-    $options:pl-PL:
-    - default: Domyślne
-    - window: Tak jak w oknie
-    - windows: Według ustawień systemu Windows
-    - off: Wyłączone
-    $options:nl-NL:
-    - default: Standaard
-    - window: Zoals bij het venster
-    - windows: Volgens Windows
-    - off: Uit
-    $options:tr-TR:
-    - default: Varsayılan
-    - window: Pencereyle aynı
-    - windows: Windows’a göre
-    - off: Kapalı
-    $options:hi-IN:
-    - default: डिफ़ॉल्ट
-    - window: विंडो जैसा
-    - windows: Windows के अनुसार
-    - off: बंद
-    $options:ar:
-    - default: افتراضي
-    - window: مثل النافذة
-    - windows: حسب Windows
-    - off: إيقاف
-  $name: "Borders"
-  $name:ru-RU: "Рамки"
-  $name:vi-VN: "Viền"
-  $name:zh-CN: "边框"
-  $name:zh-TW: "邊框"
-  $name:ja-JP: "枠線"
-  $name:ko-KR: "테두리"
-  $name:th-TH: "เส้นขอบ"
-  $name:id-ID: "Bingkai"
-  $name:ms-MY: "Sempadan"
-  $name:fr-FR: "Bordures"
-  $name:de-DE: "Rahmen"
-  $name:es-ES: "Bordes"
-  $name:pt-BR: "Bordas"
-  $name:it-IT: "Bordi"
-  $name:uk-UA: "Рамки"
-  $name:pl-PL: "Obramowanie"
-  $name:nl-NL: "Randen"
-  $name:tr-TR: "Kenarlıklar"
-  $name:hi-IN: "बॉर्डर"
-  $name:ar: "الإطارات"
-
 - layoutGroup:
   - dialogPosition: auto
     $name: "Window Position"
     $name:ru-RU: "Положение окна"
-    $name:vi-VN: "Vị trí cửa sổ"
+    $name:vi-VN: "Vị trí hiển thị hộp thoại"
     $name:zh-CN: "窗口位置"
     $name:zh-TW: "視窗位置"
     $name:ja-JP: "ウィンドウの位置"
@@ -1795,7 +1529,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "موضع النافذة"
     $description: "The layout determines the position in Auto mode"
     $description:ru-RU: "В автоматическом режиме определяется макетом"
-    $description:vi-VN: "Ở chế độ tự động, vị trí phụ thuộc vào bố cục"
+    $description:vi-VN: "Ở chế độ Tự động, vị trí mở hộp thoại Run sẽ theo kiểu bố cục đang chọn"
     $description:zh-CN: "自动模式下的位置由布局决定"
     $description:zh-TW: "自動模式下的位置由版面配置決定"
     $description:ja-JP: "自動モードではレイアウトに応じて位置が決まります"
@@ -1833,14 +1567,14 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - top_right: Сверху справа
     - center: По центру экрана
     $options:vi-VN:
-    - auto: Tự động (góc theo kiểu cổ điển hoặc giữa cạnh dưới)
-    - bottom_left: Góc dưới bên trái (kiểu Windows cổ điển)
-    - bottom_center: Giữa cạnh dưới
+    - auto: Tự động (Theo bố cục Classic / Pill)
+    - bottom_left: Góc dưới bên trái (Mặc định Windows)
+    - bottom_center: Chính giữa phía dưới
     - bottom_right: Góc dưới bên phải
     - top_left: Góc trên bên trái
-    - top_center: Giữa cạnh trên
+    - top_center: Chính giữa phía trên
     - top_right: Góc trên bên phải
-    - center: Giữa màn hình (Spotlight)
+    - center: Chính giữa màn hình (Spotlight)
     $options:zh-CN:
     - auto: 自动（经典角落或底部居中）
     - bottom_left: 左下角（经典 Windows）
@@ -2006,7 +1740,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - rememberPosition: false
     $name: "Remember Window Position"
     $name:ru-RU: "Запоминать положение окна"
-    $name:vi-VN: "Nhớ vị trí cửa sổ"
+    $name:vi-VN: "Nhớ vị trí cửa sổ lần cuối"
     $name:zh-CN: "记住窗口位置"
     $name:zh-TW: "記住視窗位置"
     $name:ja-JP: "ウィンドウの位置を記憶する"
@@ -2027,7 +1761,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "تذكّر موضع النافذة"
     $description: "Opens at the last saved position. Ctrl + 0 resets it"
     $description:ru-RU: "Открытие в последнем сохраненном месте, Ctrl + 0 сбрасывает положение"
-    $description:vi-VN: "Mở tại vị trí đã lưu gần nhất. Nhấn Ctrl + 0 để đặt lại"
+    $description:vi-VN: "Mở lại đúng vị trí kéo thả lần cuối. Nhấn Ctrl + 0 để đặt lại"
     $description:zh-CN: "在上次保存的位置打开。按 Ctrl + 0 重置"
     $description:zh-TW: "在上次儲存的位置開啟。按 Ctrl + 0 重設"
     $description:ja-JP: "最後に保存した位置で開きます。Ctrl + 0 でリセットできます"
@@ -2049,7 +1783,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - dialogLayout: classic
     $name: "Window Layout"
     $name:ru-RU: "Макет окна"
-    $name:vi-VN: "Bố cục cửa sổ"
+    $name:vi-VN: "Kiểu bố cục hộp thoại"
     $name:zh-CN: "窗口布局"
     $name:zh-TW: "視窗版面配置"
     $name:ja-JP: "ウィンドウのレイアウト"
@@ -2070,7 +1804,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "تخطيط النافذة"
     $description: "Arrangement of the input field, lists, and buttons with personalization applied"
     $description:ru-RU: "Расположение поля ввода, списков и кнопок, с учетом настроек персонализации"
-    $description:vi-VN: "Bố trí ô nhập, danh sách và các nút theo tùy chọn cá nhân hóa"
+    $description:vi-VN: "Cách bố trí ô nhập, danh sách và các nút kèm tùy chọn cá nhân hóa"
     $description:zh-CN: "输入框、列表和按钮的排列方式，应用个性化设置"
     $description:zh-TW: "輸入欄、清單和按鈕的排列方式，套用個人化設定"
     $description:ja-JP: "個人用設定を反映した入力欄、一覧、ボタンの配置"
@@ -2098,9 +1832,9 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - pill: Компактный (Pill)
     - fluent: Современный (Fluent)
     $options:vi-VN:
-    - classic: Cổ điển
-    - pill: Thu gọn (dạng viên nang)
-    - fluent: Fluent
+    - classic: Classic (Cổ điển)
+    - pill: Thu gọn (Viên thuốc nhỏ)
+    - fluent: Fluent (Hiện đại)
     $options:zh-CN:
     - classic: 经典
     - pill: 紧凑（胶囊形）
@@ -2173,116 +1907,10 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - classic: كلاسيكي
     - pill: مدمج (كبسولة)
     - fluent: Fluent
-  - contextMenuStyle: standard
-    $name: "Context Menu Style"
-    $name:ru-RU: "Стиль контекстного меню"
-    $name:vi-VN: "Kiểu menu ngữ cảnh"
-    $name:zh-CN: "上下文菜单样式"
-    $name:zh-TW: "快顯功能表樣式"
-    $name:ja-JP: "コンテキスト メニューのスタイル"
-    $name:ko-KR: "상황에 맞는 메뉴 스타일"
-    $name:th-TH: "รูปแบบเมนูบริบท"
-    $name:id-ID: "Gaya menu konteks"
-    $name:ms-MY: "Gaya menu konteks"
-    $name:fr-FR: "Style du menu contextuel"
-    $name:de-DE: "Kontextmenüstil"
-    $name:es-ES: "Estilo del menú contextual"
-    $name:pt-BR: "Estilo do menu de contexto"
-    $name:it-IT: "Stile del menu di scelta rapida"
-    $name:uk-UA: "Стиль контекстного меню"
-    $name:pl-PL: "Styl menu kontekstowego"
-    $name:nl-NL: "Stijl van het snelmenu"
-    $name:tr-TR: "Bağlam menüsü stili"
-    $name:hi-IN: "संदर्भ मेनू की शैली"
-    $name:ar: "نمط قائمة السياق"
-    $description: "Appearance of the right-click menu"
-    $description:ru-RU: "Оформление меню при нажатии правой кнопки мыши"
-    $description:vi-VN: "Giao diện của menu khi bấm chuột phải"
-    $description:zh-CN: "右键菜单的外观"
-    $description:zh-TW: "按右鍵時顯示的功能表外觀"
-    $description:ja-JP: "右クリック メニューの外観"
-    $description:ko-KR: "마우스 오른쪽 단추 메뉴의 모양"
-    $description:th-TH: "ลักษณะของเมนูที่เปิดด้วยการคลิกขวา"
-    $description:id-ID: "Tampilan menu klik kanan"
-    $description:ms-MY: "Rupa menu klik kanan"
-    $description:fr-FR: "Apparence du menu qui s’ouvre avec le clic droit"
-    $description:de-DE: "Darstellung des Menüs beim Rechtsklick"
-    $description:es-ES: "Apariencia del menú que se abre con el botón derecho"
-    $description:pt-BR: "Aparência do menu que abre com o botão direito"
-    $description:it-IT: "Aspetto del menu che si apre con il pulsante destro"
-    $description:uk-UA: "Вигляд меню, що відкривається правою кнопкою миші"
-    $description:pl-PL: "Wygląd menu otwieranego prawym przyciskiem myszy"
-    $description:nl-NL: "Uiterlijk van het snelmenu bij rechtsklikken"
-    $description:tr-TR: "Sağ tıklama menüsünün görünümü"
-    $description:hi-IN: "राइट-क्लिक मेनू का रूप"
-    $description:ar: "مظهر قائمة النقر بزر الماوس الأيمن"
-    $options:
-    - standard: Standard
-    - windows_fluent: Windows (Fluent)
-    $options:ru-RU:
-    - standard: Обычный
-    - windows_fluent: Windows (Fluent)
-    $options:vi-VN:
-    - standard: Tiêu chuẩn
-    - windows_fluent: Windows (Fluent)
-    $options:zh-CN:
-    - standard: 标准
-    - windows_fluent: Windows (Fluent)
-    $options:zh-TW:
-    - standard: 標準
-    - windows_fluent: Windows (Fluent)
-    $options:ja-JP:
-    - standard: 標準
-    - windows_fluent: Windows (Fluent)
-    $options:ko-KR:
-    - standard: 표준
-    - windows_fluent: Windows (Fluent)
-    $options:th-TH:
-    - standard: มาตรฐาน
-    - windows_fluent: Windows (Fluent)
-    $options:id-ID:
-    - standard: Standar
-    - windows_fluent: Windows (Fluent)
-    $options:ms-MY:
-    - standard: Standard
-    - windows_fluent: Windows (Fluent)
-    $options:fr-FR:
-    - standard: Standard
-    - windows_fluent: Windows (Fluent)
-    $options:de-DE:
-    - standard: Standard
-    - windows_fluent: Windows (Fluent)
-    $options:es-ES:
-    - standard: Estándar
-    - windows_fluent: Windows (Fluent)
-    $options:pt-BR:
-    - standard: Padrão
-    - windows_fluent: Windows (Fluent)
-    $options:it-IT:
-    - standard: Standard
-    - windows_fluent: Windows (Fluent)
-    $options:uk-UA:
-    - standard: Стандартний
-    - windows_fluent: Windows (Fluent)
-    $options:pl-PL:
-    - standard: Standardowy
-    - windows_fluent: Windows (Fluent)
-    $options:nl-NL:
-    - standard: Standaard
-    - windows_fluent: Windows (Fluent)
-    $options:tr-TR:
-    - standard: Standart
-    - windows_fluent: Windows (Fluent)
-    $options:hi-IN:
-    - standard: मानक
-    - windows_fluent: Windows (Fluent)
-    $options:ar:
-    - standard: قياسي
-    - windows_fluent: Windows (Fluent)
   - dialogWidthPreset: default
     $name: "Window Width"
     $name:ru-RU: "Ширина окна"
-    $name:vi-VN: "Chiều rộng cửa sổ"
+    $name:vi-VN: "Chiều rộng hộp thoại"
     $name:zh-CN: "窗口宽度"
     $name:zh-TW: "視窗寬度"
     $name:ja-JP: "ウィンドウの幅"
@@ -2303,7 +1931,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "عرض النافذة"
     $description: "The default width follows the window layout"
     $description:ru-RU: "Ширина по умолчанию зависит от макета окна"
-    $description:vi-VN: "Chiều rộng mặc định phụ thuộc vào bố cục cửa sổ"
+    $description:vi-VN: "Chiều rộng mặc định sẽ tự động theo kiểu bố cục đang chọn"
     $description:zh-CN: "默认宽度由窗口布局决定"
     $description:zh-TW: "預設寬度由視窗版面配置決定"
     $description:ja-JP: "既定の幅はウィンドウのレイアウトに応じて決まります"
@@ -2332,7 +1960,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - wide: Широкая
     $options:vi-VN:
     - default: Mặc định
-    - narrow: Hẹp
+    - narrow: Nhỏ gọn
     - wide: Rộng
     $options:zh-CN:
     - default: 默认
@@ -2409,7 +2037,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - customDialogWidth: 0
     $name: "Exact Window Width"
     $name:ru-RU: "Точная ширина окна"
-    $name:vi-VN: "Chiều rộng cửa sổ tùy chỉnh"
+    $name:vi-VN: "Chiều rộng tùy chỉnh (px)"
     $name:zh-CN: "自定义窗口宽度"
     $name:zh-TW: "自訂視窗寬度"
     $name:ja-JP: "ウィンドウ幅を指定"
@@ -2430,7 +2058,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "العرض الدقيق للنافذة"
     $description: "From 360 to 1200 px. At 0, follows the interface scale"
     $description:ru-RU: "От 360 до 1200 px; при 0 зависит от масштаба интерфейса"
-    $description:vi-VN: "Từ 360 đến 1200 px. Giá trị 0 dùng tỷ lệ giao diện"
+    $description:vi-VN: "Từ 360 đến 1200 px. Để 0 để dùng theo tỷ lệ giao diện"
     $description:zh-CN: "范围为 360 至 1200 px。设为 0 时跟随界面缩放比例"
     $description:zh-TW: "範圍為 360 至 1200 px。設為 0 時依介面縮放比例"
     $description:ja-JP: "範囲は 360 ～ 1200 px。0 はインターフェイスの拡大率に従います"
@@ -2438,21 +2066,21 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $description:th-TH: "ตั้งได้ตั้งแต่ 360 ถึง 1200 px หากตั้งเป็น 0 จะใช้ค่าตามอัตราส่วนอินเทอร์เฟซ"
     $description:id-ID: "Antara 360 dan 1200 px. Nilai 0 mengikuti skala antarmuka"
     $description:ms-MY: "Antara 360 hingga 1200 px. Nilai 0 mengikut skala antara muka"
-    $description:fr-FR: "De 360 à 1200 px. À 0, suit l’échelle de l’interface"
-    $description:de-DE: "Von 360 bis 1200 px. Bei 0 gilt die Skalierung der Oberfläche"
-    $description:es-ES: "De 360 a 1200 px. Con 0, se usa la escala de la interfaz"
-    $description:pt-BR: "De 360 a 1200 px. O valor 0 segue a escala da interface"
-    $description:it-IT: "Da 360 a 1200 px. Con 0 segue il ridimensionamento dell’interfaccia"
+    $description:fr-FR: "De 360 à 1200 px. À 0, suit l’échelle de l’interface"
+    $description:de-DE: "Von 360 bis 1200 px. Bei 0 gilt die Skalierung der Oberfläche"
+    $description:es-ES: "De 360 a 1200 px. Con 0, se usa la escala de la interfaz"
+    $description:pt-BR: "De 360 a 1200 px. O valor 0 segue a escala da interface"
+    $description:it-IT: "Da 360 a 1200 px. Con 0 segue il ridimensionamento dell’interfaccia"
     $description:uk-UA: "Від 360 до 1200 px. За значення 0 діє масштаб інтерфейсу"
-    $description:pl-PL: "Od 360 do 1200 px. Przy wartości 0 obowiązuje skala interfejsu"
-    $description:nl-NL: "Van 360 tot 1200 px. Bij 0 geldt de schaal van de interface"
+    $description:pl-PL: "Od 360 do 1200 px. Przy wartości 0 obowiązuje skala interfejsu"
+    $description:nl-NL: "Van 360 tot 1200 px. Bij 0 geldt de schaal van de interface"
     $description:tr-TR: "360 ile 1200 px arası. 0 seçilirse arayüz ölçeği kullanılır"
     $description:hi-IN: "360 से 1200 px। 0 होने पर इंटरफ़ेस का स्केल लागू होता है"
-    $description:ar: "من 360 إلى ‎1200 px‎. عند تعيين 0، يُستخدم مقياس الواجهة"
+    $description:ar: "من 360 إلى 1200 px. عند تعيين 0، يُستخدم مقياس الواجهة"
   - customBarHeight: 0
     $name: "Input Field Height"
     $name:ru-RU: "Высота поля ввода"
-    $name:vi-VN: "Chiều cao ô nhập"
+    $name:vi-VN: "Chiều cao thanh nhập (px)"
     $name:zh-CN: "输入框高度"
     $name:zh-TW: "輸入欄高度"
     $name:ja-JP: "入力欄の高さ"
@@ -2473,7 +2101,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "ارتفاع حقل الإدخال"
     $description: "From 36 to 96 px. At 0, follows the interface scale"
     $description:ru-RU: "От 36 до 96 px, при 0 зависит от масштаба интерфейса"
-    $description:vi-VN: "Từ 36 đến 96 px. Giá trị 0 dùng tỷ lệ giao diện"
+    $description:vi-VN: "Từ 36 đến 96 px. Để 0 để dùng theo tỷ lệ giao diện"
     $description:zh-CN: "范围为 36 至 96 px。设为 0 时跟随界面缩放比例"
     $description:zh-TW: "範圍為 36 至 96 px。設為 0 時依介面縮放比例"
     $description:ja-JP: "範囲は 36 ～ 96 px。0 はインターフェイスの拡大率に従います"
@@ -2481,21 +2109,21 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $description:th-TH: "ตั้งได้ตั้งแต่ 36 ถึง 96 px หากตั้งเป็น 0 จะใช้ค่าตามอัตราส่วนอินเทอร์เฟซ"
     $description:id-ID: "Antara 36 dan 96 px. Nilai 0 mengikuti skala antarmuka"
     $description:ms-MY: "Antara 36 hingga 96 px. Nilai 0 mengikut skala antara muka"
-    $description:fr-FR: "De 36 à 96 px. À 0, suit l’échelle de l’interface"
-    $description:de-DE: "Von 36 bis 96 px. Bei 0 gilt die Skalierung der Oberfläche"
-    $description:es-ES: "De 36 a 96 px. Con 0, se usa la escala de la interfaz"
-    $description:pt-BR: "De 36 a 96 px. O valor 0 segue a escala da interface"
-    $description:it-IT: "Da 36 a 96 px. Con 0 segue il ridimensionamento dell’interfaccia"
+    $description:fr-FR: "De 36 à 96 px. À 0, suit l’échelle de l’interface"
+    $description:de-DE: "Von 36 bis 96 px. Bei 0 gilt die Skalierung der Oberfläche"
+    $description:es-ES: "De 36 a 96 px. Con 0, se usa la escala de la interfaz"
+    $description:pt-BR: "De 36 a 96 px. O valor 0 segue a escala da interface"
+    $description:it-IT: "Da 36 a 96 px. Con 0 segue il ridimensionamento dell’interfaccia"
     $description:uk-UA: "Від 36 до 96 px. За значення 0 діє масштаб інтерфейсу"
-    $description:pl-PL: "Od 36 do 96 px. Przy wartości 0 obowiązuje skala interfejsu"
-    $description:nl-NL: "Van 36 tot 96 px. Bij 0 geldt de schaal van de interface"
+    $description:pl-PL: "Od 36 do 96 px. Przy wartości 0 obowiązuje skala interfejsu"
+    $description:nl-NL: "Van 36 tot 96 px. Bij 0 geldt de schaal van de interface"
     $description:tr-TR: "36 ile 96 px arası. 0 seçilirse arayüz ölçeği kullanılır"
     $description:hi-IN: "36 से 96 px। 0 होने पर इंटरफ़ेस का स्केल लागू होता है"
-    $description:ar: "من 36 إلى ‎96 px‎. عند تعيين 0، يُستخدم مقياس الواجهة"
+    $description:ar: "من 36 إلى 96 px. عند تعيين 0، يُستخدم مقياس الواجهة"
   - customFontSize: 0
     $name: "Font Size"
     $name:ru-RU: "Размер шрифта"
-    $name:vi-VN: "Cỡ chữ"
+    $name:vi-VN: "Cỡ chữ tùy chỉnh (DIP)"
     $name:zh-CN: "字号"
     $name:zh-TW: "字型大小"
     $name:ja-JP: "フォント サイズ"
@@ -2516,7 +2144,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "حجم الخط"
     $description: "From 9 to 24 DIP. At 0, follows the interface scale"
     $description:ru-RU: "От 9 до 24 DIP, при 0 зависит от масштаба интерфейса"
-    $description:vi-VN: "Từ 9 đến 24 DIP. Giá trị 0 dùng tỷ lệ giao diện"
+    $description:vi-VN: "Từ 9 đến 24 DIP. Để 0 để dùng theo tỷ lệ giao diện"
     $description:zh-CN: "范围为 9 至 24 DIP。设为 0 时跟随界面缩放比例"
     $description:zh-TW: "範圍為 9 至 24 DIP。設為 0 時依介面縮放比例"
     $description:ja-JP: "範囲は 9 ～ 24 DIP。0 はインターフェイスの拡大率に従います"
@@ -2538,7 +2166,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - uiScalePercent: "100"
     $name: "Interface Scale"
     $name:ru-RU: "Масштаб интерфейса"
-    $name:vi-VN: "Tỷ lệ giao diện"
+    $name:vi-VN: "Tỷ lệ kích thước giao diện"
     $name:zh-CN: "界面缩放比例"
     $name:zh-TW: "介面縮放比例"
     $name:ja-JP: "インターフェイスの拡大率"
@@ -2559,7 +2187,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "مقياس الواجهة"
     $description: "Overall size of the window, controls, and text"
     $description:ru-RU: "Общий размер окна, элементов управления и текста"
-    $description:vi-VN: "Kích thước tổng thể của cửa sổ, các thành phần điều khiển và văn bản"
+    $description:vi-VN: "Điều chỉnh kích thước tổng thể của hộp thoại Run, các nút và chữ"
     $description:zh-CN: "窗口、控件和文字的整体大小"
     $description:zh-TW: "視窗、控制項和文字的整體大小"
     $description:ja-JP: "ウィンドウ、コントロール、テキスト全体のサイズ"
@@ -2591,11 +2219,11 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - "110": 110% – Увеличенный
     - "120": 120% – Крупный
     $options:vi-VN:
-    - "85": 85% – Thu gọn
+    - "85": 85% – Nhỏ gọn (Compact)
     - "90": 90% – Hơi nhỏ
-    - "100": 100% – Mặc định
-    - "110": 110% – Hơi lớn
-    - "120": 120% – Lớn
+    - "100": 100% – Mặc định (Chuẩn)
+    - "110": 110% – Lớn vừa (Medium)
+    - "120": 120% – Rất lớn (Large)
     $options:zh-CN:
     - "85": 85% – 紧凑
     - "90": 90% – 稍小
@@ -2706,7 +2334,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - "120": 120% – كبير
   $name: "Layout & Position"
   $name:ru-RU: "Макет и положение"
-  $name:vi-VN: "Bố cục và vị trí"
+  $name:vi-VN: "Bố cục & Vị trí"
   $name:zh-CN: "布局和位置"
   $name:zh-TW: "版面配置與位置"
   $name:ja-JP: "レイアウトと位置"
@@ -2816,7 +2444,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - hideClose: false
     $name: "Hide the Close button"
     $name:ru-RU: "Скрывать кнопку «Закрыть»"
-    $name:vi-VN: "Ẩn nút Đóng"
+    $name:vi-VN: "Ẩn nút Thoát"
     $name:zh-CN: "隐藏“关闭”按钮"
     $name:zh-TW: "隱藏「關閉」按鈕"
     $name:ja-JP: "[閉じる] ボタンを非表示にする"
@@ -2922,7 +2550,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   $name:ar: "أزرار الإجراءات"
   $description: "Hidden actions are available in the right-click menu"
   $description:ru-RU: "Действия скрытых кнопок доступны в контекстном меню"
-  $description:vi-VN: "Các thao tác đã ẩn vẫn có trong menu chuột phải"
+  $description:vi-VN: "Các nút đã ẩn vẫn có thể truy cập trong menu chuột phải"
   $description:zh-CN: "仍可从右键菜单执行已隐藏的操作"
   $description:zh-TW: "仍可從右鍵功能表執行已隱藏的動作"
   $description:ja-JP: "ボタンを非表示にしても、右クリック メニューから操作できます"
@@ -2946,7 +2574,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - maxHistoryItems: 20
     $name: "History Limit"
     $name:ru-RU: "Лимит истории"
-    $name:vi-VN: "Giới hạn lịch sử"
+    $name:vi-VN: "Số mục lịch sử lưu tối đa"
     $name:zh-CN: "历史记录上限"
     $name:zh-TW: "歷程記錄上限"
     $name:ja-JP: "履歴の上限"
@@ -2967,7 +2595,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "الحد الأقصى للسجل"
     $description: "Up to 50 recent commands. Zero disables the list"
     $description:ru-RU: "До 50 недавних команд, 0 — список отключен"
-    $description:vi-VN: "Tối đa 50 lệnh gần đây. Đặt 0 để tắt danh sách"
+    $description:vi-VN: "Lưu tối đa 50 lệnh gần đây. Đặt 0 để tắt danh sách lịch sử"
     $description:zh-CN: "最多保留 50 条近期命令。设为 0 可关闭列表"
     $description:zh-TW: "最多保留 50 筆近期命令。設為 0 可關閉清單"
     $description:ja-JP: "最近のコマンドを最大 50 件保持します。0 で一覧を無効にします"
@@ -3010,7 +2638,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "صفوف السجل الظاهرة"
     $description: "From 3 to 10 rows before scrolling"
     $description:ru-RU: "От 3 до 10 строк до появления прокрутки"
-    $description:vi-VN: "Từ 3 đến 10 dòng hiển thị cùng lúc trước khi cần cuộn"
+    $description:vi-VN: "Số dòng hiển thị cùng lúc trước khi hiện thanh cuộn (3–10 dòng)"
     $description:zh-CN: "滚动前可同时显示 3 至 10 行"
     $description:zh-TW: "捲動前可同時顯示 3 至 10 列"
     $description:ja-JP: "スクロールせずに表示する行数は 3 ～ 10 行"
@@ -3032,7 +2660,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - showTimestamp: true
     $name: "Date and Time in History"
     $name:ru-RU: "Дата и время в истории"
-    $name:vi-VN: "Ngày và giờ trong lịch sử"
+    $name:vi-VN: "Hiển thị thời gian thực thi"
     $name:zh-CN: "历史记录中的日期和时间"
     $name:zh-TW: "歷程記錄中的日期與時間"
     $name:ja-JP: "履歴の日付と時刻"
@@ -3053,7 +2681,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "التاريخ والوقت في السجل"
     $description: "Short date and time formats in history"
     $description:ru-RU: "Короткие форматы даты и времени в строках истории"
-    $description:vi-VN: "Ngày và giờ được hiển thị ở định dạng ngắn trong lịch sử"
+    $description:vi-VN: "Hiển thị ngày và giờ chạy lệnh gần nhất ở định dạng ngắn trên mỗi dòng lịch sử"
     $description:zh-CN: "在历史记录中使用简短的日期和时间格式"
     $description:zh-TW: "在歷程記錄中使用簡短的日期與時間格式"
     $description:ja-JP: "履歴の日時を短い形式で表示します"
@@ -3075,7 +2703,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - clearInitialInput: false
     $name: "Clear Input on Open"
     $name:ru-RU: "Очищать поле при открытии"
-    $name:vi-VN: "Xóa nội dung ô nhập khi mở"
+    $name:vi-VN: "Để trống ô nhập khi mới mở"
     $name:zh-CN: "打开时清空输入框"
     $name:zh-TW: "開啟時清空輸入欄"
     $name:ja-JP: "開いたときに入力欄を空にする"
@@ -3096,7 +2724,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "مسح الإدخال عند الفتح"
     $description: "Empty input field when the window opens"
     $description:ru-RU: "Пустое поле ввода при открытии окна"
-    $description:vi-VN: "Để trống ô nhập khi mở cửa sổ"
+    $description:vi-VN: "Để trống ô nhập khi mới mở hộp thoại Run thay vì điền sẵn lệnh cũ"
     $description:zh-CN: "打开窗口时输入框为空"
     $description:zh-TW: "開啟視窗時將輸入欄留白"
     $description:ja-JP: "ウィンドウを開いたときに入力欄を空にします"
@@ -3118,7 +2746,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - clearStoredHistory: false
     $name: "Clear History"
     $name:ru-RU: "Очистка истории"
-    $name:vi-VN: "Xóa lịch sử"
+    $name:vi-VN: "Xóa toàn bộ lịch sử đã lưu"
     $name:zh-CN: "清除历史记录"
     $name:zh-TW: "清除歷程記錄"
     $name:ja-JP: "履歴を消去"
@@ -3139,7 +2767,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "مسح السجل"
     $description: "Recent commands are hidden from the mod history after saving"
     $description:ru-RU: "После сохранения недавние команды перестают отображаться в истории мода"
-    $description:vi-VN: "Sau khi lưu, các lệnh gần đây sẽ không còn xuất hiện trong lịch sử của mod"
+    $description:vi-VN: "Bật và bấm Lưu để xóa các lệnh gần đây khỏi lịch sử của mod"
     $description:zh-CN: "保存后，最近使用的命令将从模组的历史记录中隐藏"
     $description:zh-TW: "儲存後，近期命令將從模組的歷程記錄中隱藏"
     $description:ja-JP: "保存すると、最近のコマンドが Mod の履歴に表示されなくなります"
@@ -3161,7 +2789,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - taskbarClickAction: minimize
     $name: "Taskbar Icon"
     $name:ru-RU: "Значок на панели задач"
-    $name:vi-VN: "Biểu tượng trên thanh tác vụ"
+    $name:vi-VN: "Biểu tượng trên Taskbar"
     $name:zh-CN: "任务栏图标"
     $name:zh-TW: "工作列圖示"
     $name:ja-JP: "タスク バーのアイコン"
@@ -3182,7 +2810,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "أيقونة شريط المهام"
     $description: "Action when the taskbar icon is clicked"
     $description:ru-RU: "Действие при клике по значку на панели задач"
-    $description:vi-VN: "Thao tác thực hiện khi bấm vào biểu tượng trên thanh tác vụ"
+    $description:vi-VN: "Hành động khi bấm vào biểu tượng Run trên Taskbar"
     $description:zh-CN: "单击任务栏图标时执行的操作"
     $description:zh-TW: "按一下工作列圖示時執行的動作"
     $description:ja-JP: "タスク バーのアイコンをクリックしたときの動作"
@@ -3210,8 +2838,8 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - close: Закрыть
     - hidden: Отключить значок
     $options:vi-VN:
-    - minimize: Thu nhỏ / Khôi phục
-    - close: Đóng
+    - minimize: Ẩn / Mở lại cửa sổ
+    - close: Đóng hẳn cửa sổ
     - hidden: Ẩn biểu tượng
     $options:zh-CN:
     - minimize: 最小化或还原
@@ -3288,7 +2916,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - closeOnClickOutside: false
     $name: "Close on Click Outside"
     $name:ru-RU: "Закрывать при нажатии вне окна"
-    $name:vi-VN: "Đóng khi bấm ra ngoài"
+    $name:vi-VN: "Tự động đóng khi bấm ra ngoài"
     $name:zh-CN: "单击窗口外部时关闭"
     $name:zh-TW: "按一下視窗外部時關閉"
     $name:ja-JP: "外側をクリックして閉じる"
@@ -3309,7 +2937,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "الإغلاق عند النقر خارج النافذة"
     $description: "Clicking outside closes the window"
     $description:ru-RU: "Нажатие за пределами окна закрывает его"
-    $description:vi-VN: "Bấm ra ngoài để đóng cửa sổ"
+    $description:vi-VN: "Tự động đóng hộp thoại Run khi click chuột ra ngoài cửa sổ"
     $description:zh-CN: "单击窗口外部即可关闭窗口"
     $description:zh-TW: "按一下視窗外的區域即可關閉視窗"
     $description:ja-JP: "ウィンドウの外側をクリックすると閉じます"
@@ -3331,7 +2959,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - runAsAdmin: false
     $name: "Elevate by Default"
     $name:ru-RU: "Повышать права по умолчанию"
-    $name:vi-VN: "Mặc định chạy với quyền quản trị viên"
+    $name:vi-VN: "Mặc định chạy với quyền quản trị"
     $name:zh-CN: "默认以管理员身份运行"
     $name:zh-TW: "預設以系統管理員身分執行"
     $name:ja-JP: "既定で管理者として実行する"
@@ -3352,7 +2980,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "التشغيل كمسؤول افتراضيًا"
     $description: "Run as administrator. Ctrl + Shift + Enter switches privileges for the current command"
     $description:ru-RU: "Запуск с правами администратора, Ctrl + Shift + Enter меняет права текущей команды"
-    $description:vi-VN: "Chạy với quyền quản trị viên. Dùng Ctrl + Shift + Enter để đổi quyền cho lệnh hiện tại"
+    $description:vi-VN: "Chạy lệnh với quyền Quản trị viên (Admin). Nhấn Ctrl + Shift + Enter để đổi quyền cho lệnh hiện tại"
     $description:zh-CN: "以管理员身份运行。按 Ctrl + Shift + Enter 可切换当前命令的权限"
     $description:zh-TW: "以系統管理員身分執行。按 Ctrl + Shift + Enter 可切換目前命令的權限"
     $description:ja-JP: "管理者として実行します。Ctrl + Shift + Enter で現在のコマンドの権限を切り替えます"
@@ -3374,7 +3002,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - adminIndicatorPlacement: panel
     $name: "Indicator Placement"
     $name:ru-RU: "Размещение индикатора"
-    $name:vi-VN: "Vị trí chỉ báo"
+    $name:vi-VN: "Vị trí chỉ báo quyền quản trị"
     $name:zh-CN: "指示器位置"
     $name:zh-TW: "指示器位置"
     $name:ja-JP: "インジケーターの位置"
@@ -3395,7 +3023,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "موضع المؤشر"
     $description: "Where the administrator launch status appears"
     $description:ru-RU: "Где отображается статус запуска от имени администратора"
-    $description:vi-VN: "Nơi hiển thị trạng thái chạy với quyền quản trị viên"
+    $description:vi-VN: "Chọn nơi hiển thị trạng thái chạy với quyền Quản trị viên"
     $description:zh-CN: "显示管理员运行状态的位置"
     $description:zh-TW: "顯示系統管理員執行狀態的位置"
     $description:ja-JP: "管理者として実行する状態を表示する場所"
@@ -3421,8 +3049,8 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - panel: Отдельная панель
     - field: Индикатор в поле
     $options:vi-VN:
-    - panel: Khung riêng
-    - field: Trong ô nhập
+    - panel: Khung thông báo riêng
+    - field: Biểu tượng trong ô nhập
     $options:zh-CN:
     - panel: 独立面板
     - field: 输入框内
@@ -3480,7 +3108,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - ctrlEnterSwitchesPrivileges: false
     $name: "Switch Privileges with Ctrl + Enter"
     $name:ru-RU: "Менять права по Ctrl + Enter"
-    $name:vi-VN: "Đổi quyền bằng Ctrl + Enter"
+    $name:vi-VN: "Đổi quyền nhanh bằng Ctrl + Enter"
     $name:zh-CN: "用 Ctrl + Enter 切换权限"
     $name:zh-TW: "使用 Ctrl + Enter 切換權限"
     $name:ja-JP: "Ctrl + Enter で権限を切り替える"
@@ -3501,7 +3129,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $name:ar: "تبديل الصلاحيات باستخدام Ctrl + Enter"
     $description: "Additional shortcut to switch privileges for the current command"
     $description:ru-RU: "Дополнительное сочетание для смены прав текущей команды"
-    $description:vi-VN: "Phím tắt bổ sung để đổi quyền cho lệnh hiện tại"
+    $description:vi-VN: "Thêm phím tắt Ctrl + Enter để chuyển đổi quyền Quản trị cho lệnh hiện tại"
     $description:zh-CN: "用于切换当前命令权限的附加快捷键"
     $description:zh-TW: "用於切換目前命令權限的額外快速鍵"
     $description:ja-JP: "現在のコマンドの権限を切り替える追加のショートカット"
@@ -3522,7 +3150,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     $description:ar: "اختصار إضافي لتبديل صلاحيات الأمر الحالي"
   $name: "Behavior"
   $name:ru-RU: "Поведение"
-  $name:vi-VN: "Cách hoạt động"
+  $name:vi-VN: "Lịch sử & Hành vi"
   $name:zh-CN: "行为"
   $name:zh-TW: "行為"
   $name:ja-JP: "動作"
@@ -3546,7 +3174,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   - - alias: "hosts"
       $name: "Short Name"
       $name:ru-RU: "Короткое имя"
-      $name:vi-VN: "Tên tắt"
+      $name:vi-VN: "Lệnh tắt (Alias)"
       $name:zh-CN: "简称"
       $name:zh-TW: "簡稱"
       $name:ja-JP: "短縮名"
@@ -3567,7 +3195,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
       $name:ar: "الاسم المختصر"
       $description: "Short name for launching a command"
       $description:ru-RU: "Короткое имя для запуска команды"
-      $description:vi-VN: "Tên tắt dùng để chạy lệnh"
+      $description:vi-VN: "Tên lệnh gõ tắt để chạy nhanh"
       $description:zh-CN: "用于运行命令的简称"
       $description:zh-TW: "用來執行命令的簡稱"
       $description:ja-JP: "コマンドを実行するための短縮名"
@@ -3589,7 +3217,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - command: 'notepad C:\Windows\System32\drivers\etc\hosts'
       $name: "Command or Path"
       $name:ru-RU: "Команда или путь"
-      $name:vi-VN: "Lệnh hoặc đường dẫn"
+      $name:vi-VN: "Lệnh hoặc đường dẫn đích"
       $name:zh-CN: "命令或路径"
       $name:zh-TW: "命令或路徑"
       $name:ja-JP: "コマンドまたはパス"
@@ -3610,7 +3238,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
       $name:ar: "الأمر أو المسار"
       $description: "The command or path launched by the short name"
       $description:ru-RU: "Команда или путь, которые запускаются по короткому имени"
-      $description:vi-VN: "Lệnh sẽ chạy hoặc đường dẫn sẽ mở khi nhập tên tắt"
+      $description:vi-VN: "Lệnh hoặc đường dẫn sẽ chạy khi gõ lệnh tắt"
       $description:zh-CN: "输入简称后运行的命令或打开的路径"
       $description:zh-TW: "輸入簡稱後執行的命令或開啟的路徑"
       $description:ja-JP: "短縮名の入力で実行するコマンド、または開くパス"
@@ -3632,7 +3260,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
     - runAsAdmin: true
       $name: "Run as Administrator"
       $name:ru-RU: "Запуск от имени администратора"
-      $name:vi-VN: "Chạy với quyền quản trị viên"
+      $name:vi-VN: "Chạy với quyền Quản trị"
       $name:zh-CN: "以管理员身份运行"
       $name:zh-TW: "以系統管理員身分執行"
       $name:ja-JP: "管理者として実行"
@@ -3653,7 +3281,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
       $name:ar: "تشغيل كمسؤول"
       $description: "Elevated privileges for this command"
       $description:ru-RU: "Права для этой команды"
-      $description:vi-VN: "Dùng quyền quản trị viên cho lệnh này"
+      $description:vi-VN: "Chạy lệnh tắt này với quyền Quản trị viên (Admin)"
       $description:zh-CN: "以提升的权限运行此命令"
       $description:zh-TW: "以提高的權限執行此命令"
       $description:ja-JP: "このコマンドを管理者権限で実行します"
@@ -3674,7 +3302,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
       $description:ar: "صلاحيات مرتفعة لهذا الأمر"
   $name: "Commands"
   $name:ru-RU: "Команды"
-  $name:vi-VN: "Lệnh"
+  $name:vi-VN: "Bí danh lệnh (Aliases)"
   $name:zh-CN: "命令"
   $name:zh-TW: "命令"
   $name:ja-JP: "コマンド"
@@ -3695,7 +3323,7 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   $name:ar: "الأوامر"
   $description: "Set up custom commands to launch programs and files by short name"
   $description:ru-RU: "Собственные команды для запуска программ и файлов по коротким именам"
-  $description:vi-VN: "Thiết lập lệnh tùy chỉnh để mở chương trình và tệp bằng tên tắt"
+  $description:vi-VN: "Khai báo các lệnh tắt để mở nhanh chương trình, tệp hoặc thư mục"
   $description:zh-CN: "设置自定义命令，以便使用简称打开程序和文件"
   $description:zh-TW: "設定自訂命令，使用簡稱來開啟程式與檔案"
   $description:ja-JP: "短縮名でプログラムやファイルを開くカスタム コマンドを設定します"
@@ -3714,6 +3342,41 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
   $description:tr-TR: "Programları ve dosyaları kısa adlarla açmak için özel komutlar oluşturun"
   $description:hi-IN: "प्रोग्राम और फ़ाइलें छोटे नाम से खोलने के लिए अपनी कमांड सेट करें"
   $description:ar: "إعداد أوامر مخصصة لتشغيل البرامج وفتح الملفات بأسماء مختصرة"
+- experimentalGroup:
+  - macOsUi: false
+    $name: "macOS 27 UI Style"
+    $name:vi-VN: "Giao diện macOS 27 (Thử nghiệm)"
+    $description: "Switch both Settings and Run dialog completely to macOS 27 style with traffic lights and San Francisco font"
+    $description:vi-VN: "Chuyển toàn bộ cửa sổ Cài đặt và hộp thoại Run sang phong cách macOS 27 (kèm 3 đèn giao thông và phông San Francisco)"
+  - macOsTheme: macos_default
+    $name: "macOS 27 Theme"
+    $name:vi-VN: "Chủ đề macOS 27"
+    $description: "Choose between macOS 27 Default frosted glass and macOS 27 Liquid Glass"
+    $description:vi-VN: "Chọn giao diện macOS 27 Mặc định hoặc macOS 27 Liquid Glass"
+    $options:
+    - macos_default: macOS 27 Default
+    - macos_liquid_glass: macOS 27 Liquid Glass
+    $options:vi-VN:
+    - macos_default: macOS 27 Mặc định
+    - macos_liquid_glass: macOS 27 Liquid Glass
+  - macOsGlassTint: 20
+    $name: "Liquid Glass Clarity (0 = Clear, 100 = Tinted)"
+    $name:vi-VN: "Độ trong Liquid Glass (0 = Clear, 100 = Tinted)"
+    $description: "Adjust macOS 27 Liquid Glass transparency from 0 (crystal Clear) to 100 (Tinted)"
+    $description:vi-VN: "Kéo chỉnh độ trong suốt của kính macOS 27 Liquid Glass từ 0 (Clear siêu trong) đến 100 (Tinted đậm màu)"
+  - uiFontFamily: segoe_ui
+    $name: "Interface Font"
+    $name:vi-VN: "Phông chữ giao diện"
+    $description: "Choose between Windows default (Segoe UI) and macOS default (San Francisco / SF Pro)"
+    $description:vi-VN: "Chọn phông chữ mặc định của Windows (Segoe UI) hoặc macOS (San Francisco / SF Pro)"
+    $options:
+    - segoe_ui: Windows Default (Segoe UI)
+    - sf_pro: macOS Default (San Francisco)
+    $options:vi-VN:
+    - segoe_ui: Mặc định Windows (Segoe UI)
+    - sf_pro: Mặc định macOS (San Francisco)
+  $name: "Experimental"
+  $name:vi-VN: "Thử nghiệm"
 */
 // ==/WindhawkModSettings==
 
@@ -3746,7 +3409,6 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
 #include <cwchar>
 #include <cmath>
 #include <string>
-#include <tuple>
 #include <string_view>
 #include <array>
 #include <vector>
@@ -3777,7 +3439,6 @@ Use **Commands** in Modern Run Settings to add, edit, or remove custom commands.
 #endif
 
 // Classic Windows Run Dialog resource & control IDs in shell32.dll
-constexpr WORD kRunDialogResourceId = 1003;
 constexpr int kRunDlgComboId        = 12298; // 0x300A (IDD_COMMAND)
 constexpr int kRunDlgBrowseId       = 12288; // 0x3000 (IDD_BROWSE)
 
@@ -3823,21 +3484,72 @@ ID2D1Factory* g_pD2DFactory = nullptr;
 IDWriteFactory* g_pDWriteFactory = nullptr;
 IDWriteRenderingParams* g_pNaturalRenderParams = nullptr;
 
-// Returns Windows 11 "Segoe UI Variable Text" (matching Image 1 typography) with automatic fallback to "Segoe UI"
+std::atomic<bool> g_useMacOsFont{false};
+static std::wstring g_detectedMacFontFamily;
+static std::atomic<bool> g_macFontDetected{false};
+
+// Returns selected UI font: scans installed fonts (including per-user Fonts) for ANY San Francisco / SF Pro variant
 const wchar_t* GetPreferredFluentFontFamily() {
     static int s_hasVariableFont = -1;
-    if (s_hasVariableFont == -1 && g_pDWriteFactory) {
+    if ((s_hasVariableFont == -1 || !g_macFontDetected.load()) && g_pDWriteFactory) {
         IDWriteFontCollection* pCollection = nullptr;
-        if (SUCCEEDED(g_pDWriteFactory->GetSystemFontCollection(&pCollection, FALSE)) && pCollection) {
+        if (SUCCEEDED(g_pDWriteFactory->GetSystemFontCollection(&pCollection, TRUE)) && pCollection) {
             UINT32 idx = 0;
             BOOL exists = FALSE;
-            if (SUCCEEDED(pCollection->FindFamilyName(L"Segoe UI Variable Text", &idx, &exists)) && exists) {
-                s_hasVariableFont = 1;
-            } else {
-                s_hasVariableFont = 0;
+            if (s_hasVariableFont == -1) {
+                s_hasVariableFont = (SUCCEEDED(pCollection->FindFamilyName(L"Segoe UI Variable Text", &idx, &exists)) && exists) ? 1 : 0;
+            }
+            if (!g_macFontDetected.load()) {
+                static constexpr const wchar_t* kExactCandidates[] = {
+                    L"SF Pro Display", L"SF Pro Text", L"SF Pro", L"SF Pro Rounded",
+                    L"San Francisco Display", L"San Francisco Text", L"San Francisco",
+                    L"SF UI Display", L"SF UI Text", L".SF NS", L"SFNS", L"Helvetica Neue", L"Inter"
+                };
+                std::wstring found;
+                for (const wchar_t* cand : kExactCandidates) {
+                    exists = FALSE;
+                    if (SUCCEEDED(pCollection->FindFamilyName(cand, &idx, &exists)) && exists) {
+                        found = cand;
+                        break;
+                    }
+                }
+                if (found.empty()) {
+                    // Fallback prefix scan across all installed font families (catches custom SF-Pro builds)
+                    const UINT32 famCount = pCollection->GetFontFamilyCount();
+                    for (UINT32 i = 0; i < famCount && found.empty(); ++i) {
+                        IDWriteFontFamily* pFam = nullptr;
+                        if (SUCCEEDED(pCollection->GetFontFamily(i, &pFam)) && pFam) {
+                            IDWriteLocalizedStrings* pNames = nullptr;
+                            if (SUCCEEDED(pFam->GetFamilyNames(&pNames)) && pNames) {
+                                UINT32 nameLen = 0;
+                                if (SUCCEEDED(pNames->GetStringLength(0, &nameLen)) && nameLen > 0 && nameLen < 128) {
+                                    std::wstring nm(nameLen + 1, L'\0');
+                                    if (SUCCEEDED(pNames->GetString(0, nm.data(), nameLen + 1))) {
+                                        nm.resize(nameLen);
+                                        if (_wcsnicmp(nm.c_str(), L"SF Pro", 6) == 0 ||
+                                            _wcsnicmp(nm.c_str(), L"SF-Pro", 6) == 0 ||
+                                            _wcsnicmp(nm.c_str(), L"San Francisco", 13) == 0 ||
+                                            _wcsnicmp(nm.c_str(), L"SF UI", 5) == 0 ||
+                                            _wcsnicmp(nm.c_str(), L"SF Compact", 10) == 0 ||
+                                            _wcsnicmp(nm.c_str(), L"Helvetica", 9) == 0) {
+                                            found = nm;
+                                        }
+                                    }
+                                }
+                                pNames->Release();
+                            }
+                            pFam->Release();
+                        }
+                    }
+                }
+                g_detectedMacFontFamily = found;
+                g_macFontDetected.store(true);
             }
             pCollection->Release();
         }
+    }
+    if (g_useMacOsFont.load() && !g_detectedMacFontFamily.empty()) {
+        return g_detectedMacFontFamily.c_str();
     }
     return (s_hasVariableFont == 1) ? L"Segoe UI Variable Text" : L"Segoe UI";
 }
@@ -3923,7 +3635,6 @@ bool g_glassCpuSupported = false;
 
 enum class SurfaceTheme { Glass, Blur, Solid };
 enum class ColorMode { Auto, Dark, Light };
-enum class IconSet { Default, WindowsFluent };
 
 struct LocalizedStrings {
     const wchar_t* placeholder;
@@ -3982,25 +3693,9 @@ constexpr int GetLayoutWidthDip(DialogLayout layout, DialogWidthPreset preset) {
 constexpr int FitDialogWidth(int requested, int controlWidth, int scaledInputMinimum) {
     return (std::max)(requested, controlWidth + (std::max)(100, scaledInputMinimum));
 }
-enum class ContextMenuStyle { Standard, WindowsFluent };
 enum class WindowBorderMode { Default, Windows, Off };
-enum class ContextMenuBorderMode { Default, Window, Windows, Off };
 
 constexpr std::array<const wchar_t*, 3> kWindowBorderModeValues{L"default", L"windows", L"off"};
-constexpr std::array<const wchar_t*, 4> kContextMenuBorderModeValues{
-    L"default", L"window", L"windows", L"off"
-};
-
-constexpr std::optional<WindowBorderMode> ResolveContextMenuWindowBorderMode(
-    ContextMenuBorderMode mode, WindowBorderMode windowMode) {
-    switch (mode) {
-        case ContextMenuBorderMode::Window: return windowMode;
-        case ContextMenuBorderMode::Windows: return WindowBorderMode::Windows;
-        case ContextMenuBorderMode::Off: return WindowBorderMode::Off;
-        case ContextMenuBorderMode::Default: return std::nullopt;
-    }
-    return std::nullopt;
-}
 
 constexpr WindowBorderMode ResolveWindowBorderMode(WindowBorderMode mode, bool highContrast) {
     return highContrast && mode == WindowBorderMode::Default ? WindowBorderMode::Off : mode;
@@ -4031,7 +3726,7 @@ constexpr DialogLayout ParseDialogLayout(std::wstring_view setting) {
 }
 
 constexpr int kMinBackgroundOpacityPercent = 12;
-constexpr int kDefaultBackgroundOpacityPercent = 84;
+constexpr int kDefaultBackgroundOpacityPercent = 60;
 
 constexpr int CatalogOpacityToPercent(int alpha) {
     return (std::clamp(alpha, 30, 255) * 100 + 127) / 255;
@@ -4046,7 +3741,6 @@ struct ModSettings {
     std::wstring themePreset = L"windows_blur";
     SurfaceTheme surfaceTheme = SurfaceTheme::Blur;
     ColorMode colorMode = ColorMode::Auto;
-    IconSet iconSet = IconSet::Default;
     std::wstring customBgColor;
     std::wstring customBorderColor;
     WindowBorderMode windowBorderMode = WindowBorderMode::Default;
@@ -4055,8 +3749,6 @@ struct ModSettings {
     std::wstring dialogPosition = L"auto";
     DialogLayout dialogLayout = DialogLayout::Classic;
     DialogWidthPreset dialogWidthPreset = DialogWidthPreset::Default;
-    ContextMenuStyle contextMenuStyle = ContextMenuStyle::Standard;
-    ContextMenuBorderMode menuBorderMode = ContextMenuBorderMode::Default;
     HiddenActions hiddenActions{};
     bool rememberPosition = false;
     int uiScalePercent = 100;
@@ -4077,6 +3769,10 @@ struct ModSettings {
     bool runAsAdmin = false;
     bool inlineAdminIndicator = false;
     bool ctrlEnterSwitchesPrivileges = false;
+    bool macOsUi = false;
+    std::wstring macOsTheme = L"macos_default";
+    int macOsGlassTint = 20;
+    std::wstring uiFontFamily = L"segoe_ui";
     std::vector<CommandAlias> customAliases;
 };
 
@@ -4221,8 +3917,25 @@ ResolvedThemeVisuals ResolveEffectiveThemeVisuals(const ModSettings& s, bool isL
         v.hasCustomBorder = true;
         v.borderColor = D2D1::ColorF(GetRValue(rgb) / 255.0f, GetGValue(rgb) / 255.0f, GetBValue(rgb) / 255.0f, 1.0f);
     }
+    if (s.macOsUi && s.customBgColor.empty()) {
+        if (s.macOsTheme == L"macos_liquid_glass") {
+            v.surface = SurfaceTheme::Glass;
+            v.hasCustomBg = false;
+            v.hasCustomBorder = false;
+            v.cornerRadiusDip = 18.0f;
+        } else {
+            v.surface = SurfaceTheme::Blur;
+            v.hasCustomBg = false;
+            v.hasCustomBorder = true;
+            v.borderColor = isLight ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.14f) : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.16f);
+            v.cornerRadiusDip = 16.0f;
+        }
+    }
     if (s.customCornerRadius >= 0) {
         v.cornerRadiusDip = static_cast<float>(std::clamp(s.customCornerRadius, 0, 28));
+    } else if (s.dialogLayout == DialogLayout::Pill && !s.macOsUi) {
+        // Compact Mini-Pill always gets true full-pill roundness when corner radius is Auto
+        v.cornerRadiusDip = 27.0f;
     }
     return v;
 }
@@ -4234,9 +3947,6 @@ bool g_isTaskManagerProcess = false;
 UINT g_msgOpenSettings = 0;
 static constexpr const wchar_t* kSettingsHostClassName  = L"WindhawkModernRunSettingsHost_v7";
 static constexpr const wchar_t* kWin11SettingsClassName = L"WindhawkModernRunWin11Settings_v6";
-constexpr UINT kCheckSettingsHostIdle = WM_APP + 0x61;
-constexpr UINT_PTR kTimerSettingsHostIdle = 1;
-constexpr UINT kSettingsStartupTimeoutMs = 8000;
 bool g_settingsHostClassRegistered = false;
 bool g_win11SettingsClassRegistered = false;
 std::atomic<HWND> g_hSettingsHostWnd{nullptr};
@@ -4291,7 +4001,6 @@ constexpr int sidebarWidth = 238;
 constexpr int compactSidebarWidth = 196;
 constexpr int pageInset = 26;
 constexpr int headingHeight = 72;
-constexpr int groupHeaderHeight = 64;
 constexpr int rowHeight = 68;
 constexpr int groupGap = 12;
 constexpr int controlWidth = 210;
@@ -4299,7 +4008,6 @@ constexpr int controlGap = 8;
 constexpr int toggleWidth = 40;
 constexpr int toggleHeight = 20;
 constexpr int textGap = 12;
-constexpr int cardRadius = 6;
 constexpr int controlRadius = 4;
 constexpr int textInset = 6;
 constexpr int titleBandHeight = 24;
@@ -4315,7 +4023,6 @@ constexpr float descriptionSize = 11.5f;
 constexpr UINT_PTR kTimerCaret              = 9010;
 constexpr UINT_PTR kTimerLuminance          = 9011;
 constexpr UINT_PTR kTimerOpenAnim           = 9014;
-constexpr UINT_PTR kTimerOpenSettings       = 9016;
 constexpr UINT_PTR kTimerBgMedia            = 9012;
 constexpr int kModernEditId         = 9901;
 constexpr size_t kMaxMruEntries     = kMaxHistoryItems;
@@ -4569,7 +4276,8 @@ void CaptureCleanMonitorBackdrop(HWND hRefWnd, bool forceExcludeVisible = false)
         }
     };
 
-    if (forceExcludeVisible) {
+    // ALWAYS exclude hRefWnd if it is visible so BitBlt can NEVER capture the Run dialog into its own backdrop!
+    if (forceExcludeVisible || (hRefWnd && IsWindow(hRefWnd) && IsWindowVisible(hRefWnd))) {
         excludeWndIfVisible(hRefWnd);
         excludeWndIfVisible(g_hActiveGearMenu.load());
         if (!excludedHwnds.empty()) {
@@ -4710,8 +4418,9 @@ void BuildOpticalLensGeometryLUT(OpticalLensGeometryLUT& lut, int w, int h, int 
     lut.edgeHighlight = edgeHighlight;
 
     bool isWinBlurMode = (glassPct <= -1000);
+    bool isMacCrystalGlass = (!isWinBlurMode && glassPct <= -190);
     float negF = (!isWinBlurMode && glassPct < 0) ? (std::clamp(-glassPct, 0, 100) / 100.0f) : 0.0f;
-    const float zoom = isWinBlurMode ? 1.0f : (1.018f + 0.022f * negF);
+    const float zoom = isWinBlurMode ? 1.0f : (isMacCrystalGlass ? 1.055f : (1.018f + 0.022f * negF));
     const float invZoomDelta = 1.0f - (1.0f / zoom);
 
     // Full 255 alpha inside the glass shapes so 0% of unblurred sharp desktop text leaks through,
@@ -4739,8 +4448,8 @@ void BuildOpticalLensGeometryLUT(OpticalLensGeometryLUT& lut, int w, int h, int 
         float panelBot = (float)h;
         float cornerR = ClampCornerRadius(
             cornerRadiusPx >= 0.0f ? cornerRadiusPx : DpiScaleF(20.0f, dpi), (float)w, panelBot - panelTop);
-        float bevelW   = isWinBlurMode ? 1.5f : (((float)dpi / 96.0f) * (13.0f + 5.0f * negF));
-        float maxDisp  = isWinBlurMode ? 0.0f : (((float)dpi / 96.0f) * (11.0f + 13.0f * negF));
+        float bevelW   = isWinBlurMode ? 1.5f : (isMacCrystalGlass ? (((float)dpi / 96.0f) * 20.0f) : (((float)dpi / 96.0f) * (13.0f + 5.0f * negF)));
+        float maxDisp  = isWinBlurMode ? 0.0f : (isMacCrystalGlass ? (((float)dpi / 96.0f) * 26.0f) : (((float)dpi / 96.0f) * (11.0f + 13.0f * negF)));
 
         if (!isMenuPanel) {
             float maxPillCorner = (float)dpi * (isWinBlurMode ? 14.0f : 27.0f) / 96.0f;
@@ -4951,8 +4660,66 @@ void EnsurePreblurredMonitorCache(PreblurredMonitorCache& mcache, int softRad, i
         mcache.quarterRGB.resize(totalQuarter);
         mcache.blurTmp.resize(totalQuarter);
 
-        // Downsample 4x4 into quarterRGB (16x fewer pixels than full-res -> ultra-fast 0.2ms blur!)
         const DWORD* snapPx = g_desktopSnap.pixels.data();
+        // Dedicated Apple macOS 27 Liquid Glass (.clear) path:
+        // Direct 2x2 half-res sampling (4x sharper than quarter-res!) + ultra-light 1-pass 1px micro-softness
+        // so desktop shapes & icons shine crystal-clear and visibly refract through the curved glass rim!
+        if (glassPct > -1000 && glassPct <= -190) {
+            const float tintF = std::clamp(static_cast<float>(-(glassPct + 190)) / 100.0f, 0.0f, 1.0f);
+            for (int hy = 0; hy < halfH; ++hy) {
+                int sy0 = std::clamp(hy * 2,     0, monH - 1);
+                int sy1 = std::clamp(hy * 2 + 1, 0, monH - 1);
+                const DWORD* r0 = &snapPx[(size_t)sy0 * monW];
+                const DWORD* r1 = &snapPx[(size_t)sy1 * monW];
+                DWORD* dstC = &mcache.crispRGB[(size_t)hy * halfW];
+                for (int hx = 0; hx < halfW; ++hx) {
+                    int sx0 = std::clamp(hx * 2,     0, monW - 1);
+                    int sx1 = std::clamp(hx * 2 + 1, 0, monW - 1);
+                    DWORD p0 = r0[sx0], p1 = r0[sx1], p2 = r1[sx0], p3 = r1[sx1];
+                    DWORD r = (((p0 >> 16) & 0xFF) + ((p1 >> 16) & 0xFF) + ((p2 >> 16) & 0xFF) + ((p3 >> 16) & 0xFF)) >> 2;
+                    DWORD g = (((p0 >> 8) & 0xFF)  + ((p1 >> 8) & 0xFF)  + ((p2 >> 8) & 0xFF)  + ((p3 >> 8) & 0xFF))  >> 2;
+                    DWORD b = ((p0 & 0xFF)         + (p1 & 0xFF)         + (p2 & 0xFF)         + (p3 & 0xFF))         >> 2;
+                    dstC[hx] = (r << 16) | (g << 8) | b;
+                }
+            }
+            // Apply identical Clear (0) -> Tinted (100) blur + tint uniformly to BOTH crispRGB (bevel) and softRGB (interior)
+            // so there is ZERO inner rectangular seam between the curved glass rim and the center!
+            if (tintF >= 0.08f) {
+                int blurRad = std::clamp(static_cast<int>(std::round(tintF * 5.0f)), 1, 5);
+                std::vector<DWORD> halfTmp((size_t)halfW * (size_t)halfH);
+                BlurBufferSeparableRGB(mcache.crispRGB, halfTmp, halfW, halfH, blurRad);
+            }
+            const uint32_t intA = interiorAlpha;
+            const int satScale = static_cast<int>(std::round((1.22f - 0.16f * tintF) * 256.0f));
+            const int tintW = static_cast<int>(std::round((tintF * 0.72f) * 256.0f));
+            const int invTintW = 256 - tintW;
+            const int tR = (isLight ? 248 : 20) * tintW;
+            const int tG = (isLight ? 249 : 22) * tintW;
+            const int tB = (isLight ? 252 : 28) * tintW;
+            for (size_t i = 0; i < totalHalf; ++i) {
+                DWORD c = mcache.crispRGB[i];
+                int r = (c >> 16) & 0xFF;
+                int g = (c >> 8)  & 0xFF;
+                int b =  c        & 0xFF;
+                int luma = (77 * r + 150 * g + 29 * b) >> 8;
+                r = std::clamp(luma + (((r - luma) * satScale) >> 8), 0, 255);
+                g = std::clamp(luma + (((g - luma) * satScale) >> 8), 0, 255);
+                b = std::clamp(luma + (((b - luma) * satScale) >> 8), 0, 255);
+                r = std::clamp((r * invTintW + tR) >> 8, 0, 255);
+                g = std::clamp((g * invTintW + tG) >> 8, 0, 255);
+                b = std::clamp((b * invTintW + tB) >> 8, 0, 255);
+                DWORD finalRgb = ((DWORD)r << 16) | ((DWORD)g << 8) | (DWORD)b;
+                mcache.crispRGB[i] = finalRgb;
+                mcache.softRGB[i]  = finalRgb;
+                DWORD pr = ((DWORD)r * intA + 127) / 255;
+                DWORD pg = ((DWORD)g * intA + 127) / 255;
+                DWORD pb = ((DWORD)b * intA + 127) / 255;
+                mcache.softPremul[i] = (intA << 24) | (pr << 16) | (pg << 8) | pb;
+            }
+            return;
+        }
+
+        // Downsample 4x4 into quarterRGB (16x fewer pixels than full-res -> ultra-fast 0.2ms blur!)
         for (int qy = 0; qy < quarterH; ++qy) {
             int sy0 = std::clamp(qy * 4,     0, monH - 1);
             int sy1 = std::clamp(qy * 4 + 1, 0, monH - 1);
@@ -4990,18 +4757,19 @@ void EnsurePreblurredMonitorCache(PreblurredMonitorCache& mcache, int softRad, i
     int winBlurOp = isWinBlurMode ? std::clamp(-(glassPct + 1000), 0, 255) : 0;
     float negF = (!isWinBlurMode && glassPct < 0) ? (std::clamp(-glassPct, 0, 100) / 100.0f) : 0.0f;
     float posF = (!isWinBlurMode && glassPct > 0) ? (std::clamp(glassPct, 0, 100) / 100.0f) : 0.0f;
+    // Modern Fluent Acrylic blur: vibrant color bleed-through + smooth translucent tint (calibrated for 45% default)
     const float satBoost = isWinBlurMode
-        ? 0.92f
-        : (1.15f + 0.10f * negF - 0.08f * posF);
+        ? 1.24f
+        : ((glassPct <= -90) ? 1.35f : (1.15f + 0.10f * negF - 0.08f * posF));
     const float tintWeight = isWinBlurMode
-        ? (0.06f + (winBlurOp / 255.0f) * 0.86f)
-        : ((glassPct < 0) ? (0.025f + 0.08f * (1.0f - negF)) : (0.11f + 0.44f * posF));
+        ? (0.08f + (winBlurOp / 255.0f) * 0.82f)
+        : ((glassPct <= -90) ? 0.000f : ((glassPct < 0) ? (0.025f + 0.08f * (1.0f - negF)) : (0.11f + 0.44f * posF)));
     const int satScale = (int)std::round(satBoost * 256.0f);
     const int tintW = (int)std::round(tintWeight * 256.0f);
     const int invTintW = 256 - tintW;
-    const int tintR = (isLight ? 246 : (isWinBlurMode ? 30 : 18)) * tintW;
-    const int tintG = (isLight ? 247 : (isWinBlurMode ? 31 : 20)) * tintW;
-    const int tintB = (isLight ? 250 : (isWinBlurMode ? 35 : 28)) * tintW;
+    const int tintR = (isLight ? 248 : (isWinBlurMode ? 22 : 18)) * tintW;
+    const int tintG = (isLight ? 249 : (isWinBlurMode ? 23 : 20)) * tintW;
+    const int tintB = (isLight ? 252 : (isWinBlurMode ? 30 : 28)) * tintW;
     const uint32_t intA = interiorAlpha;
 
     auto applyVibrancyAndTint = [&](std::vector<DWORD>& qBuf) {
@@ -5138,12 +4906,15 @@ void DrawOpticalLiquidGlassBackdrop(ID2D1RenderTarget* pRT, HWND hWnd, int w, in
                                         adminBannerH, adminGapH, cornerRadiusPx, edgeHighlight);
         }
 
-        // At 1/4-res, softRad = 9..13 equals 36px..52px full-res Gaussian blur -> 100% blurs out any background text!
+        // At 1/4-res: macOS 27 Liquid Glass (-95) uses ultra-clear optical radius (2px = ~8px crystal glass)
+        // so desktop shapes & icons visibly refract through the glass instead of turning into muddy fog!
+        const bool isMacCrystalGlass = (glassPct > -1000 && glassPct <= -190);
         float posF = (glassPct > 0) ? (std::clamp(glassPct, 0, 100) / 100.0f) : 0.0f;
-        float baseRad = (glassPct <= -1000) ? 8.0f : (9.5f + 2.5f * posF + (isMenuPanel ? 1.0f : 0.0f));
+        float baseRad = isMacCrystalGlass ? 2.0f
+            : ((glassPct <= -1000) ? 11.5f : (9.5f + 2.5f * posF + (isMenuPanel ? 1.0f : 0.0f)));
         float softRadF = baseRad * ((float)dpi / 96.0f);
-        int softRad = std::clamp((int)std::round(softRadF), 7, 18);
-        int crispRad = std::clamp((softRad * 2) / 3, 5, 14);
+        int softRad = isMacCrystalGlass ? std::clamp((int)std::round(softRadF), 1, 3) : std::clamp((int)std::round(softRadF), 7, 18);
+        int crispRad = isMacCrystalGlass ? 1 : std::clamp((softRad * 2) / 3, 5, 14);
 
         EnsurePreblurredMonitorCache(mcache, softRad, crispRad, glassPct, cache->lut.interiorAlpha, isLight, snapTick);
         if (mcache.softRGB.empty() || mcache.halfW <= 0 || mcache.halfH <= 0) return;
@@ -5479,12 +5250,12 @@ const RunSupplementalStrings& GetRunSupplementalStrings(std::wstring lang) {
             L"Превышен лимит длины команды.",
         }},
         {L"vi", {
-            L"Nhập lệnh hoặc đường dẫn",
-            L"Ghim lên đầu",
-            L"Bỏ ghim",
-            L"Mở vị trí tệp",
-            L"Xóa khỏi lịch sử",
-            L"Nhập từ khóa để tìm trên Google bằng trình duyệt mặc định",
+            L"Nhập tên lệnh",
+            L"Ghim cố định lên đầu",
+            L"Bỏ ghim khỏi đầu danh sách",
+            L"Mở thư mục chứa file",
+            L"Xóa mục này khỏi lịch sử",
+            L"Gõ từ khóa để tìm kiếm trên Google (Trình duyệt mặc định)",
             L"Tìm trên Google: \"",
             L"Lệnh vượt quá độ dài cho phép.",
         }},
@@ -5565,7 +5336,7 @@ const RunSupplementalStrings& GetRunSupplementalStrings(std::wstring lang) {
             L"Ouvrir l’emplacement du fichier",
             L"Supprimer de l’historique",
             L"Saisir un mot-clé pour lancer une recherche Google dans le navigateur par défaut",
-            L"Rechercher sur Google : \"",
+            L"Rechercher sur Google : \"",
             L"La commande dépasse la longueur maximale.",
         }},
         {L"de", {
@@ -5643,7 +5414,7 @@ const RunSupplementalStrings& GetRunSupplementalStrings(std::wstring lang) {
             L"En üste sabitle",
             L"Sabitlemeyi kaldır",
             L"Dosya konumunu aç",
-            L"Geçmişтен kaldır",
+            L"Geçmişten kaldır",
             L"Varsayılan tarayıcıda Google’da aramak için bir sözcük yazın",
             L"Google’da ara: \"",
             L"Komut uzunluk sınırını aşıyor.",
@@ -5692,10 +5463,10 @@ LocalizedStrings GetLocalizedStringsForLanguage(std::wstring lang) {
 
     if (lang == L"vi") {
         return {
-            L"Nhập lệnh hoặc đường dẫn",
+            L"Nhập tên lệnh hoặc chương trình để chạy",
             L"Duyệt",
             L"Chạy",
-            L"Đóng",
+            L"Thoát",
             L"Hôm nay",
             L"Chọn chương trình (.exe) để đưa vào ô nhập",
             L"Chương trình (*.exe;*.bat;*.cmd;*.com;*.msc;*.cpl)\0*.exe;*.bat;*.cmd;*.com;*.msc;*.cpl\0Tất cả tệp (*.*)\0*.*\0\0",
@@ -6176,10 +5947,7 @@ struct WindhawkRawSnapshot {
     int backgroundOpacityPercent = kDefaultBackgroundOpacityPercent;
     std::wstring dialogPosition;
     std::wstring colorMode;
-    std::wstring iconSet;
     DialogLayout dialogLayout = DialogLayout::Classic;
-    std::wstring contextMenuStyle;
-    std::wstring menuBorderMode;
     HiddenActions hiddenActions{};
     std::wstring uiScalePercent;
     std::wstring dialogWidthPreset;
@@ -6195,6 +5963,10 @@ struct WindhawkRawSnapshot {
     int runAsAdmin = 0;
     std::wstring adminIndicatorPlacement;
     int ctrlEnterSwitchesPrivileges = 0;
+    int macOsUi = 0;
+    std::wstring macOsTheme;
+    int macOsGlassTint = 20;
+    std::wstring uiFontFamily;
     std::vector<CommandAlias> customAliases;
 };
 
@@ -6319,10 +6091,6 @@ void LoadSettings(bool fromSettingsChanged = false) {
     curWh.backgroundOpacityPercent = opacity != 0 ? opacity : kDefaultBackgroundOpacityPercent;
     curWh.dialogPosition          = ReadGroupedStringSetting(L"layoutGroup.dialogPosition", L"dialogPosition", L"auto");
     curWh.colorMode               = ReadGroupedStringSetting(L"appearanceGroup.colorMode", L"colorMode", L"auto");
-    curWh.iconSet = ReadGroupedStringSetting(L"appearanceGroup.iconSet", nullptr, L"default");
-    curWh.contextMenuStyle = ReadGroupedStringSetting(L"layoutGroup.contextMenuStyle", nullptr, L"standard");
-    curWh.menuBorderMode = ReadGroupedStringSetting(
-        L"windowBordersGroup.menuBorderMode", nullptr, L"default");
     curWh.dialogLayout = ParseDialogLayout(ReadGroupedStringSetting(L"layoutGroup.dialogLayout", nullptr, L"classic"));
     for (size_t i = 0; i < kRunActionCount; ++i) {
         curWh.hiddenActions[i] = Wh_GetIntSetting(L"actionButtonsGroup.%s", kHiddenActionKeys[i]) != 0;
@@ -6341,6 +6109,10 @@ void LoadSettings(bool fromSettingsChanged = false) {
     curWh.runAsAdmin              = (Wh_GetIntSetting(L"historyBehaviorGroup.runAsAdmin") != 0) ? 1 : 0;
     curWh.adminIndicatorPlacement = ReadGroupedStringSetting(L"historyBehaviorGroup.adminIndicatorPlacement", nullptr, L"panel");
     curWh.ctrlEnterSwitchesPrivileges = Wh_GetIntSetting(L"historyBehaviorGroup.ctrlEnterSwitchesPrivileges");
+    curWh.macOsUi = Wh_GetIntSetting(L"experimentalGroup.macOsUi") != 0 ? 1 : 0;
+    curWh.macOsTheme = ReadGroupedStringSetting(L"experimentalGroup.macOsTheme", nullptr, L"macos_default");
+    curWh.macOsGlassTint = std::clamp(Wh_GetIntSetting(L"experimentalGroup.macOsGlassTint"), 0, 100);
+    curWh.uiFontFamily = ReadGroupedStringSetting(L"experimentalGroup.uiFontFamily", nullptr, L"segoe_ui");
     for (int i = 0; i < 64; ++i) {
         auto aStr = WindhawkUtils::StringSetting::make(L"customAliases[%d].alias", i);
         auto cStr = WindhawkUtils::StringSetting::make(L"customAliases[%d].command", i);
@@ -6369,9 +6141,6 @@ void LoadSettings(bool fromSettingsChanged = false) {
             dropIfChanged(curWh.backgroundOpacityPercent != g_lastWhSnapshot.backgroundOpacityPercent, L"backgroundOpacityPercent");
             dropIfChanged(curWh.dialogPosition != g_lastWhSnapshot.dialogPosition, L"dialogPosition");
             dropIfChanged(curWh.colorMode != g_lastWhSnapshot.colorMode, L"colorMode");
-            dropIfChanged(curWh.iconSet != g_lastWhSnapshot.iconSet, L"iconSet");
-            dropIfChanged(curWh.contextMenuStyle != g_lastWhSnapshot.contextMenuStyle, L"contextMenuStyle");
-            dropIfChanged(curWh.menuBorderMode != g_lastWhSnapshot.menuBorderMode, L"menuBorderMode");
             dropIfChanged(curWh.dialogLayout != g_lastWhSnapshot.dialogLayout, L"dialogLayout");
             for (size_t i = 0; i < kRunActionCount; ++i) {
                 dropIfChanged(curWh.hiddenActions[i] != g_lastWhSnapshot.hiddenActions[i], kHiddenActionKeys[i]);
@@ -6391,6 +6160,10 @@ void LoadSettings(bool fromSettingsChanged = false) {
             dropIfChanged(curWh.adminIndicatorPlacement != g_lastWhSnapshot.adminIndicatorPlacement, L"adminIndicatorPlacement");
             dropIfChanged(curWh.ctrlEnterSwitchesPrivileges != g_lastWhSnapshot.ctrlEnterSwitchesPrivileges,
                           L"ctrlEnterSwitchesPrivileges");
+            dropIfChanged(curWh.macOsUi != g_lastWhSnapshot.macOsUi, L"macOsUi");
+            dropIfChanged(curWh.macOsTheme != g_lastWhSnapshot.macOsTheme, L"macOsTheme");
+            dropIfChanged(curWh.macOsGlassTint != g_lastWhSnapshot.macOsGlassTint, L"macOsGlassTint");
+            dropIfChanged(curWh.uiFontFamily != g_lastWhSnapshot.uiFontFamily, L"uiFontFamily");
             if (!AliasesEqual(curWh.customAliases, g_lastWhSnapshot.customAliases)) {
                 ClearInAppAliasesOverride();
             }
@@ -6487,33 +6260,9 @@ void LoadSettings(bool fromSettingsChanged = false) {
         newSettings.colorMode = ColorMode::Auto;
     }
 
-    wchar_t iconSetOverride[24]{};
-    Wh_GetStringValue(GetUserOverrideKey(L"iconSet").c_str(), iconSetOverride, ARRAYSIZE(iconSetOverride));
-    const std::wstring_view iconSet = iconSetOverride[0]
-        ? std::wstring_view(iconSetOverride) : std::wstring_view(curWh.iconSet);
-    newSettings.iconSet = iconSet == L"windows_fluent" ? IconSet::WindowsFluent : IconSet::Default;
-
     wchar_t layoutOverride[16]{};
     Wh_GetStringValue(GetUserOverrideKey(L"dialogLayout").c_str(), layoutOverride, ARRAYSIZE(layoutOverride));
     newSettings.dialogLayout = layoutOverride[0] ? ParseDialogLayout(layoutOverride) : curWh.dialogLayout;
-    const auto menuStyleOverrideKey = GetUserOverrideKey(L"contextMenuStyle");
-    wchar_t menuStyleOverride[32]{};
-    Wh_GetStringValue(menuStyleOverrideKey.c_str(), menuStyleOverride, ARRAYSIZE(menuStyleOverride));
-    const std::wstring_view contextMenuStyle = menuStyleOverride[0]
-        ? std::wstring_view(menuStyleOverride) : std::wstring_view(curWh.contextMenuStyle);
-    newSettings.contextMenuStyle = contextMenuStyle == L"windows_fluent"
-        ? ContextMenuStyle::WindowsFluent : ContextMenuStyle::Standard;
-    wchar_t menuBorderOverride[24]{};
-    const auto menuBorderKey = GetUserOverrideKey(L"menuBorderMode");
-    Wh_GetStringValue(menuBorderKey.c_str(), menuBorderOverride, ARRAYSIZE(menuBorderOverride));
-    const std::wstring_view menuBorder = menuBorderOverride[0]
-        ? std::wstring_view(menuBorderOverride) : std::wstring_view(curWh.menuBorderMode);
-    const auto menuBorderSetting = std::find(kContextMenuBorderModeValues.begin(), kContextMenuBorderModeValues.end(),
-                                                 menuBorder);
-    if (menuBorderSetting != kContextMenuBorderModeValues.end()) {
-        newSettings.menuBorderMode = static_cast<ContextMenuBorderMode>(
-            menuBorderSetting - kContextMenuBorderModeValues.begin());
-    }
     for (size_t i = 0; i < kRunActionCount; ++i) {
         int value = Wh_GetIntValue(GetUserOverrideKey(kHiddenActionKeys[i]).c_str(), -1);
         newSettings.hiddenActions[i] = value < 0 ? curWh.hiddenActions[i] : value != 0;
@@ -6600,6 +6349,28 @@ void LoadSettings(bool fromSettingsChanged = false) {
     newSettings.inlineAdminIndicator = adminIndicator == L"field";
     newSettings.ctrlEnterSwitchesPrivileges = Wh_GetIntValue(
         GetUserOverrideKey(L"ctrlEnterSwitchesPrivileges").c_str(), curWh.ctrlEnterSwitchesPrivileges) != 0;
+    newSettings.macOsUi = Wh_GetIntValue(GetUserOverrideKey(L"macOsUi").c_str(), curWh.macOsUi) != 0;
+    {
+        wchar_t macThOv[32] = {};
+        Wh_GetStringValue(GetUserOverrideKey(L"macOsTheme").c_str(), macThOv, ARRAYSIZE(macThOv));
+        newSettings.macOsTheme = macThOv[0] ? std::wstring(macThOv) : curWh.macOsTheme;
+        if (newSettings.macOsTheme != L"macos_liquid_glass") newSettings.macOsTheme = L"macos_default";
+    }
+    {
+        int glassTintOv = Wh_GetIntValue(GetUserOverrideKey(L"macOsGlassTint").c_str(), -1);
+        newSettings.macOsGlassTint = std::clamp(glassTintOv >= 0 ? glassTintOv : curWh.macOsGlassTint, 0, 100);
+    }
+    {
+        wchar_t fontOv[32] = {};
+        Wh_GetStringValue(GetUserOverrideKey(L"uiFontFamily").c_str(), fontOv, ARRAYSIZE(fontOv));
+        if (fontOv[0]) {
+            newSettings.uiFontFamily = fontOv;
+        } else {
+            newSettings.uiFontFamily = newSettings.macOsUi ? L"sf_pro" : curWh.uiFontFamily;
+        }
+        if (newSettings.uiFontFamily != L"sf_pro") newSettings.uiFontFamily = L"segoe_ui";
+    }
+    g_useMacOsFont.store(newSettings.uiFontFamily == L"sf_pro");
 
     newSettings.customAliases.clear();
     int aliasCountOv = Wh_GetIntValue(GetUserOverrideKey(L"aliasCount").c_str(), -1);
@@ -6651,8 +6422,6 @@ constexpr wchar_t kRunIconAssetVersion[]  = WH_MOD_VERSION L"-modern-run-icon-v2
 constexpr wchar_t kRunIconIcoFileName[]   = L"modern-run-icon.ico";
 constexpr wchar_t kRunIconPngFileName[]   = L"modern-run-icon.png";
 constexpr wchar_t kRunIconVersionKey[]    = L"InstalledRunIconVersion";
-constexpr wchar_t kOrigRunLnkIconPathKey[] = L"OrigRunLnkIconPath";
-constexpr wchar_t kOrigRunLnkIconIdxKey[]  = L"OrigRunLnkIconIndex";
 constexpr wchar_t kOrigRunAppId[]         = L"Microsoft.Windows.Shell.RunDialog";
 constexpr wchar_t kCustomRunAppId[]       = L"Windhawk.ModernRunDialog.UI";
 
@@ -7948,11 +7717,6 @@ struct RunDialogState {
     mutable std::array<int, 3> actionWidthsAt96Dpi{};
     RunEnterAction enterPreview = RunEnterAction::Normal;
     HWND hAdminCheck = nullptr;
-    ULONGLONG settingsOpenDeadline = 0;
-    HANDLE hSettingsLaunchProcess = nullptr;
-    HWND hRequestedSettingsHost = nullptr;
-    DWORD requestedSettingsHostPid = 0;
-    int settingsLaunchAttempts = 0;
 
     HFONT hFontEditCtl = nullptr;
     HICON hRunIcon = nullptr;
@@ -8030,6 +7794,7 @@ struct RunDialogState {
     bool closeHovered = false;
     bool closePressed = false;
     bool gearHovered = false;
+    bool macTrafficHovered = false;
     bool gearPressed = false;
     bool caretVisible = true;
 
@@ -9183,7 +8948,7 @@ void RestoreRunDialog(RunDialogState* state) {
     }
 
     if (NeedsBackdropSnapshot(state)) {
-        CaptureCleanMonitorBackdrop(state->hDlg, false);
+        CaptureCleanMonitorBackdrop(state->hDlg, true);
         state->backdropLightSample = SampleBackdropLuminanceFromSnap(
             state->normalX, state->normalY, dlgW, state->totalHeight, state->backdropLightSample);
         state->lastTopologySig = GetBackdropWindowTopologySignature(state->hDlg);
@@ -11518,7 +11283,14 @@ int MeasureButtonWidthAt96Dpi(const wchar_t* label, int minWidth96) {
     return (std::max)(computed, minWidth96);
 }
 
+int GetMacOsTitleBarHeight(const RunDialogState* state) {
+    if (!state || !state->settings.macOsUi) return 0;
+    return DpiScaleS(32, state);
+}
+
 int GetDetachedGap(const RunDialogState* state) {
+    // Classic, Fluent, and macOS 27 layouts seamlessly join sections into one unified panel
+    if (state && (state->settings.macOsUi || state->settings.dialogLayout != DialogLayout::Pill)) return 0;
     return DpiScaleS(kBaseDetachedGap, state);
 }
 
@@ -11560,23 +11332,26 @@ bool IsInputAboveLists(const RunDialogState* state) {
 int GetAdminBannerTopY(const RunDialogState* state) {
     int adminH = GetAdminBannerHeight(state);
     if (!state || adminH <= 0) return 0;
+    int titleH = GetMacOsTitleBarHeight(state);
     if (!IsInputAboveLists(state)) {
         int cardH = GetHistoryCardHeight(state);
-        return (cardH > 0) ? (cardH + GetDetachedGap(state)) : 0;
+        return titleH + ((cardH > 0) ? (cardH + GetDetachedGap(state)) : 0);
     }
-    return GetInputBarHeight(state) + GetAdminBannerGap(state);
+    return titleH + GetInputBarHeight(state) + GetAdminBannerGap(state);
 }
 
 int GetInputBarTopY(const RunDialogState* state) {
     if (!state) return 0;
-    return IsInputAboveLists(state) ? 0 : state->topAreaHeight;
+    int titleH = GetMacOsTitleBarHeight(state);
+    return IsInputAboveLists(state) ? titleH : (titleH + state->topAreaHeight);
 }
 
 int GetDetachedCardTopY(const RunDialogState* state) {
     if (!state || state->historyCardHeight <= 0) return 0;
-    if (!IsInputAboveLists(state)) return 0;
+    int titleH = GetMacOsTitleBarHeight(state);
+    if (!IsInputAboveLists(state)) return titleH;
     int adminExtra = GetAdminBannerHeight(state) + GetAdminBannerGap(state);
-    return GetInputBarHeight(state) + adminExtra + GetDetachedGap(state);
+    return titleH + GetInputBarHeight(state) + adminExtra + GetDetachedGap(state);
 }
 
 ActionWidths GetVisibleActionButtonWidths(const RunDialogState* state, int btnH) {
@@ -11591,10 +11366,12 @@ ActionWidths GetVisibleActionButtonWidths(const RunDialogState* state, int btnH)
         return static_cast<int>(std::ceil((widths96[index] - 48) * textScale)) + DpiScaleS(48, state);
     };
     const bool isCompact = state->settings.dialogLayout == DialogLayout::Pill;
-    const bool compactActions = state->settings.dialogLayout != DialogLayout::Classic;
+    const bool isMacOs = state->settings.macOsUi;
+    const bool compactActions = isMacOs || state->settings.dialogLayout != DialogLayout::Classic;
     const int wBrowse = compactActions ? btnH : scaleBtnW(0);
     const int wRun = isCompact ? btnH : scaleBtnW(1);
-    const int wClose = compactActions ? btnH : scaleBtnW(2);
+    // In macOS mode, the Red traffic-light dot closes the dialog, so hide the redundant Close (Thoát) button
+    const int wClose = isMacOs ? 0 : (compactActions ? btnH : scaleBtnW(2));
     return VisibleActionWidths(state->settings.hiddenActions, {wBrowse, wRun, wClose, btnH});
 }
 
@@ -11647,10 +11424,18 @@ ActionButtonsLayout GetActionButtonsLayout(const RunDialogState* state) {
         right = rect.left - gap;
         return rect;
     };
-    layout.rcGear   = placeControl(widths[static_cast<size_t>(RunAction::Settings)]);
-    layout.rcClose  = placeControl(widths[static_cast<size_t>(RunAction::Close)]);
-    layout.rcRun    = placeControl(widths[static_cast<size_t>(RunAction::Run)]);
-    layout.rcBrowse = placeControl(widths[static_cast<size_t>(RunAction::Browse)]);
+    if (state->settings.dialogLayout == DialogLayout::Fluent) {
+        // Consistent Fluent order (L->R): Browse, Settings, Run (Primary), Close
+        layout.rcClose  = placeControl(widths[static_cast<size_t>(RunAction::Close)]);
+        layout.rcRun    = placeControl(widths[static_cast<size_t>(RunAction::Run)]);
+        layout.rcGear   = placeControl(widths[static_cast<size_t>(RunAction::Settings)]);
+        layout.rcBrowse = placeControl(widths[static_cast<size_t>(RunAction::Browse)]);
+    } else {
+        layout.rcGear   = placeControl(widths[static_cast<size_t>(RunAction::Settings)]);
+        layout.rcClose  = placeControl(widths[static_cast<size_t>(RunAction::Close)]);
+        layout.rcRun    = placeControl(widths[static_cast<size_t>(RunAction::Run)]);
+        layout.rcBrowse = placeControl(widths[static_cast<size_t>(RunAction::Browse)]);
+    }
     layout.rcModifierIndicator = placeControl(GetModifierIndicatorWidth(state));
 
     int editH = (std::max)(DpiScaleS(24, state), (int)std::ceil(GetFontSizeSF(13.5f, state) * 1.6f));
@@ -12068,10 +11853,10 @@ winrt::com_ptr<IDWriteTextFormat> CreateUiIconFormat(float size) {
 }
 
 void DrawRunUiIcon(ID2D1RenderTarget* target, ID2D1Brush* brush, ID2D1StrokeStyle* stroke,
-                   IconSet set, FluentMenuIcon icon, float x, float y, UINT dpi,
+                   FluentMenuIcon icon, float x, float y, UINT dpi,
                    IDWriteTextFormat* format, float modScale = 1.0f) {
     if (!brush) return;
-    if (set == IconSet::WindowsFluent && format && *SystemMenuGlyph(icon)) {
+    if (format && *SystemMenuGlyph(icon)) {
         const float half = format->GetFontSize() * 0.75f;
         DrawCenteredText(target, SystemMenuGlyph(icon), 1, format,
                          D2D1::RectF(x - half, y - half, x + half, y + half), brush);
@@ -12324,10 +12109,7 @@ void PaintFluentMenu(HWND hWnd, FluentMenuSession* s) {
                 float rimInset = DpiScaleF(0.75f, dpi);
                 D2D1_RECT_F rcMenuCard = D2D1::RectF(rimInset, rimInset, (float)w - rimInset, (float)h - rimInset);
                 const auto& settings = s->dlgState->settings;
-                const auto preferredBorder = settings.contextMenuStyle == ContextMenuStyle::Standard
-                    ? ResolveContextMenuWindowBorderMode(settings.menuBorderMode, settings.windowBorderMode)
-                    : std::nullopt;
-                const auto borderMode = ResolveWindowBorderMode(preferredBorder.value_or(WindowBorderMode::Default), highContrast);
+                const auto borderMode = ResolveWindowBorderMode(WindowBorderMode::Default, highContrast);
                 const bool glassEdgeHighlight = borderMode == WindowBorderMode::Default;
                 const float menuRadiusPx = settings.customCornerRadius >= 0
                     ? DpiScaleF(static_cast<float>(settings.customCornerRadius), dpi) : -1.0f;
@@ -12386,8 +12168,7 @@ void PaintFluentMenu(HWND hWnd, FluentMenuSession* s) {
                 D2D1_STROKE_STYLE_PROPERTIES strokeProps = D2D1::StrokeStyleProperties(
                     D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
                 g_pD2DFactory->CreateStrokeStyle(strokeProps, nullptr, 0, &pRoundStroke);
-                const auto iconFormat = s->dlgState->settings.iconSet == IconSet::WindowsFluent
-                    ? CreateUiIconFormat(DpiScaleF(kMenuIconSize, dpi)) : nullptr;
+                const auto iconFormat = CreateUiIconFormat(DpiScaleF(kMenuIconSize, dpi));
 
                 IDWriteTextFormat* pFmtItem = nullptr;
                 g_pDWriteFactory->CreateTextFormat(
@@ -12469,7 +12250,7 @@ void PaintFluentMenu(HWND hWnd, FluentMenuSession* s) {
                     float iconCy = curY + rowH * 0.5f;
 
                     if (item.icon != FluentMenuIcon::None && pBrIcon) {
-                        DrawRunUiIcon(pRT, pBrIcon, pRoundStroke, s->dlgState->settings.iconSet,
+                        DrawRunUiIcon(pRT, pBrIcon, pRoundStroke,
                                       item.icon, iconCx, iconCy, dpi, iconFormat.get());
                     }
 
@@ -12486,17 +12267,14 @@ void PaintFluentMenu(HWND hWnd, FluentMenuSession* s) {
                 }
 
                 if (borderMode != WindowBorderMode::Off) {
-                    const auto visuals = ResolveEffectiveThemeVisuals(settings, isLight);
-                    if (borderMode == WindowBorderMode::Default && (!preferredBorder || !visuals.hasCustomBorder)) {
-                        DrawD2DGlassRim(pRT, rcMenuCard, menuCornerR, dpi, isLight, preferredBorder ? 1.25f : 1.35f);
+                    if (borderMode == WindowBorderMode::Default) {
+                        DrawD2DGlassRim(pRT, rcMenuCard, menuCornerR, dpi, isLight, 1.35f);
                     } else {
-                        const auto outline = borderMode == WindowBorderMode::Default ? visuals.borderColor
-                            : GetWindowsBorderColor(highContrast, s->wasForeground, isLight, /*isFlyout=*/true);
+                        const auto outline = GetWindowsBorderColor(highContrast, s->wasForeground, isLight, /*isFlyout=*/true);
                         ID2D1SolidColorBrush* brush = nullptr;
                         if (SUCCEEDED(pRT->CreateSolidColorBrush(outline, &brush))) {
-                            const float width = borderMode == WindowBorderMode::Default ? 1.25f : 1.0f;
                             pRT->DrawRoundedRectangle(D2D1::RoundedRect(rcMenuCard, menuCornerR, menuCornerR),
-                                                      brush, DpiScaleF(width, dpi));
+                                                      brush, DpiScaleF(1.0f, dpi));
                             brush->Release();
                         }
                     }
@@ -12652,172 +12430,18 @@ LRESULT CALLBACK FluentMenuWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 
 namespace WindowsMenu = winrt::Windows::UI::Xaml;
 
-// Transfer the existing Direct2D contours to a native PathIcon, so XAML
-// supplies the foreground color for the selected theme and interaction state.
-struct MenuIconPathSink : winrt::implements<MenuIconPathSink, ID2D1SimplifiedGeometrySink> {
-    WindowsMenu::Media::PathGeometry path;
-    WindowsMenu::Media::PathFigure figure{nullptr};
-    HRESULT result = S_OK;
-
-    void STDMETHODCALLTYPE SetFillMode(D2D1_FILL_MODE mode) noexcept override try {
-        path.FillRule(mode == D2D1_FILL_MODE_ALTERNATE
-            ? WindowsMenu::Media::FillRule::EvenOdd : WindowsMenu::Media::FillRule::Nonzero);
-    } catch (...) {
-        result = winrt::to_hresult();
-    }
-    void STDMETHODCALLTYPE SetSegmentFlags(D2D1_PATH_SEGMENT) noexcept override {}
-
-    void STDMETHODCALLTYPE BeginFigure(D2D1_POINT_2F start, D2D1_FIGURE_BEGIN mode) noexcept override try {
-        figure = WindowsMenu::Media::PathFigure();
-        figure.StartPoint({start.x, start.y});
-        figure.IsFilled(mode == D2D1_FIGURE_BEGIN_FILLED);
-    } catch (...) {
-        result = winrt::to_hresult();
-    }
-
-    void STDMETHODCALLTYPE AddLines(const D2D1_POINT_2F* points, UINT count) noexcept override try {
-        if (FAILED(result)) return;
-        WindowsMenu::Media::PolyLineSegment segment;
-        for (UINT i = 0; i < count; ++i) segment.Points().Append({points[i].x, points[i].y});
-        figure.Segments().Append(segment);
-    } catch (...) {
-        result = winrt::to_hresult();
-    }
-
-    void STDMETHODCALLTYPE AddBeziers(const D2D1_BEZIER_SEGMENT* curves, UINT count) noexcept override try {
-        if (FAILED(result)) return;
-        for (UINT i = 0; i < count; ++i) {
-            const auto& curve = curves[i];
-            WindowsMenu::Media::BezierSegment segment;
-            segment.Point1({curve.point1.x, curve.point1.y});
-            segment.Point2({curve.point2.x, curve.point2.y});
-            segment.Point3({curve.point3.x, curve.point3.y});
-            figure.Segments().Append(segment);
-        }
-    } catch (...) {
-        result = winrt::to_hresult();
-    }
-
-    void STDMETHODCALLTYPE EndFigure(D2D1_FIGURE_END mode) noexcept override try {
-        if (FAILED(result)) return;
-        figure.IsClosed(mode == D2D1_FIGURE_END_CLOSED);
-        path.Figures().Append(figure);
-        figure = nullptr;
-    } catch (...) {
-        result = winrt::to_hresult();
-    }
-
-    HRESULT STDMETHODCALLTYPE Close() noexcept override { return result; }
-};
-
-struct MenuIconGeometryTarget {
-    ID2D1Factory* factory;
-    winrt::com_ptr<ID2D1Geometry> outline;
-
-    void Append(ID2D1Geometry* shape) {
-        if (!outline) {
-            outline.copy_from(shape);
-            return;
-        }
-        winrt::com_ptr<ID2D1PathGeometry> combined;
-        winrt::com_ptr<ID2D1GeometrySink> sink;
-        winrt::check_hresult(factory->CreatePathGeometry(combined.put()));
-        winrt::check_hresult(combined->Open(sink.put()));
-        winrt::check_hresult(outline->CombineWithGeometry(shape, D2D1_COMBINE_MODE_UNION, nullptr, 0.05f, sink.get()));
-        winrt::check_hresult(sink->Close());
-        outline = std::move(combined);
-    }
-
-    void GetFactory(ID2D1Factory** value) const {
-        *value = factory;
-        factory->AddRef();
-    }
-
-    void DrawGeometry(ID2D1Geometry* shape, ID2D1Brush*, float width, ID2D1StrokeStyle* stroke) {
-        winrt::com_ptr<ID2D1PathGeometry> contour;
-        winrt::com_ptr<ID2D1GeometrySink> sink;
-        winrt::check_hresult(factory->CreatePathGeometry(contour.put()));
-        winrt::check_hresult(contour->Open(sink.put()));
-        winrt::check_hresult(shape->Widen(width, stroke, nullptr, 0.05f, sink.get()));
-        winrt::check_hresult(sink->Close());
-        Append(contour.get());
-    }
-
-    void DrawLine(D2D1_POINT_2F start, D2D1_POINT_2F end, ID2D1Brush* brush,
-                  float width, ID2D1StrokeStyle* stroke) {
-        winrt::com_ptr<ID2D1PathGeometry> shape;
-        winrt::com_ptr<ID2D1GeometrySink> line;
-        winrt::check_hresult(factory->CreatePathGeometry(shape.put()));
-        winrt::check_hresult(shape->Open(line.put()));
-        line->BeginFigure(start, D2D1_FIGURE_BEGIN_HOLLOW);
-        line->AddLine(end);
-        line->EndFigure(D2D1_FIGURE_END_OPEN);
-        winrt::check_hresult(line->Close());
-        DrawGeometry(shape.get(), brush, width, stroke);
-    }
-
-    void DrawEllipse(const D2D1_ELLIPSE& ellipse, ID2D1Brush* brush,
-                     float width, ID2D1StrokeStyle* stroke) {
-        winrt::com_ptr<ID2D1EllipseGeometry> shape;
-        winrt::check_hresult(factory->CreateEllipseGeometry(ellipse, shape.put()));
-        DrawGeometry(shape.get(), brush, width, stroke);
-    }
-
-    void DrawRoundedRectangle(const D2D1_ROUNDED_RECT& rect, ID2D1Brush* brush,
-                              float width, ID2D1StrokeStyle* stroke) {
-        winrt::com_ptr<ID2D1RoundedRectangleGeometry> shape;
-        winrt::check_hresult(factory->CreateRoundedRectangleGeometry(rect, shape.put()));
-        DrawGeometry(shape.get(), brush, width, stroke);
-    }
-
-    void FillEllipse(const D2D1_ELLIPSE& ellipse, ID2D1Brush*) {
-        winrt::com_ptr<ID2D1EllipseGeometry> shape;
-        winrt::check_hresult(factory->CreateEllipseGeometry(ellipse, shape.put()));
-        Append(shape.get());
-    }
-
-    void FillRoundedRectangle(const D2D1_ROUNDED_RECT& rect, ID2D1Brush*) {
-        winrt::com_ptr<ID2D1RoundedRectangleGeometry> shape;
-        winrt::check_hresult(factory->CreateRoundedRectangleGeometry(rect, shape.put()));
-        Append(shape.get());
-    }
-};
-
-WindowsMenu::Controls::IconElement MakeWindowsMenuIcon(IconSet set, FluentMenuIcon icon) {
+WindowsMenu::Controls::IconElement MakeWindowsMenuIcon(FluentMenuIcon icon) {
     if (icon == FluentMenuIcon::None) return nullptr;
-    if (set == IconSet::WindowsFluent) {
-        WindowsMenu::Controls::FontIcon result;
-        result.FontFamily(WindowsMenu::Media::FontFamily(GetWindowsIconFontFamily()));
-        result.FontSize(kMenuIconSize);
-        result.Glyph(SystemMenuGlyph(icon));
-        return result;
-    }
-
-    // This flyout has its own GUI thread and therefore its own Direct2D factory.
-    winrt::com_ptr<ID2D1Factory> factory;
-    winrt::com_ptr<ID2D1StrokeStyle> stroke;
-    winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.put()));
-    winrt::check_hresult(factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(
-        D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND),
-        nullptr, 0, stroke.put()));
-    MenuIconGeometryTarget target{factory.get()};
-    DrawD2DFluentMenuIcon(&target, nullptr, stroke.get(), icon, kMenuIconSize * 0.5f, kMenuIconSize * 0.5f, 96);
-    if (!target.outline) return nullptr;
-    auto sink = winrt::make_self<MenuIconPathSink>();
-    winrt::check_hresult(target.outline->Simplify(D2D1_GEOMETRY_SIMPLIFICATION_OPTION_CUBICS_AND_LINES,
-                                                 nullptr, 0.05f, sink.get()));
-    winrt::check_hresult(sink->Close());
-    WindowsMenu::Controls::PathIcon result;
-    result.Width(kMenuIconSize);
-    result.Height(kMenuIconSize);
-    result.Data(sink->path);
+    WindowsMenu::Controls::FontIcon result;
+    result.FontFamily(WindowsMenu::Media::FontFamily(GetWindowsIconFontFamily()));
+    result.FontSize(kMenuIconSize);
+    result.Glyph(SystemMenuGlyph(icon));
     return result;
 }
 
 struct WindowsFluentMenuRequest {
     HWND owner;
     bool isLight;
-    IconSet iconSet;
     const std::vector<FluentMenuItem>& items;
     POINT anchorPoint;
     HANDLE done;
@@ -12898,7 +12522,7 @@ struct WindowsFluentMenuHost {
             leaf.Margin(WindowsMenu::Thickness{});
             leaf.Padding(WindowsMenu::Thickness{12, 4, 12, 4});
             if (item.shortcut) leaf.KeyboardAcceleratorTextOverride(item.shortcut);
-            if (const auto icon = MakeWindowsMenuIcon(request.iconSet, item.icon)) {
+            if (const auto icon = MakeWindowsMenuIcon(item.icon)) {
                 leaf.Icon(icon);
             }
             clicks.push_back(leaf.Click(winrt::auto_revoke, [&, id = item.id](auto&&, auto&&) {
@@ -12996,7 +12620,7 @@ DWORD WINAPI WindowsFluentMenuThreadProc(void* readyEvent) {
     return 0;
 }
 
-std::optional<UINT> RunWindowsFluentMenu(HWND owner, bool isLight, IconSet iconSet,
+std::optional<UINT> RunWindowsFluentMenu(HWND owner, bool isLight,
                                         const std::vector<FluentMenuItem>& items,
                                         POINT anchorPoint) {
     if (g_windowsFluentMenuActive.exchange(true)) return 0;
@@ -13005,7 +12629,7 @@ std::optional<UINT> RunWindowsFluentMenu(HWND owner, bool isLight, IconSet iconS
     } activeMenu;
     winrt::handle done(CreateEventW(nullptr, FALSE, FALSE, nullptr));
     if (!done) return std::nullopt;
-    WindowsFluentMenuRequest request{owner, isLight, iconSet, items, anchorPoint, done.get()};
+    WindowsFluentMenuRequest request{owner, isLight, items, anchorPoint, done.get()};
     winrt::handle thread;
     {
         std::lock_guard<std::mutex> lock(g_windowsFluentMenuThreadMutex);
@@ -13234,101 +12858,6 @@ struct ActionButtonStrings {
     const wchar_t* shortcuts[kRunActionCount];
 };
 
-struct ContextMenuStyleStrings {
-    const wchar_t* title;
-    const wchar_t* description;
-    const wchar_t* modLabel;
-};
-
-constexpr wchar_t kWindowsFluentMenuLabel[] = L"Windows (Fluent)";
-constexpr int kIconSetControl = 2101;
-
-struct IconSetStrings {
-    const wchar_t* title;
-    const wchar_t* modLabel;
-};
-
-IconSetStrings GetIconSetStrings(const std::wstring& language) {
-    const auto code = ResolveEffectiveLanguageCode(language);
-    if (code == L"ru") return { L"Иконки", L"По умолчанию" };
-    if (code == L"vi") return { L"Biểu tượng", L"Mặc định" };
-    if (code == L"zh_cn") return { L"图标", L"默认" };
-    if (code == L"zh_tw") return { L"圖示", L"預設" };
-    if (code == L"ja") return { L"アイコン", L"既定" };
-    if (code == L"ko") return { L"아이콘", L"기본값" };
-    if (code == L"th") return { L"ไอคอน", L"ค่าเริ่มต้น" };
-    if (code == L"id") return { L"Ikon", L"Default" };
-    if (code == L"ms") return { L"Ikon", L"Lalai" };
-    if (code == L"fr") return { L"Icônes", L"Par défaut" };
-    if (code == L"de") return { L"Symbole", L"Standard" };
-    if (code == L"es") return { L"Iconos", L"Predeterminado" };
-    if (code == L"pt") return { L"Ícones", L"Padrão" };
-    if (code == L"it") return { L"Icone", L"Predefinito" };
-    if (code == L"uk") return { L"Піктограми", L"За замовчуванням" };
-    if (code == L"pl") return { L"Ikony", L"Domyślne" };
-    if (code == L"nl") return { L"Pictogrammen", L"Standaard" };
-    if (code == L"tr") return { L"Simgeler", L"Varsayılan" };
-    if (code == L"hi") return { L"आइकन", L"डिफ़ॉल्ट" };
-    if (code == L"ar") return { L"الأيقونات", L"افتراضي" };
-    return { L"Icons", L"Default" };
-}
-
-ContextMenuStyleStrings GetContextMenuStyleStrings(const std::wstring& rawLang) {
-    const auto code = ResolveEffectiveLanguageCode(rawLang);
-    if (code == L"ru") return { L"Стиль контекстного меню", L"Оформление меню при нажатии правой кнопки мыши", L"Обычный" };
-    if (code == L"vi") return { L"Kiểu menu ngữ cảnh", L"Giao diện của menu khi bấm chuột phải", L"Tiêu chuẩn" };
-    if (code == L"zh_cn") return { L"上下文菜单样式", L"右键菜单的外观", L"标准" };
-    if (code == L"zh_tw") return { L"快顯功能表樣式", L"按右鍵時顯示的功能表外觀", L"標準" };
-    if (code == L"ja") return { L"コンテキスト メニューのスタイル", L"右クリック メニューの外観", L"標準" };
-    if (code == L"ko") return { L"상황에 맞는 메뉴 스타일", L"마우스 오른쪽 단추 메뉴의 모양", L"표준" };
-    if (code == L"th") return { L"รูปแบบเมนูบริบท", L"ลักษณะของเมนูที่เปิดด้วยการคลิกขวา", L"มาตรฐาน" };
-    if (code == L"id") return { L"Gaya menu konteks", L"Tampilan menu klik kanan", L"Standar" };
-    if (code == L"ms") return { L"Gaya menu konteks", L"Rupa menu klik kanan", L"Standard" };
-    if (code == L"fr") return { L"Style du menu contextuel", L"Apparence du menu qui s’ouvre avec le clic droit", L"Standard" };
-    if (code == L"de") return { L"Kontextmenüstil", L"Darstellung des Menüs beim Rechtsklick", L"Standard" };
-    if (code == L"es") return { L"Estilo del menú contextual", L"Apariencia del menú que se abre con el botón derecho", L"Estándar" };
-    if (code == L"pt") return { L"Estilo do menu de contexto", L"Aparência do menu que abre com o botão direito", L"Padrão" };
-    if (code == L"it") return { L"Stile del menu di scelta rapida", L"Aspetto del menu che si apre con il pulsante destro", L"Standard" };
-    if (code == L"uk") return { L"Стиль контекстного меню", L"Вигляд меню, що відкривається правою кнопкою миші", L"Стандартний" };
-    if (code == L"pl") return { L"Styl menu kontekstowego", L"Wygląd menu otwieranego prawym przyciskiem myszy", L"Standardowy" };
-    if (code == L"nl") return { L"Stijl van het snelmenu", L"Uiterlijk van het snelmenu bij rechtsklikken", L"Standaard" };
-    if (code == L"tr") return { L"Bağlam menüsü stili", L"Sağ tıklama menüsünün görünümü", L"Standart" };
-    if (code == L"hi") return { L"संदर्भ मेनू की शैली", L"राइट-क्लिक मेनू का रूप", L"मानक" };
-    if (code == L"ar") return { L"نمط قائمة السياق", L"مظهر قائمة النقر بزر الماوس الأيمن", L"قياسي" };
-    return { L"Context Menu Style", L"Appearance of the right-click menu", L"Standard" };
-}
-
-struct ContextMenuBorderStrings {
-    const wchar_t* title;
-    const wchar_t* description;
-    const wchar_t* labels[kContextMenuBorderModeValues.size()];
-};
-
-ContextMenuBorderStrings GetContextMenuBorderStrings(const std::wstring& rawLang) {
-    const auto code = ResolveEffectiveLanguageCode(rawLang);
-    if (code == L"ru") return { L"Рамки меню", L"Цвет и видимость рамки контекстного меню", { L"По умолчанию", L"Как у окна", L"Определено Windows", L"Отключены" } };
-    if (code == L"vi") return { L"Viền menu", L"Màu và chế độ hiển thị viền menu ngữ cảnh", { L"Mặc định", L"Theo cửa sổ", L"Theo Windows", L"Tắt" } };
-    if (code == L"zh_cn") return { L"菜单边框", L"上下文菜单边框的颜色和显示方式", { L"默认", L"与窗口相同", L"由 Windows 决定", L"关闭" } };
-    if (code == L"zh_tw") return { L"功能表邊框", L"快顯功能表邊框的色彩與顯示方式", { L"預設", L"與視窗相同", L"依 Windows 設定", L"關閉" } };
-    if (code == L"ja") return { L"メニューの枠線", L"コンテキスト メニューの枠線の色と表示設定", { L"既定", L"ウィンドウと同じ", L"Windows に従う", L"オフ" } };
-    if (code == L"ko") return { L"메뉴 테두리", L"상황에 맞는 메뉴의 테두리 색 및 표시 여부", { L"기본값", L"창과 동일", L"Windows 설정 따르기", L"끔" } };
-    if (code == L"th") return { L"เส้นขอบเมนู", L"สีและการแสดงเส้นขอบของเมนูบริบท", { L"ค่าเริ่มต้น", L"เหมือนหน้าต่าง", L"ตาม Windows", L"ปิด" } };
-    if (code == L"id") return { L"Bingkai menu", L"Warna dan visibilitas bingkai menu konteks", { L"Default", L"Sama seperti jendela", L"Mengikuti Windows", L"Nonaktif" } };
-    if (code == L"ms") return { L"Sempadan menu", L"Warna dan keterlihatan sempadan menu konteks", { L"Lalai", L"Sama seperti tetingkap", L"Mengikut Windows", L"Mati" } };
-    if (code == L"fr") return { L"Bordures du menu", L"Couleur et visibilité de la bordure du menu contextuel", { L"Par défaut", L"Comme la fenêtre", L"Définies par Windows", L"Désactivées" } };
-    if (code == L"de") return { L"Menürahmen", L"Farbe und Sichtbarkeit des Kontextmenürahmens", { L"Standard", L"Wie beim Fenster", L"Von Windows festgelegt", L"Aus" } };
-    if (code == L"es") return { L"Bordes del menú", L"Color y visibilidad del borde del menú contextual", { L"Predeterminado", L"Igual que la ventana", L"Según Windows", L"Desactivados" } };
-    if (code == L"pt") return { L"Bordas do menu", L"Cor e visibilidade da borda do menu de contexto", { L"Padrão", L"Igual à janela", L"Definidas pelo Windows", L"Desativadas" } };
-    if (code == L"it") return { L"Bordi del menu", L"Colore e visibilità del bordo del menu di scelta rapida", { L"Predefinito", L"Come per la finestra", L"Definiti da Windows", L"Disattivati" } };
-    if (code == L"uk") return { L"Рамка меню", L"Колір і видимість рамки контекстного меню", { L"За замовчуванням", L"Як у вікна", L"За параметрами Windows", L"Вимкнено" } };
-    if (code == L"pl") return { L"Obramowanie menu", L"Kolor i widoczność obramowania menu kontekstowego", { L"Domyślne", L"Tak jak w oknie", L"Według ustawień systemu Windows", L"Wyłączone" } };
-    if (code == L"nl") return { L"Menuranden", L"Kleur en zichtbaarheid van de rand van het snelmenu", { L"Standaard", L"Zoals bij het venster", L"Volgens Windows", L"Uit" } };
-    if (code == L"tr") return { L"Menü kenarlığı", L"Bağlam menüsü kenarlığının rengi ve görünürlüğü", { L"Varsayılan", L"Pencereyle aynı", L"Windows’a göre", L"Kapalı" } };
-    if (code == L"hi") return { L"मेनू का बॉर्डर", L"संदर्भ मेनू के बॉर्डर का रंग और दृश्यता", { L"डिफ़ॉल्ट", L"विंडो जैसा", L"Windows के अनुसार", L"बंद" } };
-    if (code == L"ar") return { L"إطار القائمة", L"لون إطار قائمة السياق وظهوره", { L"افتراضي", L"مثل النافذة", L"حسب Windows", L"إيقاف" } };
-    return { L"Menu Borders", L"Color and visibility of the context menu border", { L"Default", L"Same as window", L"Windows-defined", L"Off" } };
-}
-
 struct WindowBorderStrings {
     const wchar_t* groupTitle;
     const wchar_t* modeTitle;
@@ -13339,7 +12868,7 @@ struct WindowBorderStrings {
 WindowBorderStrings GetWindowBorderStrings(const std::wstring& rawLang) {
     const auto code = ResolveEffectiveLanguageCode(rawLang);
     if (code == L"ru") return { L"Рамки", L"Рамки окон", L"Цвет внешних контуров основных панелей", { L"По умолчанию", L"Определено Windows", L"Отключены" } };
-    if (code == L"vi") return { L"Viền", L"Viền cửa sổ", L"Màu viền ngoài của các khung chính", { L"Mặc định", L"Theo Windows", L"Tắt" } };
+    if (code == L"vi") return { L"Viền", L"Viền cửa sổ", L"Màu viền ngoài của thanh nhập và khung danh sách", { L"Mặc định", L"Theo Windows", L"Tắt" } };
     if (code == L"zh_cn") return { L"边框", L"窗口边框", L"主要面板外边框的颜色", { L"默认", L"由 Windows 决定", L"关闭" } };
     if (code == L"zh_tw") return { L"邊框", L"視窗邊框", L"主要面板外框的色彩", { L"預設", L"依 Windows 設定", L"關閉" } };
     if (code == L"ja") return { L"枠線", L"ウィンドウの枠線", L"メイン パネルの外枠の色", { L"既定", L"Windows に従う", L"オフ" } };
@@ -13370,7 +12899,7 @@ struct TaskbarIconStrings {
 TaskbarIconStrings GetTaskbarIconStrings(const std::wstring& language) {
     const auto code = ResolveEffectiveLanguageCode(language);
     if (code == L"ru") return { L"Значок на панели задач", L"Действие при клике по значку на панели задач", { L"Свернуть / Восстановить", L"Закрыть", L"Отключить значок" } };
-    if (code == L"vi") return { L"Biểu tượng trên thanh tác vụ", L"Thao tác thực hiện khi bấm vào biểu tượng trên thanh tác vụ", { L"Thu nhỏ / Khôi phục", L"Đóng", L"Ẩn biểu tượng" } };
+    if (code == L"vi") return { L"Biểu tượng trên Taskbar", L"Hành động khi bấm vào biểu tượng Run trên Taskbar", { L"Ẩn / Mở lại cửa sổ", L"Đóng hẳn cửa sổ", L"Ẩn biểu tượng" } };
     if (code == L"zh_cn") return { L"任务栏图标", L"单击任务栏图标时执行的操作", { L"最小化或还原", L"关闭", L"隐藏图标" } };
     if (code == L"zh_tw") return { L"工作列圖示", L"按一下工作列圖示時執行的動作", { L"最小化或還原", L"關閉", L"隱藏圖示" } };
     if (code == L"ja") return { L"タスク バーのアイコン", L"タスク バーのアイコンをクリックしたときの動作", { L"最小化 / 復元", L"閉じる", L"アイコンを非表示にする" } };
@@ -13401,7 +12930,7 @@ struct CornerRadiusStrings {
 CornerRadiusStrings GetCornerRadiusStrings(const std::wstring& rawLang) {
     const auto code = ResolveEffectiveLanguageCode(rawLang);
     if (code == L"ru") return { L"Радиус внешних углов", L"Радиус внутренних углов", L"Углы выделения строк в истории, подсказках и контекстном меню; от -1 до 28 px" };
-    if (code == L"vi") return { L"Bán kính bo góc ngoài", L"Bán kính bo góc trong", L"Độ bo góc của các dòng được tô sáng trong lịch sử, danh sách gợi ý và menu ngữ cảnh. Từ -1 đến 28 px" };
+    if (code == L"vi") return { L"Bán kính bo góc ngoài", L"Bán kính bo góc trong", L"Độ bo góc của các dòng được chọn trong lịch sử, gợi ý và menu chuột phải (-1 đến 28 px)" };
     if (code == L"zh_cn") return { L"外侧圆角半径", L"内侧圆角半径", L"历史记录、建议列表和上下文菜单中高亮行的圆角。范围为 -1 至 28 px" };
     if (code == L"zh_tw") return { L"外側圓角半徑", L"內側圓角半徑", L"歷程記錄、建議清單與快顯功能表中醒目提示列的圓角。範圍為 -1 至 28 px" };
     if (code == L"ja") return { L"外側の角の半径", L"内側の角の半径", L"履歴、候補一覧、コンテキスト メニューの強調表示行の角の丸み。範囲は -1 ～ 28 px" };
@@ -13409,17 +12938,17 @@ CornerRadiusStrings GetCornerRadiusStrings(const std::wstring& rawLang) {
     if (code == L"th") return { L"รัศมีมุมด้านนอก", L"รัศมีมุมด้านใน", L"ความโค้งของมุมแถวที่ไฮไลต์ในประวัติ รายการแนะนำ และเมนูบริบท ตั้งได้ตั้งแต่ -1 ถึง 28 px" };
     if (code == L"id") return { L"Radius sudut luar", L"Radius sudut dalam", L"Sudut baris yang disorot pada riwayat, saran, dan menu konteks. Antara -1 dan 28 px" };
     if (code == L"ms") return { L"Jejari sudut luar", L"Jejari sudut dalam", L"Sudut baris yang diserlahkan dalam sejarah, cadangan dan menu konteks. Antara -1 hingga 28 px" };
-    if (code == L"fr") return { L"Rayon des angles extérieurs", L"Rayon des angles intérieurs", L"Angles des lignes mises en évidence dans l’historique, les suggestions et le menu contextuel. De -1 à 28 px" };
-    if (code == L"de") return { L"Äußerer Eckenradius", L"Innerer Eckenradius", L"Ecken der hervorgehobenen Zeilen im Verlauf, in Vorschlägen und im Kontextmenü. Von -1 bis 28 px" };
-    if (code == L"es") return { L"Radio de las esquinas exteriores", L"Radio de las esquinas interiores", L"Esquinas de las filas resaltadas en el historial, las sugerencias y el menú contextual. De -1 a 28 px" };
-    if (code == L"pt") return { L"Raio dos cantos externos", L"Raio dos cantos internos", L"Cantos das linhas realçadas no histórico, nas sugestões e no menu de contexto. De -1 a 28 px" };
-    if (code == L"it") return { L"Raggio degli angoli esterni", L"Raggio degli angoli interni", L"Angoli delle righe evidenziate nella cronologia, nei suggerimenti e nel menu di scelta rapida. Da -1 a 28 px" };
+    if (code == L"fr") return { L"Rayon des angles extérieurs", L"Rayon des angles intérieurs", L"Angles des lignes mises en évidence dans l’historique, les suggestions et le menu contextuel. De -1 à 28 px" };
+    if (code == L"de") return { L"Äußerer Eckenradius", L"Innerer Eckenradius", L"Ecken der hervorgehobenen Zeilen im Verlauf, in Vorschlägen und im Kontextmenü. Von -1 bis 28 px" };
+    if (code == L"es") return { L"Radio de las esquinas exteriores", L"Radio de las esquinas interiores", L"Esquinas de las filas resaltadas en el historial, las sugerencias y el menú contextual. De -1 a 28 px" };
+    if (code == L"pt") return { L"Raio dos cantos externos", L"Raio dos cantos internos", L"Cantos das linhas realçadas no histórico, nas sugestões e no menu de contexto. De -1 a 28 px" };
+    if (code == L"it") return { L"Raggio degli angoli esterni", L"Raggio degli angoli interni", L"Angoli delle righe evidenziate nella cronologia, nei suggerimenti e nel menu di scelta rapida. Da -1 a 28 px" };
     if (code == L"uk") return { L"Радіус зовнішніх кутів", L"Радіус внутрішніх кутів", L"Заокруглення виділених рядків у журналі, підказках і контекстному меню. Від -1 до 28 px" };
-    if (code == L"pl") return { L"Promień narożników zewnętrznych", L"Promień narożników wewnętrznych", L"Narożniki wyróżnionych wierszy w historii, sugestiach i menu kontekstowym. Od -1 do 28 px" };
-    if (code == L"nl") return { L"Radius van buitenhoeken", L"Radius van binnenhoeken", L"Hoeken van gemarkeerde rijen in de geschiedenis, suggesties en het snelmenu. Van -1 tot 28 px" };
+    if (code == L"pl") return { L"Promień narożników zewnętrznych", L"Promień narożników wewnętrznych", L"Narożniki wyróżnionych wierszy w historii, sugestiach i menu kontekstowym. Od -1 do 28 px" };
+    if (code == L"nl") return { L"Radius van buitenhoeken", L"Radius van binnenhoeken", L"Hoeken van gemarkeerde rijen in de geschiedenis, suggesties en het snelmenu. Van -1 tot 28 px" };
     if (code == L"tr") return { L"Dış köşe yarıçapı", L"İç köşe yarıçapı", L"Geçmişte, önerilerde ve bağlam menüsünde vurgulanan satırların köşeleri. -1 ile 28 px arası" };
     if (code == L"hi") return { L"बाहरी कोनों की गोलाई", L"भीतरी कोनों की गोलाई", L"इतिहास, सुझावों और संदर्भ मेनू में हाइलाइट की गई पंक्तियों के कोने। -1 से 28 px" };
-    if (code == L"ar") return { L"نصف قطر الزوايا الخارجية", L"نصف قطر الزوايا الداخلية", L"زوايا الصفوف المميزة في السجل والاقتراحات وقائمة السياق. من ‎-1‎ إلى ‎28 px‎" };
+    if (code == L"ar") return { L"نصف قطر الزوايا الخارجية", L"نصف قطر الزوايا الداخلية", L"زوايا الصفوف المميزة في السجل والاقتراحات وقائمة السياق. من -1 إلى 28 px" };
     return { L"Outer Corner Radius", L"Inner Corner Radius", L"Corners of highlighted rows in history, suggestions, and the context menu. From -1 to 28 px" };
 }
 
@@ -13436,7 +12965,7 @@ ActionButtonStrings GetActionButtonStrings(const std::wstring& rawLang) {
         { L"Ctrl + O", L"Enter", L"Esc", L"Ctrl + ," }
     };
     if (code == L"vi") return {
-        L"Các nút thao tác", L"Các thao tác đã ẩn vẫn có trong menu chuột phải", { L"Ẩn nút Duyệt", L"Ẩn nút Chạy", L"Ẩn nút Đóng", L"Ẩn nút Cài đặt" }, { L"Duyệt", L"Chạy", L"Đóng", L"Cài đặt" },
+        L"Các nút thao tác", L"Các nút đã ẩn vẫn có thể truy cập trong menu chuột phải", { L"Ẩn nút Duyệt", L"Ẩn nút Chạy", L"Ẩn nút Thoát", L"Ẩn nút Cài đặt" }, { L"Duyệt", L"Chạy", L"Thoát", L"Cài đặt" },
         { L"Ctrl + O", L"Enter", L"Esc", L"Ctrl + ," }
     };
     if (code == L"zh_cn") return {
@@ -13520,7 +13049,7 @@ ActionButtonStrings GetActionButtonStrings(const std::wstring& rawLang) {
 static LayoutLocalizedStrings GetLayoutLocalizedStrings(const std::wstring& rawLang) {
     const auto code = ResolveEffectiveLanguageCode(rawLang);
     if (code == L"ru") return { L"Макет окна", L"Расположение поля ввода, списков и кнопок, с учетом настроек персонализации", { L"Классический", L"Компактный (Pill)", L"Современный (Fluent)" } };
-    if (code == L"vi") return { L"Bố cục cửa sổ", L"Bố trí ô nhập, danh sách và các nút theo tùy chọn cá nhân hóa", { L"Cổ điển", L"Thu gọn (dạng viên nang)", L"Fluent" } };
+    if (code == L"vi") return { L"Kiểu bố cục hộp thoại", L"Cách bố trí ô nhập, danh sách và các nút kèm tùy chọn cá nhân hóa", { L"Classic (Cổ điển)", L"Thu gọn (Viên thuốc nhỏ)", L"Fluent (Hiện đại)" } };
     if (code == L"zh_cn") return { L"窗口布局", L"输入框、列表和按钮的排列方式，应用个性化设置", { L"经典", L"紧凑（胶囊形）", L"Fluent" } };
     if (code == L"zh_tw") return { L"視窗版面配置", L"輸入欄、清單和按鈕的排列方式，套用個人化設定", { L"傳統", L"精簡（膠囊形）", L"Fluent" } };
     if (code == L"ja") return { L"ウィンドウのレイアウト", L"個人用設定を反映した入力欄、一覧、ボタンの配置", { L"クラシック", L"コンパクト (カプセル型)", L"Fluent" } };
@@ -13569,10 +13098,10 @@ RunDisplaySettingStrings GetRunDisplaySettingStrings(const std::wstring& languag
         L"Индикатор в поле", L"Менять права по Ctrl + Enter", L"Дополнительное сочетание для смены прав текущей команды"
     };
     if (code == L"vi") return {
-        L"Chiều rộng cửa sổ", L"Chiều rộng mặc định phụ thuộc vào bố cục cửa sổ", L"Mặc định", L"Hẹp",
-        L"Rộng", L"Cách hoạt động", L"Chạy với quyền quản trị viên", L"Mặc định chạy với quyền quản trị viên",
-        L"Chạy với quyền quản trị viên. Dùng Ctrl + Shift + Enter để đổi quyền cho lệnh hiện tại", L"Vị trí chỉ báo", L"Nơi hiển thị trạng thái chạy với quyền quản trị viên", L"Khung riêng",
-        L"Trong ô nhập", L"Đổi quyền bằng Ctrl + Enter", L"Phím tắt bổ sung để đổi quyền cho lệnh hiện tại"
+        L"Chiều rộng hộp thoại", L"Chiều rộng mặc định sẽ tự động theo kiểu bố cục đang chọn", L"Mặc định", L"Nhỏ gọn",
+        L"Rộng", L"Lịch sử & Hành vi", L"Chạy với quyền Quản trị", L"Mặc định chạy với quyền quản trị",
+        L"Chạy lệnh với quyền Quản trị viên (Admin). Nhấn Ctrl + Shift + Enter để đổi quyền cho lệnh hiện tại", L"Vị trí chỉ báo quyền quản trị", L"Chọn nơi hiển thị trạng thái chạy với quyền Quản trị viên", L"Khung thông báo riêng",
+        L"Biểu tượng trong ô nhập", L"Đổi quyền nhanh bằng Ctrl + Enter", L"Thêm phím tắt Ctrl + Enter để chuyển đổi quyền Quản trị cho lệnh hiện tại"
     };
     if (code == L"zh_cn") return {
         L"窗口宽度", L"默认宽度由窗口布局决定", L"默认", L"较窄",
@@ -13709,9 +13238,9 @@ const SettingsOptionDetails& GetSettingsOptionDetails(const std::wstring& langua
           L"Холодный сланец и лед", L"Теплый темный фон и лаванда", L"Темная слива и фиолетовый", L"Сумерки и розовое золото", L"Темный лес и мята", L"Мягкая слоновая кость"},
          {L"Компактный", L"Уменьшенный", L"Обычный", L"Увеличенный", L"Крупный"}},
         {L"vi",
-         {L"Mặc định khuyên dùng", L"Kính khúc xạ", L"Mica gốc dịu nhẹ", L"Dạng viên nang đục của Windows 11", L"Góc bo nhẹ và viền mảnh", L"Đen sâu",
-          L"Xám đá và xanh băng", L"Nền tối ấm và tím oải hương", L"Tím mận đậm và tím sáng", L"Chạng vạng và vàng hồng", L"Xanh rừng đậm và xanh bạc hà", L"Trắng ngà dịu"},
-         {L"Thu gọn", L"Hơi nhỏ", L"Mặc định", L"Hơi lớn", L"Lớn"}},
+         {L"Mặc định khuyên dùng", L"Kính trong suốt khúc xạ", L"Bề mặt Mica mềm mại", L"Nền đặc Win11 hiện đại", L"Bo góc nhẹ, viền tinh giản", L"Đen sâu tiết kiệm pin",
+          L"Xám Bắc Âu viền băng", L"Tối dịu viền oải hương", L"Tím than viền tím sáng", L"Tối trầm viền hồng vàng", L"Xanh rừng sâu viền ngọc", L"Nền giấy sáng dịu mắt"},
+         {L"Nhỏ gọn (Compact)", L"Hơi nhỏ", L"Mặc định (Chuẩn)", L"Lớn vừa (Medium)", L"Rất lớn (Large)"}},
         {L"zh_cn",
          {L"推荐的默认主题", L"折射玻璃", L"柔和的系统 Mica 效果", L"Windows 11 不透明胶囊形", L"细微圆角和边框", L"深黑色",
           L"冷灰和冰蓝", L"暖深色和薰衣草紫", L"深梅紫和亮紫", L"暮色和玫瑰金", L"深森林绿和薄荷绿", L"柔和的象牙白"},
@@ -13807,7 +13336,7 @@ std::wstring GetInterfaceScaleLabel(int percent, const SettingsOptionDetails& de
     return label;
 }
 
-constexpr wchar_t kSettingsVersion[] = WH_MOD_VERSION L" (build 66)";
+constexpr wchar_t kSettingsVersion[] = WH_MOD_VERSION L" (build 72)";
 constexpr wchar_t kColorModeSettingsGlyph[] = L"\u25D0";
 
 struct SettingsLocalizedStrings {
@@ -13917,31 +13446,31 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
         L"Автоматически", L"Файлы изображений", L"Все файлы"
     };
     if (code == L"vi") return {
-        L"Cài đặt Modern Run", L"Cá nhân hóa", L"Bố cục và vị trí",
-        L"Ngôn ngữ hiển thị", L"Bật", L"Tắt",
-        L"Đặt lại", L"Tự động (góc theo kiểu cổ điển hoặc giữa cạnh dưới)", L"Chọn",
-        L"Mở", L"Xóa", L"Xóa",
-        L"Tùy chỉnh màu và độ bo góc", L"Tự động",
-        L"Tối", L"Sáng", L"Góc dưới bên trái (kiểu Windows cổ điển)",
-        L"Giữa cạnh dưới", L"Góc dưới bên phải", L"Góc trên bên trái",
-        L"Giữa cạnh trên", L"Góc trên bên phải", L"Giữa màn hình (Spotlight)",
-        L"Chủ đề và biểu tượng", L"", L"Chủ đề",
-        L"Bộ màu, nền và bán kính bo góc có sẵn", L"Chế độ màu", L"Dùng chế độ màu của Windows hoặc chọn thủ công",
-        L"Màu, nền và bo góc", L"", L"Màu nền",
-        L"Nhập màu theo định dạng #RRGGBB, ví dụ #1E1E24. Để trống để dùng màu của chủ đề", L"Màu viền", L"Màu viền ở chế độ mặc định. Dùng định dạng #RRGGBB, ví dụ #4C566A. Để trống để dùng màu của chủ đề",
-        L"Từ -1 đến 28 px. -1 dùng theo chủ đề, 0 cho góc vuông, 14 bo góc theo kiểu Windows, 27 tạo dạng viên nang", L"Ảnh nền", L"PNG, JPG, BMP, WebP hoặc GIF, tối đa 25 MB",
-        L"Đang dùng: ", L"Độ mờ đục của ảnh nền", L"Độ mờ đục của ảnh và nền cửa sổ, kể cả khi không đặt ảnh nền. 12–100% (mặc định 84%)",
-        L"Bố cục và vị trí", L"", L"Vị trí cửa sổ",
-        L"Ở chế độ tự động, vị trí phụ thuộc vào bố cục", L"Nhớ vị trí cửa sổ", L"Mở tại vị trí đã lưu gần nhất. Nhấn Ctrl + 0 để đặt lại",
-        L"Tỷ lệ giao diện", L"Kích thước tổng thể của cửa sổ, các thành phần điều khiển và văn bản", L"Lịch sử và cách đóng cửa sổ",
-        L"", L"Hiển thị danh sách lịch sử lệnh", L"Danh sách gồm các lệnh gần đây và lệnh đã ghim",
-        L"Xóa nội dung ô nhập khi mở", L"Để trống ô nhập khi mở cửa sổ", L"Xóa lịch sử",
-        L"Các lệnh gần đây sẽ bị xóa khỏi danh sách này", L"Ngôn ngữ hiển thị", L"Chọn màu",
-        L"Bảng màu Fluent có sẵn", L"Áp dụng", L"Hủy",
-        L"Chọn ảnh nền", L"Các lệnh sẽ chạy với quyền quản trị viên", L"Chạy với quyền quản trị viên",
-        L"Bộ biểu tượng cho cửa sổ và menu ngữ cảnh", L"Theo chủ đề", L"Ngày và giờ trong lịch sử",
-        L"Ngày và giờ được hiển thị ở định dạng ngắn trong lịch sử", L"Đóng khi bấm ra ngoài", L"Bấm ra ngoài để đóng cửa sổ",
-        L"Tự động", L"Tệp ảnh", L"Tất cả tệp"
+        L"Cài đặt Modern Run", L"Cá nhân hóa", L"Bố cục & Vị trí",
+        L"Ngôn ngữ (21)", L"Bật", L"Tắt",
+        L"Mặc định", L"Tự động (Theo bố cục Classic / Pill)", L"Chọn màu...",
+        L"Chọn ảnh...", L"Xóa", L"Xóa ngay",
+        L"Tự tùy chỉnh màu & bo góc (Custom)", L"Tự động theo Windows",
+        L"Giao diện Tối (Dark)", L"Giao diện Sáng (Light)", L"Góc dưới bên trái (Mặc định Windows)",
+        L"Chính giữa phía dưới", L"Góc dưới bên phải", L"Góc trên bên trái",
+        L"Chính giữa phía trên", L"Góc trên bên phải", L"Chính giữa màn hình (Spotlight)",
+        L"Chủ đề & Biểu tượng", L"", L"Chủ đề giao diện",
+        L"Chọn bộ màu, hình nền và độ bo góc có sẵn", L"Chế độ Sáng / Tối", L"Tự động theo giao diện Sáng/Tối của Windows hoặc chọn cố định",
+        L"Màu sắc, Hình nền & Bo góc tùy chỉnh", L"", L"Màu nền hộp thoại",
+        L"Để Mặc định nếu dùng theo chủ đề đã chọn (#RRGGBB, ví dụ #1E1E24)", L"Màu viền hộp thoại", L"Đổi màu viền ở chế độ mặc định (#RRGGBB, ví dụ #4C566A). Để trống để dùng theo chủ đề",
+        L"Từ -1 đến 28 px. -1 = theo chủ đề, 0 = góc vuông, 14 = Win11, 27 = viên thuốc", L"Hình nền / Ảnh động (GIF)", L"Hỗ trợ PNG, JPG, BMP, WebP hoặc GIF động (tối đa 25 MB)",
+        L"Đang dùng: ", L"Độ đậm nền hộp thoại & hình nền", L"Điều chỉnh độ đậm/trong suốt của ảnh nền và nền hộp thoại, kể cả khi không đặt ảnh nền. 12–100% (mặc định 60%)",
+        L"Bố cục & Vị trí", L"", L"Vị trí hiển thị hộp thoại",
+        L"Ở chế độ Tự động, vị trí mở hộp thoại Run sẽ theo kiểu bố cục đang chọn", L"Nhớ vị trí cửa sổ lần cuối", L"Mở lại đúng vị trí kéo thả lần cuối. Nhấn Ctrl + 0 để đặt lại",
+        L"Tỷ lệ kích thước giao diện", L"Điều chỉnh kích thước tổng thể của hộp thoại Run, các nút và chữ", L"Lịch sử & Đóng cửa sổ",
+        L"", L"Hiển thị danh sách lịch sử lệnh", L"Hiện các lệnh chạy gần đây cùng danh sách đã ghim",
+        L"Để trống ô nhập khi mới mở", L"Để trống ô nhập khi mới mở hộp thoại Run thay vì điền sẵn lệnh cũ", L"Xóa toàn bộ lịch sử đã lưu",
+        L"Xóa các lệnh gần đây khỏi lịch sử của mod", L"Ngôn ngữ hiển thị (21 ngôn ngữ)", L"Chọn màu (WinUI 3)",
+        L"Bảng màu nhanh Fluent", L"Áp dụng", L"Hủy",
+        L"Chọn hình nền hoặc ảnh động GIF", L"Khi bật tùy chọn này, các lệnh thực thi sẽ chạy với quyền Quản trị viên (Administrator). Bạn có cho phép bật không?", L"Cảnh báo quyền quản trị",
+        L"Chọn bộ biểu tượng cho hộp thoại Run và menu chuột phải", L"Theo chủ đề", L"Hiển thị thời gian thực thi",
+        L"Hiển thị ngày và giờ chạy lệnh gần nhất ở định dạng ngắn trên mỗi dòng lịch sử", L"Tự động đóng khi bấm ra ngoài", L"Tự động đóng hộp thoại Run khi click chuột ra ngoài cửa sổ",
+        L"Tự động theo Windows", L"Tệp ảnh", L"Tất cả tệp"
     };
     if (code == L"zh_cn") return {
         L"Modern Run 设置", L"个性化", L"布局和位置",
@@ -14092,7 +13621,7 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
         L"Warna, latar belakang, dan sudut", L"", L"Warna latar belakang",
         L"Warna dalam format #RRGGBB, misalnya #1E1E24. Jika kosong, warna tema digunakan", L"Warna bingkai", L"Warna bingkai pada mode default. Gunakan format #RRGGBB, misalnya #4C566A. Jika kosong, warna tema digunakan",
         L"Antara -1 dan 28 px. -1 mengikuti tema, 0 untuk sudut siku-siku, 14 untuk sudut gaya Windows, dan 27 untuk bentuk kapsul", L"Gambar latar belakang", L"PNG, JPG, BMP, WebP, atau GIF hingga 25 MB",
-        L"File aktif: ", L"Opasitas latar belakang", L"Opasitas gambar dan latar belakang jendela, termasuk saat gambar belum dipilih. 12–100% (default 84%)",
+        L"File aktif: ", L"Opasitas latar belakang", L"Opasitas gambar dan latar belakang jendela, termasuk saat gambar belum dipilih. 12–100% (default 60%)",
         L"Tata letak dan posisi", L"", L"Posisi jendela",
         L"Dalam mode otomatis, posisi ditentukan oleh tata letak", L"Ingat posisi jendela", L"Jendela dibuka pada posisi terakhir yang disimpan. Ctrl + 0 mereset posisi",
         L"Skala antarmuka", L"Ukuran keseluruhan jendela, kontrol, dan teks", L"Riwayat dan penutupan jendela",
@@ -14145,8 +13674,8 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
         L"Ensemble prédéfini de couleurs, de fond et d’arrondis", L"Mode de couleur", L"Suit les paramètres de Windows ou utilise le mode sélectionné",
         L"Couleurs, arrière-plan et angles", L"", L"Couleur d’arrière-plan",
         L"Couleur au format #RRGGBB, par exemple #1E1E24. Si le champ est vide, utilise la couleur du thème", L"Couleur de bordure", L"Couleur de bordure dans le mode par défaut. Utilisez le format #RRGGBB, par exemple #4C566A. Si le champ est vide, utilise la couleur du thème",
-        L"De -1 à 28 px. -1 suit le thème, 0 donne des angles droits, 14 reprend le style Windows et 27 donne une forme de capsule", L"Image d’arrière-plan", L"PNG, JPG, BMP, WebP ou GIF, jusqu’à 25 Mo",
-        L"En cours : ", L"Opacité de l’arrière-plan", L"Opacité de l’image et du fond de la fenêtre, même sans image. 12–100 % (84 % par défaut)",
+        L"De -1 à 28 px. -1 suit le thème, 0 donne des angles droits, 14 reprend le style Windows et 27 donne une forme de capsule", L"Image d’arrière-plan", L"PNG, JPG, BMP, WebP ou GIF, jusqu’à 25 Mo",
+        L"En cours : ", L"Opacité de l’arrière-plan", L"Opacité de l’image et du fond de la fenêtre, même sans image. 12–100 % (84 % par défaut)",
         L"Disposition et position", L"", L"Position de la fenêtre",
         L"En mode automatique, la disposition détermine la position", L"Mémoriser la position de la fenêtre", L"Rouvre la fenêtre à la dernière position enregistrée. Ctrl + 0 la réinitialise",
         L"Échelle de l’interface", L"Taille de la fenêtre, des éléments d’interface et du texte", L"Historique et fermeture",
@@ -14172,8 +13701,8 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
         L"Voreinstellung für Farben, Hintergrund und Eckenradius", L"Farbmodus", L"Übernimmt die Windows-Einstellungen oder den ausgewählten Modus",
         L"Farben, Hintergrund und Ecken", L"", L"Hintergrundfarbe",
         L"Farbe im Format #RRGGBB, zum Beispiel #1E1E24. Ein leeres Feld übernimmt die Designfarbe", L"Rahmenfarbe", L"Rahmenfarbe im Standardmodus. Format #RRGGBB, zum Beispiel #4C566A. Ein leeres Feld übernimmt die Designfarbe",
-        L"Von -1 bis 28 px. -1 übernimmt das Design, 0 ergibt rechte Winkel, 14 entspricht dem Windows-Stil und 27 ergibt eine Kapselform", L"Hintergrundbild", L"PNG, JPG, BMP, WebP oder GIF bis 25 MB",
-        L"Aktiv: ", L"Deckkraft des Hintergrunds", L"Deckkraft von Bild und Fensterhintergrund, auch ohne Bild. 12–100 % (Standard: 84 %)",
+        L"Von -1 bis 28 px. -1 übernimmt das Design, 0 ergibt rechte Winkel, 14 entspricht dem Windows-Stil und 27 ergibt eine Kapselform", L"Hintergrundbild", L"PNG, JPG, BMP, WebP oder GIF bis 25 MB",
+        L"Aktiv: ", L"Deckkraft des Hintergrunds", L"Deckkraft von Bild und Fensterhintergrund, auch ohne Bild. 12–100 % (Standard: 84 %)",
         L"Layout und Position", L"", L"Fensterposition",
         L"Im automatischen Modus bestimmt das Layout die Position", L"Fensterposition speichern", L"Öffnet das Fenster an der zuletzt gespeicherten Position. Strg + 0 setzt sie zurück",
         L"Skalierung der Oberfläche", L"Größe von Fenster, Steuerelementen und Text", L"Verlauf und Schließen",
@@ -14199,8 +13728,8 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
         L"Combinación predefinida de colores, fondo y redondeo de esquinas", L"Modo de color", L"Sigue la configuración de Windows o usa el modo seleccionado",
         L"Colores, fondo y esquinas", L"", L"Color de fondo",
         L"Color en formato #RRGGBB, por ejemplo #1E1E24. Si se deja vacío, se usa el color del tema", L"Color del borde", L"Color del borde en el modo predeterminado. Usa el formato #RRGGBB, por ejemplo #4C566A. Si se deja vacío, se usa el color del tema",
-        L"De -1 a 28 px. -1 sigue el tema, 0 da esquinas rectas, 14 usa el estilo de Windows y 27 da forma de cápsula", L"Imagen de fondo", L"PNG, JPG, BMP, WebP o GIF de hasta 25 MB",
-        L"Activo: ", L"Opacidad del fondo", L"Opacidad de la imagen y del fondo de la ventana, incluso si no se ha elegido una imagen. 12–100 % (84 % de forma predeterminada)",
+        L"De -1 a 28 px. -1 sigue el tema, 0 da esquinas rectas, 14 usa el estilo de Windows y 27 da forma de cápsula", L"Imagen de fondo", L"PNG, JPG, BMP, WebP o GIF de hasta 25 MB",
+        L"Activo: ", L"Opacidad del fondo", L"Opacidad de la imagen y del fondo de la ventana, incluso si no se ha elegido una imagen. 12–100 % (84 % de forma predeterminada)",
         L"Distribución y posición", L"", L"Posición de la ventana",
         L"En el modo automático, la distribución determina la posición", L"Recordar la posición de la ventana", L"Abre la ventana en la última posición guardada. Ctrl + 0 la restablece",
         L"Escala de la interfaz", L"Tamaño de la ventana, los controles y el texto", L"Historial y cierre",
@@ -14226,7 +13755,7 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
         L"Combinação predefinida de cores, fundo e arredondamento dos cantos", L"Modo de cor", L"Segue as configurações do Windows ou usa o modo selecionado",
         L"Cores, fundo e cantos", L"", L"Cor de fundo",
         L"Cor no formato #RRGGBB, por exemplo #1E1E24. Se o campo estiver vazio, usa a cor do tema", L"Cor da borda", L"Cor da borda no modo padrão. Use o formato #RRGGBB, por exemplo #4C566A. Se o campo estiver vazio, usa a cor do tema",
-        L"De -1 a 28 px. -1 segue o tema, 0 deixa os cantos retos, 14 usa o estilo do Windows e 27 dá formato de cápsula", L"Imagem de fundo", L"PNG, JPG, BMP, WebP ou GIF de até 25 MB",
+        L"De -1 a 28 px. -1 segue o tema, 0 deixa os cantos retos, 14 usa o estilo do Windows e 27 dá formato de cápsula", L"Imagem de fundo", L"PNG, JPG, BMP, WebP ou GIF de até 25 MB",
         L"Em uso: ", L"Opacidade do fundo", L"Opacidade da imagem e do fundo da janela, mesmo sem imagem. 12–100% (padrão: 84%)",
         L"Layout e posição", L"", L"Posição da janela",
         L"No modo automático, o layout determina a posição", L"Lembrar a posição da janela", L"Abre a janela na última posição salva. Ctrl + 0 a redefine",
@@ -14253,7 +13782,7 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
         L"Combinazione predefinita di colori, sfondo e arrotondamento degli angoli", L"Modalità colore", L"Usa le impostazioni di Windows o la modalità selezionata",
         L"Colori, sfondo e angoli", L"", L"Colore di sfondo",
         L"Colore in formato #RRGGBB, ad esempio #1E1E24. Lasciare vuoto per usare il colore del tema", L"Colore del bordo", L"Colore del bordo nella modalità predefinita. Usare il formato #RRGGBB, ad esempio #4C566A. Lasciare vuoto per usare il colore del tema",
-        L"Da -1 a 28 px. -1 segue il tema, 0 lascia gli angoli retti, 14 usa lo stile di Windows e 27 crea una forma a capsula", L"Immagine di sfondo", L"PNG, JPG, BMP, WebP o GIF fino a 25 MB",
+        L"Da -1 a 28 px. -1 segue il tema, 0 lascia gli angoli retti, 14 usa lo stile di Windows e 27 crea una forma a capsula", L"Immagine di sfondo", L"PNG, JPG, BMP, WebP o GIF fino a 25 MB",
         L"In uso: ", L"Opacità dello sfondo", L"Opacità dell’immagine e dello sfondo della finestra, anche senza immagine. 12–100% (84% per impostazione predefinita)",
         L"Layout e posizione", L"", L"Posizione della finestra",
         L"In modalità automatica, il layout determina la posizione", L"Memorizza la posizione della finestra", L"Apre la finestra nell’ultima posizione salvata. Ctrl + 0 la ripristina",
@@ -14307,7 +13836,7 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
         L"Zestaw kolorów, tła i zaokrągleń narożników", L"Tryb kolorów", L"Zgodnie z ustawieniami systemu Windows lub wybranym trybem",
         L"Kolory, tło i narożniki", L"", L"Kolor tła",
         L"Kolor w formacie #RRGGBB, np. #1E1E24. Puste pole oznacza kolor motywu", L"Kolor obramowania", L"Kolor obramowania w trybie domyślnym. Format #RRGGBB, np. #4C566A. Puste pole oznacza kolor motywu",
-        L"Od -1 do 28 px. -1 używa ustawienia motywu, 0 daje ostre narożniki, 14 odpowiada stylowi systemu Windows, a 27 nadaje kształt kapsuły", L"Obraz tła", L"PNG, JPG, BMP, WebP lub GIF do 25 MB",
+        L"Od -1 do 28 px. -1 używa ustawienia motywu, 0 daje ostre narożniki, 14 odpowiada stylowi systemu Windows, a 27 nadaje kształt kapsuły", L"Obraz tła", L"PNG, JPG, BMP, WebP lub GIF do 25 MB",
         L"Aktywny plik: ", L"Krycie tła", L"Krycie obrazu i tła okna, także bez obrazu. 12–100% (domyślnie 84%)",
         L"Układ i położenie", L"", L"Położenie okna",
         L"W trybie automatycznym położenie zależy od układu", L"Zapamiętaj położenie okna", L"Otwiera okno w ostatnim zapisanym położeniu. Ctrl + 0 przywraca położenie domyślne",
@@ -14334,7 +13863,7 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
         L"Voorinstelling voor kleuren, achtergrond en hoekafronding", L"Kleurmodus", L"Volgt de Windows-instellingen of gebruikt de gekozen modus",
         L"Kleuren, achtergrond en hoeken", L"", L"Achtergrondkleur",
         L"Kleur in de indeling #RRGGBB, bijvoorbeeld #1E1E24. Leeg gebruikt de themakleur", L"Randkleur", L"Randkleur in de standaardmodus. Gebruik #RRGGBB, bijvoorbeeld #4C566A. Leeg gebruikt de themakleur",
-        L"Van -1 tot 28 px. -1 volgt het thema, 0 geeft rechte hoeken, 14 gebruikt de Windows-stijl en 27 geeft een capsulevorm", L"Achtergrondafbeelding", L"PNG, JPG, BMP, WebP of GIF tot 25 MB",
+        L"Van -1 tot 28 px. -1 volgt het thema, 0 geeft rechte hoeken, 14 gebruikt de Windows-stijl en 27 geeft een capsulevorm", L"Achtergrondafbeelding", L"PNG, JPG, BMP, WebP of GIF tot 25 MB",
         L"Actief: ", L"Dekking van de achtergrond", L"Dekking van de afbeelding en de vensterachtergrond, ook zonder afbeelding. 12–100% (standaard 84%)",
         L"Indeling en positie", L"", L"Vensterpositie",
         L"In de automatische modus bepaalt de indeling de positie", L"Vensterpositie onthouden", L"Opent het venster op de laatst opgeslagen positie. Ctrl + 0 zet deze terug",
@@ -14414,8 +13943,8 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
         L"النسق والأيقونات", L"", L"النسق",
         L"مجموعة جاهزة من الألوان والخلفية واستدارة الزوايا", L"وضع الألوان", L"يتبع إعدادات Windows أو الوضع المحدد يدويًا",
         L"الألوان والخلفية والزوايا", L"", L"لون الخلفية",
-        L"لون بالتنسيق ‎#RRGGBB‎، مثل ‎#1E1E24‎. يُستخدم لون النسق إذا تُرك الحقل فارغًا", L"لون الإطار", L"لون الإطار في الوضع الافتراضي. استخدم التنسيق ‎#RRGGBB‎، مثل ‎#4C566A‎. يُستخدم لون النسق إذا تُرك الحقل فارغًا",
-        L"من ‎-1‎ إلى ‎28 px‎. ‎-1‎ لتطبيق إعداد النسق، و0 لزوايا مربعة، و14 لزوايا بنمط Windows، و27 لشكل كبسولة", L"صورة الخلفية", L"ملف PNG أو JPG أو BMP أو WebP أو GIF بحجم يصل إلى 25 ميغابايت",
+        L"لون بالتنسيق #RRGGBB، مثل #1E1E24. يُستخدم لون النسق إذا تُرك الحقل فارغًا", L"لون الإطار", L"لون الإطار في الوضع الافتراضي. استخدم التنسيق #RRGGBB، مثل #4C566A. يُستخدم لون النسق إذا تُرك الحقل فارغًا",
+        L"من -1 إلى 28 px. -1 لتطبيق إعداد النسق، و0 لزوايا مربعة، و14 لزوايا بنمط Windows، و27 لشكل كبسولة", L"صورة الخلفية", L"ملف PNG أو JPG أو BMP أو WebP أو GIF بحجم يصل إلى 25 ميغابايت",
         L"الملف الحالي: ", L"عتامة الخلفية", L"عتامة الصورة وخلفية النافذة حتى عند عدم تعيين صورة. من 12٪ إلى 100٪ (الافتراضي 84٪)",
         L"التخطيط والموضع", L"", L"موضع النافذة",
         L"يحدد التخطيط موضع النافذة في الوضع التلقائي", L"تذكّر موضع النافذة", L"تُفتح النافذة في آخر موضع محفوظ. يعيد Ctrl + 0 تعيين الموضع",
@@ -14443,7 +13972,7 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
         L"Colors, Background & Corners", L"", L"Background Color",
         L"Color in #RRGGBB format, for example #1E1E24. An empty value uses the theme color", L"Border Color", L"Border color in the default mode. Use #RRGGBB, for example #4C566A. An empty value uses the theme color",
         L"From -1 to 28 px. -1 follows the theme, 0 gives square corners, 14 uses Windows-style corners, and 27 gives a pill shape", L"Background Image", L"PNG, JPG, BMP, WebP, or GIF up to 25 MB",
-        L"Active: ", L"Background Image Opacity", L"Opacity of the image and window background, including when no image is set. 12–100% (default 84%)",
+        L"Active: ", L"Background Image Opacity", L"Opacity of the image and window background, including when no image is set. 12–100% (default 60%)",
         L"Layout & Position", L"", L"Window Position",
         L"The layout determines the position in Auto mode", L"Remember Window Position", L"Opens at the last saved position. Ctrl + 0 resets it",
         L"Interface Scale", L"Overall size of the window, controls, and text", L"History & Dismissal",
@@ -14459,7 +13988,8 @@ static SettingsLocalizedStrings GetSettingsLocalizedStrings(const std::wstring& 
 }
 
 enum class SettingsGroup : size_t {
-    Theme, Appearance, Borders, Layout, ActionButtons, History, Administrator, Commands, Language, Count
+    Theme, Appearance, Borders, Layout, ActionButtons, History, Administrator, Commands, Language, Experimental,
+    Count
 };
 constexpr int kSettingsGroupHitBase = 3000;
 constexpr int kCommandEditHitBase = 3100;
@@ -14474,6 +14004,8 @@ struct Win11SettingsState {
     int scrollY = 0;
     int maxScrollY = 0;
     int hoveredId = 0;
+    bool draggingGlassSlider = false;
+    RECT rcGlassSliderTrack = {};
     std::array<bool, static_cast<size_t>(SettingsGroup::Count)> collapsedGroups{};
     HICON hAppIcon = nullptr;
     ID2D1HwndRenderTarget* pHwndRT = nullptr;
@@ -14564,19 +14096,46 @@ struct SettingsPalette {
     D2D1_COLOR_F colChipSel;
 };
 
-SettingsPalette GetSettingsPalette(bool isLight) {
-    D2D1_COLOR_F colBg        = isLight ? D2D1::ColorF(0.953f, 0.957f, 0.969f, 1.0f) : D2D1::ColorF(0.125f, 0.125f, 0.133f, 1.0f);
-    D2D1_COLOR_F colSide      = isLight ? D2D1::ColorF(0.945f, 0.949f, 0.963f, 1.0f) : D2D1::ColorF(0.114f, 0.114f, 0.122f, 1.0f);
-    D2D1_COLOR_F colCard      = isLight ? D2D1::ColorF(0.992f, 0.993f, 0.996f, 1.0f) : D2D1::ColorF(0.172f, 0.174f, 0.184f, 1.0f);
-    D2D1_COLOR_F colCardHover = isLight ? D2D1::ColorF(0.968f, 0.971f, 0.980f, 1.0f) : D2D1::ColorF(0.208f, 0.212f, 0.224f, 1.0f);
-    D2D1_COLOR_F colBorder    = isLight ? D2D1::ColorF(0.890f, 0.896f, 0.912f, 1.0f) : D2D1::ColorF(0.235f, 0.239f, 0.255f, 1.0f);
-    D2D1_COLOR_F colDivider   = isLight ? D2D1::ColorF(0.915f, 0.920f, 0.935f, 1.0f) : D2D1::ColorF(0.225f, 0.229f, 0.242f, 1.0f);
-    D2D1_COLOR_F colText      = isLight ? D2D1::ColorF(0.100f, 0.105f, 0.120f, 1.0f) : D2D1::ColorF(0.960f, 0.965f, 0.975f, 1.0f);
-    D2D1_COLOR_F colSub       = isLight ? D2D1::ColorF(0.380f, 0.395f, 0.425f, 1.0f) : D2D1::ColorF(0.680f, 0.695f, 0.725f, 1.0f);
+SettingsPalette GetSettingsPalette(bool isLight, bool macOsUi = false, bool macOsGlass = false) {
+    if (macOsUi) {
+        // macOS 27 Golden Gate: Default (even frosted) vs Ultra-Clear Liquid Glass (iOS 27 / macOS 27 crystal glass!)
+        D2D1_COLOR_F colBg        = macOsGlass
+            ? D2D1::ColorF(0.000f, 0.000f, 0.000f, 0.00f)
+            : (isLight ? D2D1::ColorF(0.960f, 0.964f, 0.976f, 0.86f) : D2D1::ColorF(0.118f, 0.122f, 0.142f, 0.84f));
+        D2D1_COLOR_F colSide      = macOsGlass
+            ? (isLight ? D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.12f) : D2D1::ColorF(0.120f, 0.145f, 0.195f, 0.10f))
+            : (isLight ? D2D1::ColorF(0.980f, 0.984f, 0.994f, 0.78f) : D2D1::ColorF(0.148f, 0.152f, 0.176f, 0.76f));
+        D2D1_COLOR_F colCard      = macOsGlass
+            ? (isLight ? D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.14f) : D2D1::ColorF(0.160f, 0.185f, 0.240f, 0.10f))
+            : (isLight ? D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.92f) : D2D1::ColorF(0.184f, 0.188f, 0.214f, 0.84f));
+        D2D1_COLOR_F colCardHover = macOsGlass
+            ? (isLight ? D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.26f) : D2D1::ColorF(0.220f, 0.250f, 0.320f, 0.20f))
+            : (isLight ? D2D1::ColorF(0.962f, 0.970f, 0.988f, 0.96f) : D2D1::ColorF(0.232f, 0.238f, 0.268f, 0.92f));
+        D2D1_COLOR_F colBorder    = macOsGlass
+            ? (isLight ? D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.78f) : D2D1::ColorF(0.880f, 0.940f, 1.000f, 0.42f))
+            : (isLight ? D2D1::ColorF(0.000f, 0.000f, 0.000f, 0.12f) : D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.14f));
+        D2D1_COLOR_F colDivider   = isLight ? D2D1::ColorF(0.000f, 0.000f, 0.000f, 0.07f) : D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.08f);
+        D2D1_COLOR_F colText      = isLight ? D2D1::ColorF(0.090f, 0.095f, 0.115f, 1.00f) : D2D1::ColorF(0.965f, 0.970f, 0.985f, 1.00f);
+        D2D1_COLOR_F colSub       = isLight ? D2D1::ColorF(0.360f, 0.375f, 0.415f, 1.00f) : D2D1::ColorF(0.700f, 0.715f, 0.755f, 1.00f);
+        D2D1_COLOR_F colAccent    = isLight ? D2D1::ColorF(0.000f, 0.478f, 1.000f, 1.00f) : D2D1::ColorF(0.039f, 0.518f, 1.000f, 1.00f);
+        D2D1_COLOR_F colNavSel    = D2D1::ColorF(colAccent.r, colAccent.g, colAccent.b, isLight ? 0.16f : 0.28f);
+        D2D1_COLOR_F colCtlBg     = isLight ? D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.88f) : D2D1::ColorF(0.230f, 0.238f, 0.270f, 0.72f);
+        D2D1_COLOR_F colChipSel   = D2D1::ColorF(colAccent.r, colAccent.g, colAccent.b, isLight ? 0.16f : 0.26f);
+        return {colBg, colSide, colCard, colCardHover, colBorder, colDivider, colText, colSub, colAccent, colNavSel, colCtlBg, colChipSel};
+    }
+    // Balanced Windows 11 Mica / Fluent palette (even, subtle translucency matching Task Manager & Win11 Settings)
+    D2D1_COLOR_F colBg        = isLight ? D2D1::ColorF(0.953f, 0.957f, 0.969f, 0.76f) : D2D1::ColorF(0.118f, 0.120f, 0.132f, 0.74f);
+    D2D1_COLOR_F colSide      = isLight ? D2D1::ColorF(0.953f, 0.957f, 0.969f, 0.00f) : D2D1::ColorF(0.118f, 0.120f, 0.132f, 0.00f);
+    D2D1_COLOR_F colCard      = isLight ? D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.86f) : D2D1::ColorF(0.178f, 0.180f, 0.196f, 0.76f);
+    D2D1_COLOR_F colCardHover = isLight ? D2D1::ColorF(0.972f, 0.976f, 0.986f, 0.94f) : D2D1::ColorF(0.224f, 0.228f, 0.248f, 0.86f);
+    D2D1_COLOR_F colBorder    = isLight ? D2D1::ColorF(0.000f, 0.000f, 0.000f, 0.09f) : D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.10f);
+    D2D1_COLOR_F colDivider   = isLight ? D2D1::ColorF(0.000f, 0.000f, 0.000f, 0.06f) : D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.07f);
+    D2D1_COLOR_F colText      = isLight ? D2D1::ColorF(0.095f, 0.100f, 0.118f, 1.00f) : D2D1::ColorF(0.965f, 0.970f, 0.982f, 1.00f);
+    D2D1_COLOR_F colSub       = isLight ? D2D1::ColorF(0.340f, 0.355f, 0.390f, 1.00f) : D2D1::ColorF(0.710f, 0.725f, 0.760f, 1.00f);
     D2D1_COLOR_F colAccent    = GetWindowsSystemAccentColor(isLight);
-    D2D1_COLOR_F colNavSel    = isLight ? D2D1::ColorF(0.902f, 0.910f, 0.930f, 1.0f) : D2D1::ColorF(0.200f, 0.204f, 0.220f, 1.0f);
-    D2D1_COLOR_F colCtlBg     = isLight ? D2D1::ColorF(1.000f, 1.000f, 1.000f, 1.0f) : D2D1::ColorF(0.218f, 0.222f, 0.236f, 1.0f);
-    D2D1_COLOR_F colChipSel   = D2D1::ColorF(colAccent.r, colAccent.g, colAccent.b, isLight ? 0.13f : 0.20f);
+    D2D1_COLOR_F colNavSel    = isLight ? D2D1::ColorF(0.000f, 0.000f, 0.000f, 0.06f) : D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.085f);
+    D2D1_COLOR_F colCtlBg     = isLight ? D2D1::ColorF(1.000f, 1.000f, 1.000f, 0.78f) : D2D1::ColorF(0.215f, 0.222f, 0.248f, 0.64f);
+    D2D1_COLOR_F colChipSel   = D2D1::ColorF(colAccent.r, colAccent.g, colAccent.b, isLight ? 0.14f : 0.22f);
     return {colBg, colSide, colCard, colCardHover, colBorder, colDivider, colText, colSub, colAccent, colNavSel, colCtlBg, colChipSel};
 }
 
@@ -14593,6 +14152,17 @@ static BOOL CALLBACK BroadcastReloadEnumProc(HWND hWnd, LPARAM) {
 
 void BroadcastReloadToAllModernRunDialogs() {
     EnumWindows(BroadcastReloadEnumProc, 0);
+}
+
+static BOOL CALLBACK CloseRunDialogsEnumProc(HWND hWnd, LPARAM) {
+    if (GetPropW(hWnd, L"WindhawkModernRunApplied") != nullptr) {
+        PostMessageW(hWnd, WM_CLOSE, 0, 0);
+    }
+    return TRUE;
+}
+
+void CloseAllModernRunDialogs() {
+    EnumWindows(CloseRunDialogsEnumProc, 0);
 }
 
 static void RgbToHsv(COLORREF rgb, float& hDeg, float& s, float& v) {
@@ -14677,7 +14247,7 @@ static constexpr COLORREF kWinUI3CuratedSwatches[16] = {
 
 static void PaintWinUI3ColorPicker(HWND hWnd, WinUI3ColorPickerSession* s) {
     PAINTSTRUCT ps = {};
-    HDC hdc = BeginPaint(hWnd, &ps);
+    BeginPaint(hWnd, &ps);
     RECT rc = {};
     GetClientRect(hWnd, &rc);
     int w = rc.right - rc.left;
@@ -15105,13 +14675,41 @@ bool PickColorViaWinUI3Dialog(HWND hOwner, COLORREF initialRgb, bool isLight, co
     return false;
 }
 
-void ApplyWin11SettingsWindowFrame(HWND hWnd, bool isLight) {
+void ApplyWin11SettingsWindowFrame(HWND hWnd, bool isLight, bool macOsUi = false, bool macOsGlass = false) {
     BOOL dark = isLight ? FALSE : TRUE;
     DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
     DWORD corner = 2; // DWMWCP_ROUND
     DwmSetWindowAttribute(hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
-    COLORREF captionCol = SettingsColorRef(GetSettingsPalette(isLight).colBg);
-    DwmSetWindowAttribute(hWnd, 35 /*DWMWA_CAPTION_COLOR*/, &captionCol, sizeof(captionCol));
+    // Extend DWM glass into the entire client area so Acrylic/Blur shines through cleanly
+    MARGINS margins = { -1, -1, -1, -1 };
+    DwmExtendFrameIntoClientArea(hWnd, &margins);
+    // Reset caption color & hide native DWM border on macOS 27 mode so only our specular Liquid Glass rim shows
+    COLORREF defaultCap = 0xFFFFFFFE; // DWMWA_COLOR_DEFAULT / DWMWA_COLOR_NONE
+    DwmSetWindowAttribute(hWnd, 35 /*DWMWA_CAPTION_COLOR*/, &defaultCap, sizeof(defaultCap));
+    if (macOsUi) {
+        DwmSetWindowAttribute(hWnd, DWMWA_BORDER_COLOR, &defaultCap, sizeof(defaultCap));
+    }
+    // Always use lightweight native Mica (2 = DWMSBT_MAINWINDOW) on Settings for smooth, even macOS/Win11 frosted blur
+    (void)macOsGlass;
+    DWORD backdrop = 2;
+    HRESULT hrBackdrop = DwmSetWindowAttribute(hWnd, 38 /*DWMWA_SYSTEMBACKDROP_TYPE*/, &backdrop, sizeof(backdrop));
+    if (FAILED(hrBackdrop)) {
+        // Fallback for Windows 10 / older builds via SetWindowCompositionAttribute
+        if (HMODULE hUser = GetModuleHandleW(L"user32.dll")) {
+            auto pSetWca = reinterpret_cast<SetWindowCompositionAttribute_t>(
+                GetProcAddress(hUser, "SetWindowCompositionAttribute"));
+            if (pSetWca) {
+                ACCENT_POLICY policy{};
+                policy.AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND;
+                policy.AccentFlags = 2;
+                policy.GradientColor = isLight
+                    ? (macOsUi ? 0x66F5F7FC : 0x55F3F5FA)
+                    : (macOsUi ? 0x66161820 : 0x5514161D);
+                WINDOWCOMPOSITIONATTRIBDATA data{ 19 /*WCA_ACCENT_POLICY*/, &policy, sizeof(policy) };
+                pSetWca(hWnd, &data);
+            }
+        }
+    }
 }
 
 void DrawWin11NativeToggle(ID2D1RenderTarget* pRT, float rightX, float cy, UINT dpi,
@@ -15175,9 +14773,9 @@ AliasSettingsStrings GetAliasSettingsStrings(const std::wstring& code) {
         L"Удалить", L"Короткое имя", L"Команда или путь", L"Запуск от имени администратора"
     };
     if (code == L"vi") return {
-        L"Lệnh", L"Thiết lập lệnh tùy chỉnh để mở chương trình và tệp bằng tên tắt", L"Lệnh mới", L"Thêm",
-        L"Sửa lệnh", L"Lưu", L"Đã có lệnh mang tên này", L"Chạy với quyền quản trị viên",
-        L"Xóa", L"Tên tắt", L"Lệnh hoặc đường dẫn", L"Chạy với quyền quản trị viên"
+        L"Bí danh lệnh", L"Khai báo các lệnh tắt để mở nhanh chương trình, tệp hoặc thư mục", L"Thêm lệnh tắt mới", L"Thêm",
+        L"Sửa lệnh tắt", L"Lưu", L"Lệnh tắt này đã tồn tại", L"Chạy với quyền Quản trị",
+        L"Xóa", L"Lệnh tắt (Alias)", L"Lệnh hoặc đường dẫn đích", L"Chạy với quyền Quản trị"
     };
     if (code == L"zh_cn") return {
         L"命令", L"设置自定义命令，以便使用简称打开程序和文件", L"新建命令", L"添加",
@@ -15291,6 +14889,292 @@ void DrawSettingsChoiceLabel(ID2D1RenderTarget* target, std::wstring_view label,
     DrawCenteredTextLayout(target, layout.get(), bounds, brush);
 }
 
+
+struct ExperimentalSettingsStrings {
+    const wchar_t* tabTitle;
+    const wchar_t* groupTitle;
+    const wchar_t* macOsTitle;
+    const wchar_t* macOsDesc;
+    const wchar_t* macOsThemeTitle;
+    const wchar_t* macOsThemeDesc;
+    const wchar_t* macOsThemeDefault;
+    const wchar_t* macOsThemeGlass;
+    const wchar_t* glassSliderTitle;
+    const wchar_t* glassSliderDesc;
+    const wchar_t* fontTitle;
+    const wchar_t* fontDesc;
+    const wchar_t* fontWindows;
+    const wchar_t* fontMacOs;
+};
+
+ExperimentalSettingsStrings GetExperimentalSettingsStrings(const std::wstring& rawLang) {
+    const std::wstring code = ResolveEffectiveLanguageCode(rawLang);
+    if (code == L"vi") return {
+        L"Thử nghiệm",
+        L"Giao diện macOS 27 & Phông chữ",
+        L"Chuyển sang giao diện macOS 27",
+        L"Chuyển toàn bộ Cài đặt & hộp thoại Run sang phong cách macOS 27, kèm 3 đèn giao thông và phông San Francisco (tự khởi động lại Run & Cài đặt)",
+        L"Chủ đề macOS 27",
+        L"Chọn kiểu nền mờ đều macOS 27 Mặc định hoặc hiệu ứng kính Liquid Glass",
+        L"macOS 27 Mặc định",
+        L"macOS 27 Liquid Glass",
+        L"Độ trong kính Liquid Glass",
+        L"Kéo thanh trượt từ 0 (Clear siêu trong) đến 100 (Tinted đậm màu dễ đọc)",
+        L"Phông chữ giao diện",
+        L"Chọn phông chữ mặc định của Windows (Segoe UI) hoặc macOS (San Francisco)",
+        L"Mặc định Windows (Segoe UI)",
+        L"Mặc định macOS (San Francisco)"
+    };
+    if (code == L"ru") return {
+        L"Эксперименты",
+        L"Интерфейс macOS 27 и шрифт",
+        L"Переключить на macOS 27",
+        L"Полный стиль macOS 27 для настроек и окна Run со светофором и шрифтом San Francisco (без перезапуска Проводника)",
+        L"Тема macOS 27",
+        L"Выберите стандартную тему macOS 27 или Liquid Glass",
+        L"macOS 27 по умолчанию",
+        L"macOS 27 Liquid Glass",
+        L"Прозрачность Liquid Glass",
+        L"Ползунок от 0 (Clear — прозрачное стекло) до 100 (Tinted — тонированное)",
+        L"Шрифт интерфейса",
+        L"Выберите шрифт Windows (Segoe UI) или macOS (San Francisco)",
+        L"Windows по умолчанию (Segoe UI)",
+        L"macOS по умолчанию (San Francisco)"
+    };
+    return {
+        L"Experimental",
+        L"macOS 27 UI & Typography",
+        L"Switch to macOS 27 UI",
+        L"Switch both Settings and Run dialog to full macOS 27 style with traffic lights and San Francisco font (restarts Run & Settings only)",
+        L"macOS 27 Theme",
+        L"Choose between macOS 27 Default and macOS 27 Liquid Glass",
+        L"macOS 27 Default",
+        L"macOS 27 Liquid Glass",
+        L"Liquid Glass Clarity",
+        L"Drag from 0 (Clear transparent glass) to 100 (Tinted higher contrast)",
+        L"Interface Font",
+        L"Choose Windows default (Segoe UI) or macOS default (San Francisco)",
+        L"Windows Default (Segoe UI)",
+        L"macOS Default (San Francisco)"
+    };
+}
+
+constexpr int kExpMacOsToggleHit = 3500;
+constexpr int kExpFontComboHit = 3501;
+constexpr int kExpMacOsThemeHit = 3502;
+constexpr int kMacOsCloseHit = 3510;
+constexpr int kMacOsMinHit = 3511;
+constexpr int kMacOsMaxHit = 3512;
+constexpr UINT kRestartSettingsWindow = WM_APP + 12;
+
+
+static void DrawMacOs27SpecularGlassRim(ID2D1RenderTarget* pRT, const D2D1_RECT_F& rc, float radius,
+                                        float strokeWidth, bool isLight) {
+    if (!pRT) return;
+    // Authentic Apple Liquid Glass dual-angle Fresnel catchlight rim (bright top-left & bottom-right specular glints)
+    D2D1_GRADIENT_STOP stops[5] = {
+        { 0.00f, D2D1::ColorF(1.00f, 1.00f, 1.00f, isLight ? 0.96f : 0.84f) },
+        { 0.26f, D2D1::ColorF(0.86f, 0.95f, 1.00f, isLight ? 0.34f : 0.20f) },
+        { 0.52f, D2D1::ColorF(0.80f, 0.90f, 1.00f, isLight ? 0.16f : 0.08f) },
+        { 0.78f, D2D1::ColorF(0.88f, 0.96f, 1.00f, isLight ? 0.36f : 0.22f) },
+        { 1.00f, D2D1::ColorF(1.00f, 1.00f, 1.00f, isLight ? 0.88f : 0.68f) }
+    };
+    ID2D1GradientStopCollection* pStops = nullptr;
+    if (SUCCEEDED(pRT->CreateGradientStopCollection(stops, 5, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP, &pStops)) && pStops) {
+        ID2D1LinearGradientBrush* pGrad = nullptr;
+        D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES gp = D2D1::LinearGradientBrushProperties(
+            D2D1::Point2F(rc.left, rc.top), D2D1::Point2F(rc.right, rc.bottom));
+        if (SUCCEEDED(pRT->CreateLinearGradientBrush(gp, pStops, &pGrad)) && pGrad) {
+            pRT->DrawRoundedRectangle(D2D1::RoundedRect(rc, radius, radius), pGrad, strokeWidth);
+            pGrad->Release();
+        }
+        pStops->Release();
+    }
+}
+
+static void DrawMacOs27LiquidGlassPanel(ID2D1RenderTarget* pRT, const D2D1_RECT_F& rc, float radius,
+                                        float strokeWidth, bool isLight, bool elevated = false, bool hovered = false) {
+    if (!pRT || rc.right <= rc.left || rc.bottom <= rc.top) return;
+    const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(rc, radius, radius);
+    // Layer 1: Ultra-sheer Apple Liquid Glass meniscus (crystal clear center = 0.01 alpha, luminous edge sheen only!)
+    const float boost = hovered ? 1.65f : (elevated ? 1.15f : 1.0f);
+    D2D1_GRADIENT_STOP volStops[4] = {
+        { 0.00f, isLight ? D2D1::ColorF(1.00f, 1.00f, 1.00f, (std::min)(0.42f, 0.22f * boost))
+                         : D2D1::ColorF(1.00f, 1.00f, 1.00f, (std::min)(0.22f, 0.11f * boost)) },
+        { 0.16f, isLight ? D2D1::ColorF(1.00f, 1.00f, 1.00f, (std::min)(0.14f, 0.04f * boost))
+                         : D2D1::ColorF(0.92f, 0.96f, 1.00f, (std::min)(0.08f, 0.015f * boost)) },
+        { 0.84f, isLight ? D2D1::ColorF(1.00f, 1.00f, 1.00f, (std::min)(0.12f, 0.03f * boost))
+                         : D2D1::ColorF(0.04f, 0.06f, 0.10f, (std::min)(0.10f, 0.02f * boost)) },
+        { 1.00f, isLight ? D2D1::ColorF(1.00f, 1.00f, 1.00f, (std::min)(0.34f, 0.16f * boost))
+                         : D2D1::ColorF(0.92f, 0.96f, 1.00f, (std::min)(0.18f, 0.08f * boost)) }
+    };
+    ID2D1GradientStopCollection* pVolStops = nullptr;
+    if (SUCCEEDED(pRT->CreateGradientStopCollection(volStops, 4, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP, &pVolStops)) && pVolStops) {
+        ID2D1LinearGradientBrush* pVolBr = nullptr;
+        D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES gp = D2D1::LinearGradientBrushProperties(
+            D2D1::Point2F(rc.left, rc.top), D2D1::Point2F(rc.left, rc.bottom));
+        if (SUCCEEDED(pRT->CreateLinearGradientBrush(gp, pVolStops, &pVolBr)) && pVolBr) {
+            pRT->FillRoundedRectangle(rr, pVolBr);
+            pVolBr->Release();
+        }
+        pVolStops->Release();
+    }
+    // Layer 2: Crisp dual-angle Fresnel specular catchlight rim
+    DrawMacOs27SpecularGlassRim(pRT, rc, radius, strokeWidth, isLight);
+}
+// Real per-pixel optical refraction + chromatic RGB dispersion for Apple macOS 27 Liquid Glass buttons & hover pills!
+static void DrawMacOs27RefractiveGlassCapsule(ID2D1RenderTarget* pRT, const D2D1_RECT_F& rc, float radius,
+                                              int wndX, int wndY, UINT dpi, bool isLight,
+                                              bool hovered, bool pressed, D2D1_COLOR_F accentTint) {
+    if (!pRT) return;
+    const int bx0 = static_cast<int>(std::floor(rc.left));
+    const int by0 = static_cast<int>(std::floor(rc.top));
+    const int bw  = static_cast<int>(std::ceil(rc.right)) - bx0;
+    const int bh  = static_cast<int>(std::ceil(rc.bottom)) - by0;
+    if (bw <= 2 || bh <= 2 || bw > 1600 || bh > 200) return;
+
+    const float cr = ClampCornerRadius(radius, static_cast<float>(bw), static_cast<float>(bh));
+    const float halfW = bw * 0.5f;
+    const float halfH = bh * 0.5f;
+    const float qxMax = (std::max)(0.0f, halfW - cr);
+    const float qyMax = (std::max)(0.0f, halfH - cr);
+    const float scale = static_cast<float>(dpi) / 96.0f;
+    const float bevelW = (std::min)(halfH * 0.62f, scale * (hovered ? 10.5f : 8.5f));
+    const float maxDisp = scale * (pressed ? 7.0f : (hovered ? 12.5f : 9.5f));
+    const float chromaShift = scale * (hovered ? 2.2f : 1.6f);
+    const float zoom = pressed ? 1.06f : (hovered ? 1.15f : 1.10f);
+    const float invZoomDelta = 1.0f - (1.0f / zoom);
+
+    std::vector<DWORD> pixels((size_t)bw * (size_t)bh, 0);
+    bool renderedOptics = false;
+    {
+        std::lock_guard<std::mutex> cacheLock(g_opticalCacheMutex);
+        const PreblurredMonitorCache& mc = g_dlgMonitorBlurCache;
+        if (!mc.crispRGB.empty() && mc.halfW > 0 && mc.halfH > 0) {
+            renderedOptics = true;
+            const int mw = mc.halfW;
+            const int mh = mc.halfH;
+            const DWORD* crisp = mc.crispRGB.data();
+            const float baseHx = static_cast<float>(wndX + bx0 - mc.monX) * 0.5f;
+            const float baseHy = static_cast<float>(wndY + by0 - mc.monY) * 0.5f;
+
+            auto sampleHalf = [&](float fx, float fy) -> DWORD {
+                int ix = std::clamp(static_cast<int>(std::round(fx)), 0, mw - 1);
+                int iy = std::clamp(static_cast<int>(std::round(fy)), 0, mh - 1);
+                return crisp[(size_t)iy * mw + ix];
+            };
+
+            const float tintA = accentTint.a;
+            const float invTintA = 1.0f - tintA;
+            const float tintR = accentTint.r * 255.0f * tintA;
+            const float tintG = accentTint.g * 255.0f * tintA;
+            const float tintB = accentTint.b * 255.0f * tintA;
+
+            for (int y = 0; y < bh; ++y) {
+                float dy = (y + 0.5f) - halfH;
+                float ay = fabsf(dy) - qyMax;
+                DWORD* dstRow = &pixels[(size_t)y * bw];
+                for (int x = 0; x < bw; ++x) {
+                    float dx = (x + 0.5f) - halfW;
+                    float ax = fabsf(dx) - qxMax;
+                    float ox = (std::max)(ax, 0.0f);
+                    float oy = (std::max)(ay, 0.0f);
+                    float outD = sqrtf(ox * ox + oy * oy);
+                    float inD  = (std::min)((std::max)(ax, ay), 0.0f);
+                    float sdf  = outD + inD - cr;
+                    if (sdf >= 0.75f) continue;
+
+                    float cov = std::clamp(0.75f - sdf, 0.0f, 1.0f);
+                    float distFromEdge = (std::max)(0.0f, -sdf);
+
+                    // Outward surface normal for curved bevel refraction
+                    float nx = 0.0f, ny = 0.0f;
+                    if (outD > 0.001f) {
+                        nx = (dx >= 0.0f ? 1.0f : -1.0f) * (ox / outD);
+                        ny = (dy >= 0.0f ? 1.0f : -1.0f) * (oy / outD);
+                    } else if (ax > ay) {
+                        nx = (dx >= 0.0f ? 1.0f : -1.0f);
+                    } else {
+                        ny = (dy >= 0.0f ? 1.0f : -1.0f);
+                    }
+
+                    // Lens magnification + Snell's-law perimeter bend
+                    float shiftX = -dx * invZoomDelta;
+                    float shiftY = -dy * invZoomDelta;
+                    float edgeT = 0.0f;
+                    if (distFromEdge < bevelW && bevelW > 0.1f) {
+                        edgeT = 1.0f - (distFromEdge / bevelW);
+                        float bend = edgeT * edgeT * maxDisp;
+                        shiftX -= nx * bend;
+                        shiftY -= ny * bend;
+                    }
+
+                    float sx = baseHx + (x + 0.5f + shiftX) * 0.5f;
+                    float sy = baseHy + (y + 0.5f + shiftY) * 0.5f;
+
+                    // Chromatic RGB dispersion along the curved bevel (prismatic glass edge!)
+                    float dispC = edgeT * edgeT * chromaShift * 0.5f;
+                    DWORD pR = sampleHalf(sx + nx * dispC, sy + ny * dispC);
+                    DWORD pG = sampleHalf(sx, sy);
+                    DWORD pB = sampleHalf(sx - nx * dispC, sy - ny * dispC);
+
+                    float r = static_cast<float>((pR >> 16) & 0xFF);
+                    float g = static_cast<float>((pG >> 8)  & 0xFF);
+                    float b = static_cast<float>( pB        & 0xFF);
+
+                    // Subtle glass vibrancy + optional accent infusion (for Run button)
+                    float luma = 0.299f * r + 0.587f * g + 0.114f * b;
+                    const float sat = hovered ? 1.32f : 1.22f;
+                    r = std::clamp(luma + (r - luma) * sat, 0.0f, 255.0f);
+                    g = std::clamp(luma + (g - luma) * sat, 0.0f, 255.0f);
+                    b = std::clamp(luma + (b - luma) * sat, 0.0f, 255.0f);
+
+                    if (tintA > 0.001f) {
+                        r = r * invTintA + tintR;
+                        g = g * invTintA + tintG;
+                        b = b * invTintA + tintB;
+                    }
+
+                    // Specular Fresnel highlight along top-left & bottom-right bevel + luminous top meniscus
+                    float diagDot = (-nx * 0.707f - ny * 0.707f);
+                    float spec = 0.0f;
+                    if (edgeT > 0.0f) {
+                        float rimHighlight = (std::max)(0.0f, diagDot) * 0.55f + (std::max)(0.0f, -diagDot) * 0.30f;
+                        spec = edgeT * edgeT * (hovered ? 1.35f : 1.0f) * (isLight ? 140.0f : 120.0f) * (0.28f + rimHighlight);
+                    }
+                    // Soft top glass sheen
+                    float topFade = (std::max)(0.0f, 1.0f - (static_cast<float>(y) / (bh * 0.42f)));
+                    spec += topFade * topFade * (hovered ? 38.0f : 22.0f);
+
+                    r = std::clamp(r + spec, 0.0f, 255.0f);
+                    g = std::clamp(g + spec, 0.0f, 255.0f);
+                    b = std::clamp(b + spec * 1.04f, 0.0f, 255.0f);
+
+                    uint32_t a = static_cast<uint32_t>(std::lround(cov * 255.0f));
+                    uint32_t pr = static_cast<uint32_t>(std::lround(r * cov));
+                    uint32_t pg = static_cast<uint32_t>(std::lround(g * cov));
+                    uint32_t pb = static_cast<uint32_t>(std::lround(b * cov));
+                    dstRow[x] = (a << 24) | (pr << 16) | (pg << 8) | pb;
+                }
+            }
+        }
+    }
+
+    if (renderedOptics) {
+        ID2D1Bitmap* pCapBmp = nullptr;
+        D2D1_BITMAP_PROPERTIES bmpProps = D2D1::BitmapProperties(
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        if (SUCCEEDED(pRT->CreateBitmap(D2D1::SizeU((UINT32)bw, (UINT32)bh), pixels.data(), (UINT32)(bw * 4), bmpProps, &pCapBmp)) && pCapBmp) {
+            pRT->DrawBitmap(pCapBmp, D2D1::RectF((float)bx0, (float)by0, (float)(bx0 + bw), (float)(by0 + bh)),
+                            1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            pCapBmp->Release();
+        }
+    }
+    // Finish with crisp dual-angle Fresnel catchlight rim
+    DrawMacOs27SpecularGlassRim(pRT, rc, cr, DpiScaleF(pressed ? 1.6f : (hovered ? 1.45f : 1.15f), dpi), isLight);
+}
+
+
 void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
     if (!hWnd) return;
     PAINTSTRUCT ps = {};
@@ -15319,7 +15203,7 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
     if (!st->pHwndRT) {
         D2D1_RENDER_TARGET_PROPERTIES rtProps = D2D1::RenderTargetProperties(
             D2D1_RENDER_TARGET_TYPE_DEFAULT,
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
             96.0f, 96.0f);
         D2D1_HWND_RENDER_TARGET_PROPERTIES hwndProps = D2D1::HwndRenderTargetProperties(
             hWnd, sz, D2D1_PRESENT_OPTIONS_IMMEDIATELY);
@@ -15345,9 +15229,27 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
         SettingsLocalizedStrings ls = GetSettingsLocalizedStrings(st->settings.language);
         const auto& displaySettings = GetRunDisplaySettingStrings(st->settings.language);
 
-        const auto [colBg, colSide, colCard, colCardHover, colBorder, colDivider, colText, colSub, colAccent, colNavSel, colCtlBg, colChipSel] = GetSettingsPalette(isLight);
+        const bool macOsUi = st->settings.macOsUi;
+        const bool macOsGlass = false; // Settings window uses lightweight macOS frosted blur; Liquid Glass applies to Run dialog
+        const auto [colBg, colSide, colCard, colCardHover, colBorder, colDivider, colText, colSub, colAccent, colNavSel, colCtlBg, colChipSel] = GetSettingsPalette(isLight, macOsUi, macOsGlass);
 
-        pRT->Clear(colBg);
+        if (macOsGlass) {
+            pRT->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+            // Real-time Apple Liquid Glass optical refraction of the live desktop behind the Settings window!
+            DrawOpticalLiquidGlassBackdrop(pRT, hWnd, w, h, 0, 0, dpi, -95, isLight, true,
+                                           -999999, -999999, false, 0, 0, S(8.0f), true);
+            // Ultra-light veil (4% alpha) so desktop shines crystal-clear through macOS 27 Liquid Glass
+            ID2D1SolidColorBrush* pVeil = nullptr;
+            D2D1_COLOR_F veilCol = isLight
+                ? D2D1::ColorF(1.00f, 1.00f, 1.00f, 0.04f)
+                : D2D1::ColorF(0.03f, 0.04f, 0.08f, 0.06f);
+            if (SUCCEEDED(pRT->CreateSolidColorBrush(veilCol, &pVeil)) && pVeil) {
+                pRT->FillRectangle(D2D1::RectF(0, 0, (float)w, (float)h), pVeil);
+                pVeil->Release();
+            }
+        } else {
+            pRT->Clear(colBg);
+        }
 
         ID2D1SolidColorBrush *pBrSide = nullptr, *pBrCard = nullptr, *pBrCardHov = nullptr, *pBrBorder = nullptr, *pBrDiv = nullptr;
         ID2D1SolidColorBrush *pBrText = nullptr, *pBrSub = nullptr, *pBrAccent = nullptr, *pBrNavSel = nullptr;
@@ -15374,7 +15276,17 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
         const wchar_t* iconFont = GetWindowsIconFontFamily();
         g_pDWriteFactory->CreateTextFormat(iconFont, nullptr, DWRITE_FONT_WEIGHT_REGULAR, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, S(16.0f), L"", &pFmtGlyph);
         if (pFmtNav)   pFmtNav->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        if (pFmtCtl)   { pFmtCtl->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER); pFmtCtl->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); }
+        if (pFmtCtl)   {
+            pFmtCtl->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            pFmtCtl->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            pFmtCtl->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            IDWriteInlineObject* pCtlEllipsis = nullptr;
+            if (SUCCEEDED(g_pDWriteFactory->CreateEllipsisTrimmingSign(pFmtCtl, &pCtlEllipsis)) && pCtlEllipsis) {
+                DWRITE_TRIMMING trim = { DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0 };
+                pFmtCtl->SetTrimming(&trim, pCtlEllipsis);
+                pCtlEllipsis->Release();
+            }
+        }
         if (pFmtRight) { pFmtRight->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING); pFmtRight->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); }
         if (pFmtGlyph) { pFmtGlyph->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER); pFmtGlyph->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); }
         winrt::com_ptr<IDWriteTextFormat> descriptionFormat;
@@ -15446,14 +15358,74 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
             }
         };
 
-        // 1. Left Navigation Sidebar (Win11 Settings style)
+        // 1. Left Navigation Sidebar (Win11 Fluent Acrylic or macOS Tahoe floating glass sidebar)
         const float sideW = S(w < S(SettingsStyle::windowWidth - 24)
             ? SettingsStyle::compactSidebarWidth : SettingsStyle::sidebarWidth);
-        pRT->FillRectangle(D2D1::RectF(0, 0, sideW, (float)h), pBrSide);
+        if (macOsUi) {
+            // Outer rim matches Windows 11 DWMWCP_ROUND (8 DIP) pixel-for-pixel so corners align seamlessly
+            D2D1_RECT_F rOuter = D2D1::RectF(0.5f, 0.5f, (float)w - 0.5f, (float)h - 0.5f);
+            if (macOsGlass) {
+                DrawMacOs27SpecularGlassRim(pRT, rOuter, S(8.0f), S(1.25f), isLight);
+            } else {
+                pRT->DrawRoundedRectangle(D2D1::RoundedRect(rOuter, S(8.0f), S(8.0f)), pBrBorder, 1.0f);
+            }
+            D2D1_RECT_F rSidePanel = D2D1::RectF(S(10), S(10), sideW - S(6), (float)h - S(10));
+            if (macOsGlass) {
+                DrawMacOs27LiquidGlassPanel(pRT, rSidePanel, S(16), S(1.25f), isLight, true, false);
+            } else {
+                D2D1_ROUNDED_RECT rrSide = D2D1::RoundedRect(rSidePanel, S(14), S(14));
+                pRT->FillRoundedRectangle(rrSide, pBrSide);
+                pRT->DrawRoundedRectangle(rrSide, pBrBorder, 1.0f);
+            }
+            // macOS traffic-light window controls (Close, Minimize, Green)
+            const float dotY = S(24.0f);
+            const float dotR = S(5.5f);
+            const float dotX0 = S(26.0f);
+            const float dotGap = S(18.0f);
+            const D2D1_COLOR_F dotCols[3] = {
+                D2D1::ColorF(1.000f, 0.373f, 0.337f, 1.0f), // Red
+                D2D1::ColorF(1.000f, 0.741f, 0.180f, 1.0f), // Yellow
+                D2D1::ColorF(0.153f, 0.788f, 0.247f, 1.0f)  // Green
+            };
+            const bool trafficHov = (st->hoveredId == kMacOsCloseHit || st->hoveredId == kMacOsMinHit || st->hoveredId == kMacOsMaxHit);
+            ID2D1SolidColorBrush* pDotGlyphBr = nullptr;
+            if (trafficHov) {
+                pRT->CreateSolidColorBrush(D2D1::ColorF(0.14f, 0.08f, 0.06f, 0.88f), &pDotGlyphBr);
+            }
+            const float gh = S(2.8f);
+            const float gw = S(1.35f);
+            for (int d = 0; d < 3; ++d) {
+                float cx = dotX0 + d * dotGap;
+                ID2D1SolidColorBrush* pDotBr = nullptr;
+                if (SUCCEEDED(pRT->CreateSolidColorBrush(dotCols[d], &pDotBr))) {
+                    pRT->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, dotY), dotR, dotR), pDotBr);
+                    pDotBr->Release();
+                }
+                if (pDotGlyphBr) {
+                    if (d == 0) { // ×
+                        pRT->DrawLine(D2D1::Point2F(cx - gh, dotY - gh), D2D1::Point2F(cx + gh, dotY + gh), pDotGlyphBr, gw);
+                        pRT->DrawLine(D2D1::Point2F(cx + gh, dotY - gh), D2D1::Point2F(cx - gh, dotY + gh), pDotGlyphBr, gw);
+                    } else if (d == 1) { // −
+                        pRT->DrawLine(D2D1::Point2F(cx - gh, dotY), D2D1::Point2F(cx + gh, dotY), pDotGlyphBr, gw);
+                    } else { // +
+                        pRT->DrawLine(D2D1::Point2F(cx - gh, dotY), D2D1::Point2F(cx + gh, dotY), pDotGlyphBr, gw);
+                        pRT->DrawLine(D2D1::Point2F(cx, dotY - gh), D2D1::Point2F(cx, dotY + gh), pDotGlyphBr, gw);
+                    }
+                }
+                if (d == 0) addHit(kMacOsCloseHit, D2D1::RectF(cx - S(8), dotY - S(8), cx + S(8), dotY + S(8)));
+                if (d == 1) addHit(kMacOsMinHit,   D2D1::RectF(cx - S(8), dotY - S(8), cx + S(8), dotY + S(8)));
+                if (d == 2) addHit(kMacOsMaxHit,   D2D1::RectF(cx - S(8), dotY - S(8), cx + S(8), dotY + S(8)));
+            }
+            if (pDotGlyphBr) pDotGlyphBr->Release();
+        } else {
+            pRT->FillRectangle(D2D1::RectF(0, 0, sideW, (float)h), pBrSide);
+            pRT->DrawLine(D2D1::Point2F(sideW, 0.0f), D2D1::Point2F(sideW, (float)h), pBrDiv, 1.0f);
+        }
 
         // App Header Badge on Sidebar
         {
-            D2D1_RECT_F rBadge = D2D1::RectF(S(16), S(16), S(54), S(54));
+            const float badgeTop = macOsUi ? S(44) : S(16);
+            D2D1_RECT_F rBadge = D2D1::RectF(S(18), badgeTop, S(56), badgeTop + S(38));
             pRT->FillRoundedRectangle(D2D1::RoundedRect(rBadge, S(19), S(19)), pBrChipSel);
             winrt::com_ptr<IWICImagingFactory> imaging;
             if (st->hAppIcon && SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr,
@@ -15472,24 +15444,34 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
         struct NavDef { int tab; const wchar_t* glyph; const wchar_t* label; };
         const auto languageCode = ResolveEffectiveLanguageCode(st->settings.language);
         const auto aliases = GetAliasSettingsStrings(languageCode);
+        const auto expStrings = GetExperimentalSettingsStrings(st->settings.language);
         const auto& optionDetails = GetSettingsOptionDetails(st->settings.language);
         NavDef kNavs[] = {
             { 0, L"\uE790", ls.nav0 },
             { 1, L"\uE740", ls.nav1 },
             { 2, L"\uE81C", displaySettings.behavior },
             { 3, L"\uE8AC", aliases.title },
-            { 4, L"\uF2B7", ls.nav3 }
+            { 4, L"\uF2B7", ls.nav3 },
+            { 5, L"\uE9D9", expStrings.tabTitle }
         };
-        float navY = S(76.0f);
+        float navY = macOsUi ? S(96.0f) : S(76.0f);
+        const float navLeft = macOsUi ? S(18.0f) : S(12.0f);
+        const float navRight = macOsUi ? (sideW - S(14.0f)) : (sideW - S(12.0f));
+        const float navRad = macOsGlass ? S(19.0f) : (macOsUi ? S(9.0f) : S(6.0f));
         for (const auto& nv : kNavs) {
-            D2D1_RECT_F rNav = D2D1::RectF(S(12), navY, sideW - S(12), navY + S(38));
+            D2D1_RECT_F rNav = D2D1::RectF(navLeft, navY, navRight, navY + S(38));
             int navId = 1000 + nv.tab;
             bool sel = (st->activeTab == nv.tab);
             bool hov = (st->hoveredId == navId);
-            if (sel || hov) {
-                pRT->FillRoundedRectangle(D2D1::RoundedRect(rNav, S(5), S(5)), sel ? pBrNavSel : pBrCardHov);
+            if (macOsGlass && (sel || hov)) {
+                DrawMacOs27LiquidGlassPanel(pRT, rNav, navRad, S(1.1f), isLight, sel, hov);
+                if (sel) {
+                    pRT->FillRoundedRectangle(D2D1::RoundedRect(rNav, navRad, navRad), pBrNavSel);
+                }
+            } else if (sel || hov) {
+                pRT->FillRoundedRectangle(D2D1::RoundedRect(rNav, navRad, navRad), sel ? pBrNavSel : pBrCardHov);
             }
-            if (sel) {
+            if (sel && !macOsUi) {
                 pRT->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(rNav.left + S(1), rNav.top + S(10), rNav.left + S(4), rNav.bottom - S(10)), S(1.5f), S(1.5f)), pBrAccent);
             }
             drawSettingsGlyph(nv.glyph, D2D1::RectF(rNav.left + S(10), rNav.top, rNav.left + S(38), rNav.bottom),
@@ -15531,9 +15513,15 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
             return controlRect(right - S(SettingsStyle::controlWidth), right, top, height);
         };
         auto drawControl = [&](const D2D1_RECT_F& rect, int id, bool selected = false) {
-            const auto corners = D2D1::RoundedRect(rect, S(SettingsStyle::controlRadius), S(SettingsStyle::controlRadius));
-            pRT->FillRoundedRectangle(corners, selected ? pBrChipSel : (st->hoveredId == id ? pBrCardHov : pBrCtlBg));
-            pRT->DrawRoundedRectangle(corners, selected ? pBrAccent : pBrBorder, 1.0f);
+            const float cRad = macOsGlass ? ((rect.bottom - rect.top) * 0.5f) : S(SettingsStyle::controlRadius);
+            const auto corners = D2D1::RoundedRect(rect, cRad, cRad);
+            if (macOsGlass) {
+                DrawMacOs27LiquidGlassPanel(pRT, rect, cRad, S(1.1f), isLight, selected, st->hoveredId == id);
+                if (selected) pRT->FillRoundedRectangle(corners, pBrChipSel);
+            } else {
+                pRT->FillRoundedRectangle(corners, selected ? pBrChipSel : (st->hoveredId == id ? pBrCardHov : pBrCtlBg));
+                pRT->DrawRoundedRectangle(corners, selected ? pBrAccent : pBrBorder, 1.0f);
+            }
         };
         auto drawIconButton = [&](const D2D1_RECT_F& rect, int id, const wchar_t* glyph,
                                   const wchar_t* tooltip, bool selected = false, int index = 0) {
@@ -15543,10 +15531,19 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
             if (!IsRectEmpty(&hit)) actionTooltips.push_back({static_cast<UINT_PTR>(id), hit, tooltip});
         };
 
+        const float itemCardRad = macOsUi ? S(11.0f) : S(6.5f);
         auto drawSettingRowHeader = [&](const D2D1_RECT_F& card, float top, float height,
                                         const wchar_t* glyph, const wchar_t* title, const wchar_t* description,
                                         ID2D1Brush* iconBrush, bool rotateGlyph = false) {
-            pRT->DrawLine(D2D1::Point2F(card.left + 1.0f, top), D2D1::Point2F(card.right - 1.0f, top), pBrDiv, 1.0f);
+            // Individual Win11 / macOS Settings card per row (Hình 7 grouped card layout)
+            D2D1_RECT_F rcItem = D2D1::RectF(card.left, top + S(2.5f), card.right, top + height - S(2.5f));
+            if (macOsGlass) {
+                DrawMacOs27LiquidGlassPanel(pRT, rcItem, S(14.0f), S(1.15f), isLight, false, false);
+            } else {
+                D2D1_ROUNDED_RECT rrItem = D2D1::RoundedRect(rcItem, itemCardRad, itemCardRad);
+                pRT->FillRoundedRectangle(rrItem, pBrCard);
+                pRT->DrawRoundedRectangle(rrItem, pBrBorder, 1.0f);
+            }
             const float iconLeft = card.left + cardInset;
             drawSettingsGlyph(glyph, D2D1::RectF(iconLeft, top, iconLeft + controlHeight, top + height), iconBrush, rotateGlyph);
             const float textRight = settingsControl(card, top, height).left - S(SettingsStyle::textGap);
@@ -15560,24 +15557,28 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
             const auto index = static_cast<size_t>(group);
             const int id = kSettingsGroupHitBase + static_cast<int>(index);
             const bool expanded = !st->collapsedGroups[index];
-            const float headerH = S(SettingsStyle::groupHeaderHeight);
+            const float headerH = S(36.0f);
             const float rowsTop = curY + headerH;
             const auto rect = D2D1::RectF(contentX, curY, contentRight, rowsTop + (expanded ? bodyHeight : 0));
-            const float radius = S(SettingsStyle::cardRadius);
-            const auto card = D2D1::RoundedRect(rect, radius, radius);
-            pRT->FillRoundedRectangle(card, pBrCard);
             const auto header = D2D1::RectF(rect.left, rect.top, rect.right, rowsTop);
             if (bodyHeight > 0) {
-                const auto button = controlRect(header.right - cardInset - controlHeight, header.right - cardInset, header.top, headerH);
+                const auto button = controlRect(header.right - controlHeight, header.right, header.top, headerH);
                 if (st->hoveredId == id) drawControl(button, id);
                 drawSettingsGlyph(expanded ? L"\uE70E" : L"\uE70D", button, pBrSub);
                 addHit(id, header);
             }
-            pRT->DrawRoundedRectangle(card, pBrBorder, 1.0f);
-            drawCardText(D2D1::RectF(rect.left + cardInset, rect.top + S(SettingsStyle::textInset),
-                                    rect.right - cardInset - controlHeight - controlGap, rowsTop - S(SettingsStyle::textInset)),
-                         title, description);
-            curY = rect.bottom + S(SettingsStyle::groupGap);
+            // Clean floating section heading on translucent backdrop (Windows 11 Settings style, Hình 7)
+            IDWriteTextFormat* pFmtSec = nullptr;
+            if (SUCCEEDED(g_pDWriteFactory->CreateTextFormat(fontName, nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, S(14.5f), L"", &pFmtSec)) && pFmtSec) {
+                pFmtSec->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                if (rtl) pFmtSec->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+                DrawCenteredText(pRT, title, static_cast<UINT32>(wcslen(title)), pFmtSec,
+                    D2D1::RectF(rect.left + S(4), rect.top, rect.right - controlHeight - controlGap, rowsTop), pBrText);
+                pFmtSec->Release();
+            }
+            (void)description;
+            curY = rect.bottom + S(SettingsStyle::groupGap + 6);
             return GroupCard{rect, rowsTop, expanded};
         };
 
@@ -15680,7 +15681,7 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
             // Group 1: Chủ đề & Chế độ màu (matching Win11 SettingsExpander!)
             const float rH = rowHeight;
             auto [g1, y1, themeExpanded] = beginGroupCard(SettingsGroup::Theme,
-                ls.gThemeTitle, ls.gThemeSub, 3 * rH);
+                ls.gThemeTitle, ls.gThemeSub, 2 * rH);
             if (themeExpanded) {
                 const size_t themeIndex = GetThemePresetIndex(st->settings.themePreset);
                 drawDropdownRowInGroup(g1, y1, rH, 2000, L"\uE790",
@@ -15694,10 +15695,6 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
                     ls.colorTitle,
                     ls.colorSub,
                     cmLbl);
-                const auto& icons = GetIconSetStrings(st->settings.language);
-                drawDropdownRowInGroup(g1, y1 + 2 * rH, rH, kIconSetControl, L"\uE8A9",
-                    icons.title, ls.iconSetSub,
-                    st->settings.iconSet == IconSet::WindowsFluent ? kWindowsFluentMenuLabel : icons.modLabel);
             }
             // Group 2: Tùy chỉnh màu sắc, hình nền động & bo góc (Issue #7693 + v4 Custom Media)
             auto [g2, y2, appearanceExpanded] = beginGroupCard(SettingsGroup::Appearance,
@@ -15716,7 +15713,7 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
                     ls.radiusSub,
                     crStr, true);
                 std::wstring innerRadius = st->settings.innerCornerRadius < 0
-                    ? ls.autoLbl : std::to_wstring(st->settings.innerCornerRadius) + L" px";
+                    ? ls.themeDefault : std::to_wstring(st->settings.innerCornerRadius) + L" px";
                 drawStepperRowInGroup(g2, y2 + rH * 2, rH, 2213, 2214, 2215, L"\uE744",
                     cornerStrings.innerTitle, cornerStrings.innerHint, innerRadius);
                 {
@@ -15747,26 +15744,19 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
                 }
             }
             const auto borders = GetWindowBorderStrings(st->settings.language);
-            const bool showMenuBorder = st->settings.contextMenuStyle == ContextMenuStyle::Standard;
             auto [borderGroup, borderY, bordersExpanded] = beginGroupCard(SettingsGroup::Borders,
-                borders.groupTitle, L"", (showMenuBorder ? 3 : 2) * rH);
+                borders.groupTitle, L"", 2 * rH);
             if (bordersExpanded) {
                 drawColorRowInGroup(borderGroup, borderY, rH, 2203, 2204, L"\uED66",
                     ls.bdColTitle, ls.bdColSub, st->settings.customBorderColor);
                 drawDropdownRowInGroup(borderGroup, borderY + rH, rH, 2230, L"\uE739",
                     borders.modeTitle, borders.description, borders.labels[static_cast<int>(st->settings.windowBorderMode)]);
-                if (showMenuBorder) {
-                    const auto borderStrings = GetContextMenuBorderStrings(st->settings.language);
-                    drawDropdownRowInGroup(borderGroup, borderY + rH * 2, rH, 2111, L"\uEDE3",
-                        borderStrings.title, borderStrings.description,
-                        borderStrings.labels[static_cast<int>(st->settings.menuBorderMode)]);
-                }
             }
         } else if (st->activeTab == 1) {
             const auto layoutStrings = GetLayoutLocalizedStrings(st->settings.language);
             const float rH = rowHeight;
             auto [g1, y1, layoutExpanded] = beginGroupCard(SettingsGroup::Layout,
-                ls.gPosTitle, ls.gPosSub, 6 * rH);
+                ls.gPosTitle, ls.gPosSub, 5 * rH);
             if (layoutExpanded) {
                 drawDropdownRowInGroup(g1, y1, rH, 2300, L"\uE7C2",
                     ls.posTitle,
@@ -15780,17 +15770,12 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
                     layoutStrings.title,
                     layoutStrings.description,
                     layoutStrings.options[static_cast<int>(st->settings.dialogLayout)]);
-                const auto menuStrings = GetContextMenuStyleStrings(st->settings.language);
-                drawDropdownRowInGroup(g1, y1 + rH * 3, rH, 2110, L"\uEDE3",
-                    menuStrings.title, menuStrings.description,
-                    st->settings.contextMenuStyle == ContextMenuStyle::WindowsFluent
-                        ? kWindowsFluentMenuLabel : menuStrings.modLabel);
                 const std::array widthLabels{displaySettings.widthOptions0, displaySettings.widthOptions1,
                                              displaySettings.widthOptions2};
-                drawDropdownRowInGroup(g1, y1 + rH * 4, rH, 2411, L"\uE799",
+                drawDropdownRowInGroup(g1, y1 + rH * 3, rH, 2411, L"\uE799",
                     displaySettings.widthTitle, displaySettings.widthDescription,
                     widthLabels[static_cast<size_t>(st->settings.dialogWidthPreset)]);
-                drawDropdownRowInGroup(g1, y1 + rH * 5, rH, 2410, L"\uE71E",
+                drawDropdownRowInGroup(g1, y1 + rH * 4, rH, 2410, L"\uE71E",
                     ls.scaleTitle,
                     ls.scaleSub,
                     GetInterfaceScaleLabel(st->settings.uiScalePercent, optionDetails));
@@ -15870,8 +15855,8 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
                     drawIconButton(remove, 2900 + i, L"\uE894", aliases.remove, false, i);
                 }
             }
-        } else {
-            // TAB 3: Language dropdown + quick grid
+        } else if (st->activeTab == 4) {
+            // TAB 4: Language dropdown + quick grid
             struct LangItem { int id; const wchar_t* code; const wchar_t* label; };
             static constexpr LangItem kLangs[] = {
                 { 2600, L"auto",  nullptr },          { 2601, L"vi",    L"Tiếng Việt" },     { 2602, L"en",    L"English" },
@@ -15890,7 +15875,9 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
             const float gridH = 2 * cardInset + rows * ch + (rows - 1) * gap;
             const auto [g1, y1, expanded] = beginGroupCard(SettingsGroup::Language, ls.gLangTitle, L"", gridH);
             if (expanded) {
-                pRT->DrawLine(D2D1::Point2F(g1.left + 1.0f, y1), D2D1::Point2F(g1.right - 1.0f, y1), pBrDiv, 1.0f);
+                D2D1_ROUNDED_RECT rrLang = D2D1::RoundedRect(D2D1::RectF(g1.left, y1, g1.right, y1 + gridH), itemCardRad, itemCardRad);
+                pRT->FillRoundedRectangle(rrLang, pBrCard);
+                pRT->DrawRoundedRectangle(rrLang, pBrBorder, 1.0f);
                 const float gx = g1.left + cardInset;
                 const float gw = (g1.right - g1.left) - 2 * cardInset;
                 const float cw = (gw - gap * (cols - 1)) / (float)cols;
@@ -15905,6 +15892,77 @@ void PaintWin11SettingsWindow(HWND hWnd, Win11SettingsState* st) {
                     if (pFmtCtl) DrawCenteredText(pRT, label, static_cast<UINT32>(wcslen(label)), pFmtCtl, rcChip, sel ? pBrAccent : pBrText);
                     addHit(kLangs[i].id, rcChip, kLangs[i].code);
                 }
+            }
+        } else if (st->activeTab == 5) {
+            // Tab 5: Experimental (macOS 27 UI + macOS 27 Theme + Liquid Glass Clear->Tinted Slider + Font Selector)
+            const float rH = rowHeight;
+            st->rcGlassSliderTrack = {};
+            auto [gExp, yExp, expExpanded] = beginGroupCard(SettingsGroup::Experimental,
+                expStrings.groupTitle, L"", 4 * rH);
+            if (expExpanded) {
+                drawToggleRowInGroup(gExp, yExp, rH, kExpMacOsToggleHit, L"\uE7F4",
+                    expStrings.macOsTitle, expStrings.macOsDesc, st->settings.macOsUi);
+                std::wstring macThLbl = (st->settings.macOsTheme == L"macos_liquid_glass")
+                    ? expStrings.macOsThemeGlass : expStrings.macOsThemeDefault;
+                drawDropdownRowInGroup(gExp, yExp + rH, rH, kExpMacOsThemeHit, L"\uE790",
+                    expStrings.macOsThemeTitle, expStrings.macOsThemeDesc, macThLbl);
+                std::wstring fontLbl = (st->settings.uiFontFamily == L"sf_pro")
+                    ? expStrings.fontMacOs : expStrings.fontWindows;
+                std::wstring fontDescLive = expStrings.fontDesc;
+                if (st->settings.uiFontFamily == L"sf_pro") {
+                    const wchar_t* activeF = GetPreferredFluentFontFamily();
+                    if (g_detectedMacFontFamily.empty()) {
+                        fontDescLive = (ResolveEffectiveLanguageCode(st->settings.language) == L"vi")
+                            ? L"Chưa tìm thấy SF Pro trên máy (đang dùng tạm Segoe UI — hãy cài tệp SF-Pro.ttf/otf vào Windows Fonts)"
+                            : L"SF Pro not installed on Windows (using Segoe UI — install SF-Pro.ttf/otf to enable)";
+                    } else {
+                        fontDescLive = std::wstring((ResolveEffectiveLanguageCode(st->settings.language) == L"vi") ? L"Đang dùng phông: " : L"Active font: ") + activeF;
+                    }
+                }
+                // Row 3: Horizontal iOS/macOS 27 Liquid Glass Clarity Slider (0 = Clear -> 100 = Tinted)
+                {
+                    const float slTop = yExp + rH * 2;
+                    const int tintVal = std::clamp(st->settings.macOsGlassTint, 0, 100);
+                    drawSettingRowHeader(gExp, slTop, rH, L"\uE706",
+                        expStrings.glassSliderTitle, expStrings.glassSliderDesc, pBrSub);
+                    const auto ctrl = settingsControl(gExp, slTop, rH);
+                    const float cy = (ctrl.top + ctrl.bottom) * 0.5f;
+                    const float lblW = S(36.0f);
+                    const float trackL = ctrl.left + lblW;
+                    const float trackR = ctrl.right - lblW;
+                    const float trackH = S(5.0f);
+                    const float thumbR = S(8.5f);
+                    const float t = tintVal / 100.0f;
+                    const float thumbX = trackL + t * (std::max)(1.0f, trackR - trackL);
+
+                    st->rcGlassSliderTrack = {
+                        static_cast<LONG>(trackL - thumbR),
+                        static_cast<LONG>(cy - S(16.0f)),
+                        static_cast<LONG>(trackR + thumbR),
+                        static_cast<LONG>(cy + S(16.0f))
+                    };
+
+                    D2D1_RECT_F rcTrack = D2D1::RectF(trackL, cy - trackH * 0.5f, trackR, cy + trackH * 0.5f);
+                    pRT->FillRoundedRectangle(D2D1::RoundedRect(rcTrack, trackH * 0.5f, trackH * 0.5f), pBrBorder);
+                    if (thumbX > trackL + 1.0f) {
+                        D2D1_RECT_F rcFill = D2D1::RectF(trackL, cy - trackH * 0.5f, thumbX, cy + trackH * 0.5f);
+                        pRT->FillRoundedRectangle(D2D1::RoundedRect(rcFill, trackH * 0.5f, trackH * 0.5f), pBrAccent);
+                    }
+                    ID2D1SolidColorBrush* pThumbBr = nullptr;
+                    if (SUCCEEDED(pRT->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.98f), &pThumbBr)) && pThumbBr) {
+                        pRT->FillEllipse(D2D1::Ellipse(D2D1::Point2F(thumbX, cy), thumbR, thumbR), pThumbBr);
+                        pRT->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(thumbX, cy), thumbR, thumbR), pBrBorder, S(1.0f));
+                        pThumbBr->Release();
+                    }
+                    if (pFmtCtl) {
+                        DrawCenteredText(pRT, L"Clear", 5, pFmtCtl, D2D1::RectF(ctrl.left - S(4), ctrl.top, trackL - S(4), ctrl.bottom), pBrSub);
+                        std::wstring valTxt = std::to_wstring(tintVal) + L"%";
+                        DrawCenteredText(pRT, valTxt.c_str(), static_cast<UINT32>(valTxt.size()), pFmtCtl,
+                            D2D1::RectF(trackR + S(4), ctrl.top, ctrl.right + S(4), ctrl.bottom), pBrText);
+                    }
+                }
+                drawDropdownRowInGroup(gExp, yExp + rH * 3, rH, kExpFontComboHit, L"\uE8D2",
+                    expStrings.fontTitle, fontDescLive.c_str(), fontLbl);
             }
         }
 
@@ -15989,7 +16047,7 @@ constexpr int GetDropdownRowIndex(int y, int scroll, int pad, int rowHeight, int
 
 static void PaintWinUI3ComboFlyout(HWND hWnd, WinUI3ComboFlyoutSession* s) {
     PAINTSTRUCT ps = {};
-    HDC hdc = BeginPaint(hWnd, &ps);
+    BeginPaint(hWnd, &ps);
     RECT rc = {};
     GetClientRect(hWnd, &rc);
     int w = rc.right - rc.left;
@@ -16587,7 +16645,7 @@ LRESULT CALLBACK Win11SettingsWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
         }
         st->isLight = (st->settings.colorMode == ColorMode::Light) ? true
                     : ((st->settings.colorMode == ColorMode::Dark) ? false : IsSystemAppLightTheme());
-        ApplyWin11SettingsWindowFrame(hWnd, st->isLight);
+        ApplyWin11SettingsWindowFrame(hWnd, st->isLight, st->settings.macOsUi, st->settings.macOsTheme == L"macos_liquid_glass");
         InvalidateRect(hWnd, nullptr, FALSE);
         return 0;
     }
@@ -16599,7 +16657,7 @@ LRESULT CALLBACK Win11SettingsWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
             if (st) {
                 st->hWnd = hWnd;
                 if (const UINT windowDpi = GetDpiForWindow(hWnd)) st->dpi = windowDpi;
-                ApplyWin11SettingsWindowFrame(hWnd, st->isLight);
+                ApplyWin11SettingsWindowFrame(hWnd, st->isLight, st->settings.macOsUi, st->settings.macOsTheme == L"macos_liquid_glass");
                 st->hAppIcon = LoadCustomRunIcon(DpiScale(kSettingsEmblemSize, st->dpi));
                 if (st->hAppIcon) {
                     SendMessageW(hWnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(st->hAppIcon));
@@ -16607,6 +16665,26 @@ LRESULT CALLBACK Win11SettingsWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
                 }
             }
             return 0;
+        }
+        case WM_NCCALCSIZE:
+            if (wParam == TRUE && st && st->settings.macOsUi) {
+                return 0; // Borderless macOS 27 window: removes Windows titlebar & [-][□][×] completely
+            }
+            return DefWindowProcW(hWnd, uMsg, wParam, lParam);
+        case WM_NCHITTEST: {
+            LRESULT hit = DefWindowProcW(hWnd, uMsg, wParam, lParam);
+            if (hit == HTCLIENT && st && st->settings.macOsUi) {
+                POINT pt = { (short)LOWORD(lParam), (short)HIWORD(lParam) };
+                ScreenToClient(hWnd, &pt);
+                if (pt.y < DpiScale(52, st->dpi)) {
+                    bool onControl = false;
+                    for (const auto& h : st->hits) {
+                        if (PtInRect(&h.rc, pt)) { onControl = true; break; }
+                    }
+                    if (!onControl) return HTCAPTION;
+                }
+            }
+            return hit;
         }
         case WM_ERASEBKGND:
             return 1;
@@ -16655,11 +16733,55 @@ LRESULT CALLBACK Win11SettingsWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
             }
             return 0;
         }
+        case WM_LBUTTONDOWN: {
+            if (st && st->activeTab == 5 && !IsRectEmpty(&st->rcGlassSliderTrack)) {
+                POINT pt = { (short)LOWORD(lParam), (short)HIWORD(lParam) };
+                if (PtInRect(&st->rcGlassSliderTrack, pt)) {
+                    st->draggingGlassSlider = true;
+                    SetCapture(hWnd);
+                    float pad = DpiScaleF(8.5f, st->dpi);
+                    float tL = st->rcGlassSliderTrack.left + pad;
+                    float tR = st->rcGlassSliderTrack.right - pad;
+                    int val = std::clamp(static_cast<int>(std::lround(((pt.x - tL) / (std::max)(1.0f, tR - tL)) * 100.0f)), 0, 100);
+                    if (val != st->settings.macOsGlassTint) {
+                        st->settings.macOsGlassTint = val;
+                        Wh_SetIntValue(GetUserOverrideKey(L"macOsGlassTint").c_str(), val);
+                        LoadSettings(false);
+                        InvalidateRect(hWnd, nullptr, FALSE);
+                        BroadcastReloadToAllModernRunDialogs();
+                    }
+                    return 0;
+                }
+            }
+            return 0;
+        }
+        case WM_CAPTURECHANGED:
+            if (st) st->draggingGlassSlider = false;
+            return 0;
         case WM_MOUSEMOVE: {
             if (st) {
+                POINT pt = { (short)LOWORD(lParam), (short)HIWORD(lParam) };
+                if (st->draggingGlassSlider) {
+                    if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) {
+                        st->draggingGlassSlider = false;
+                        ReleaseCapture();
+                        return 0;
+                    }
+                    float pad = DpiScaleF(8.5f, st->dpi);
+                    float tL = st->rcGlassSliderTrack.left + pad;
+                    float tR = st->rcGlassSliderTrack.right - pad;
+                    int val = std::clamp(static_cast<int>(std::lround(((pt.x - tL) / (std::max)(1.0f, tR - tL)) * 100.0f)), 0, 100);
+                    if (val != st->settings.macOsGlassTint) {
+                        st->settings.macOsGlassTint = val;
+                        Wh_SetIntValue(GetUserOverrideKey(L"macOsGlassTint").c_str(), val);
+                        LoadSettings(false);
+                        InvalidateRect(hWnd, nullptr, FALSE);
+                        BroadcastReloadToAllModernRunDialogs();
+                    }
+                    return 0;
+                }
                 TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hWnd, 0};
                 TrackMouseEvent(&track);
-                POINT pt = { (short)LOWORD(lParam), (short)HIWORD(lParam) };
                 int newHov = 0;
                 for (const auto& h : st->hits) {
                     if (PtInRect(&h.rc, pt)) { newHov = h.id; break; }
@@ -16679,10 +16801,15 @@ LRESULT CALLBACK Win11SettingsWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
             return 0;
         case WM_LBUTTONUP: {
             if (!st) return 0;
+            if (st->draggingGlassSlider) {
+                st->draggingGlassSlider = false;
+                ReleaseCapture();
+                return 0;
+            }
             POINT pt = { (short)LOWORD(lParam), (short)HIWORD(lParam) };
             SettingsLocalizedStrings ls = GetSettingsLocalizedStrings(st->settings.language);
             const bool rtl = IsRtlUiLanguage(st->settings.language);
-            for (const auto hit : st->hits) {
+            for (const auto& hit : st->hits) {
                 if (!PtInRect(&hit.rc, pt)) continue;
                 int id = hit.id;
                 bool changed = false;
@@ -16694,7 +16821,7 @@ LRESULT CALLBACK Win11SettingsWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
                     InvalidateRect(hWnd, nullptr, FALSE);
                     return 0;
                 }
-                if (id >= 1000 && id <= 1004) {
+                if (id >= 1000 && id <= 1005) {
                     st->activeTab = hit.intVal;
                     st->scrollY = 0;
                     InvalidateRect(hWnd, nullptr, FALSE);
@@ -16731,40 +16858,6 @@ LRESULT CALLBACK Win11SettingsWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
                         static const wchar_t* kC[] = { L"", L"auto", L"dark", L"light" };
                         Wh_SetStringValue(GetUserOverrideKey(L"colorMode").c_str(), kC[sel]);
                         changed = true;
-                    }
-                } else if (id == kIconSetControl) {
-                    const auto& strings = GetIconSetStrings(st->settings.language);
-                    const std::vector<std::pair<int, std::wstring>> options = {
-                        {1, strings.modLabel}, {2, kWindowsFluentMenuLabel}
-                    };
-                    const int current = st->settings.iconSet == IconSet::WindowsFluent ? 2 : 1;
-                    const int selected = ShowWinUI3ComboFlyout(hWnd, hit.rc, options, current, st->isLight, st->dpi, rtl);
-                    if (selected >= 1 && selected <= 2 && selected != current) {
-                        changed = Wh_SetStringValue(GetUserOverrideKey(L"iconSet").c_str(),
-                                                   selected == 2 ? L"windows_fluent" : L"default");
-                    }
-                } else if (id == 2110) {
-                    const auto strings = GetContextMenuStyleStrings(st->settings.language);
-                    std::vector<std::pair<int, std::wstring>> opts = {
-                        { 1, strings.modLabel }, { 2, kWindowsFluentMenuLabel }
-                    };
-                    int current = st->settings.contextMenuStyle == ContextMenuStyle::WindowsFluent ? 2 : 1;
-                    int sel = ShowWinUI3ComboFlyout(hWnd, hit.rc, opts, current, st->isLight, st->dpi, rtl);
-                    if (sel >= 1 && sel <= 2 && sel != current) {
-                        changed = Wh_SetStringValue(GetUserOverrideKey(L"contextMenuStyle").c_str(),
-                                                    sel == 2 ? L"windows_fluent" : L"standard");
-                    }
-                } else if (id == 2111) {
-                    const auto strings = GetContextMenuBorderStrings(st->settings.language);
-                    std::vector<std::pair<int, std::wstring>> options;
-                    for (int i = 0; i < static_cast<int>(kContextMenuBorderModeValues.size()); ++i) {
-                        options.emplace_back(i + 1, strings.labels[i]);
-                    }
-                    const int current = static_cast<int>(st->settings.menuBorderMode) + 1;
-                    const int sel = ShowWinUI3ComboFlyout(hWnd, hit.rc, options, current, st->isLight, st->dpi, rtl);
-                    if (sel >= 1 && sel <= static_cast<int>(kContextMenuBorderModeValues.size()) && sel != current) {
-                        changed = Wh_SetStringValue(GetUserOverrideKey(L"menuBorderMode").c_str(),
-                                                    kContextMenuBorderModeValues[sel - 1]);
                     }
                 } else if (id == 2201) {
                     COLORREF initRgb = RGB(30, 30, 36);
@@ -17014,6 +17107,60 @@ LRESULT CALLBACK Win11SettingsWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
                 } else if (id >= 2600 && id <= 2621) {
                     Wh_SetStringValue(GetUserOverrideKey(L"language").c_str(), hit.strVal.c_str());
                     changed = true;
+                } else if (id == kMacOsCloseHit) {
+                    PostMessageW(hWnd, WM_CLOSE, 0, 0);
+                    return 0;
+                } else if (id == kMacOsMinHit) {
+                    ShowWindow(hWnd, SW_MINIMIZE);
+                    return 0;
+                } else if (id == kMacOsMaxHit) {
+                    ShowWindow(hWnd, IsZoomed(hWnd) ? SW_RESTORE : SW_MAXIMIZE);
+                    return 0;
+                } else if (id == kExpMacOsToggleHit) {
+                    const bool nextMac = !st->settings.macOsUi;
+                    Wh_SetIntValue(GetUserOverrideKey(L"macOsUi").c_str(), nextMac ? 1 : 0);
+                    // Auto-switch default font to San Francisco when enabling macOS 27 (and back to Segoe UI when off)
+                    Wh_SetStringValue(GetUserOverrideKey(L"uiFontFamily").c_str(), nextMac ? L"sf_pro" : L"segoe_ui");
+                    LoadSettings(false);
+                    // Safe restart: close all open Run dialogs (NEVER restart explorer.exe) and restart Settings window
+                    CloseAllModernRunDialogs();
+                    if (HWND hHost = g_hSettingsHostWnd.load()) {
+                        PostMessageW(hHost, kRestartSettingsWindow, 5 /*Experimental tab*/, 0);
+                    }
+                    return 0;
+                } else if (id == kExpMacOsThemeHit) {
+                    const auto expStrings = GetExperimentalSettingsStrings(st->settings.language);
+                    const int current = (st->settings.macOsTheme == L"macos_liquid_glass") ? 2 : 1;
+                    const std::vector<std::pair<int, std::wstring>> opts{
+                        {1, expStrings.macOsThemeDefault}, {2, expStrings.macOsThemeGlass}
+                    };
+                    const int sel = ShowWinUI3ComboFlyout(hWnd, hit.rc, opts, current, st->isLight, st->dpi, rtl);
+                    if ((sel == 1 || sel == 2) && sel != current) {
+                        Wh_SetStringValue(GetUserOverrideKey(L"macOsTheme").c_str(),
+                                          sel == 2 ? L"macos_liquid_glass" : L"macos_default");
+                        LoadSettings(false);
+                        CloseAllModernRunDialogs();
+                        if (HWND hHost = g_hSettingsHostWnd.load()) {
+                            PostMessageW(hHost, kRestartSettingsWindow, 5 /*Experimental tab*/, 0);
+                        }
+                        return 0;
+                    }
+                } else if (id == kExpFontComboHit) {
+                    const auto expStrings = GetExperimentalSettingsStrings(st->settings.language);
+                    const int current = (st->settings.uiFontFamily == L"sf_pro") ? 2 : 1;
+                    const std::vector<std::pair<int, std::wstring>> opts{
+                        {1, expStrings.fontWindows}, {2, expStrings.fontMacOs}
+                    };
+                    const int sel = ShowWinUI3ComboFlyout(hWnd, hit.rc, opts, current, st->isLight, st->dpi, rtl);
+                    if ((sel == 1 || sel == 2) && sel != current) {
+                        Wh_SetStringValue(GetUserOverrideKey(L"uiFontFamily").c_str(), sel == 2 ? L"sf_pro" : L"segoe_ui");
+                        LoadSettings(false);
+                        CloseAllModernRunDialogs();
+                        if (HWND hHost = g_hSettingsHostWnd.load()) {
+                            PostMessageW(hHost, kRestartSettingsWindow, 5 /*Experimental tab*/, 0);
+                        }
+                        return 0;
+                    }
                 }
 
                 if (changed) {
@@ -17025,7 +17172,7 @@ LRESULT CALLBACK Win11SettingsWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
                     st->isLight = (st->settings.colorMode == ColorMode::Light) ? true
                                 : ((st->settings.colorMode == ColorMode::Dark) ? false : IsSystemAppLightTheme());
                     SetWindowTextW(hWnd, GetSettingsLocalizedStrings(st->settings.language).winTitle);
-                    ApplyWin11SettingsWindowFrame(hWnd, st->isLight);
+                    ApplyWin11SettingsWindowFrame(hWnd, st->isLight, st->settings.macOsUi, st->settings.macOsTheme == L"macos_liquid_glass");
                     InvalidateRect(hWnd, nullptr, FALSE);
                     BroadcastReloadToAllModernRunDialogs();
                 }
@@ -17053,9 +17200,6 @@ LRESULT CALLBACK Win11SettingsWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
             }
             if (wasSettingsWindow) {
                 delete st;
-                if (HWND hHost = g_hSettingsHostWnd.load()) {
-                    PostMessageW(hHost, kCheckSettingsHostIdle, 0, 0);
-                }
             }
             SetWindowLongPtrW(hWnd, GWLP_USERDATA, 0);
             return 0;
@@ -17073,7 +17217,7 @@ void ShowModernRunSettingsWindow(HWND hWnd, int command) {
     }
 }
 
-void ShowOrFocusWin11SettingsWindow() {
+void ShowOrFocusWin11SettingsWindow(int initialTab = 0) {
     if (g_unloading.load() || !g_win11SettingsClassRegistered) return;
     HWND hExisting = g_hWin11SettingsWnd.load();
     if (hExisting && IsWindow(hExisting)) {
@@ -17094,6 +17238,7 @@ void ShowOrFocusWin11SettingsWindow() {
     HMONITOR hMon = MonitorFromPoint(curPt, MONITOR_DEFAULTTOPRIMARY);
     const UINT dpi = GetDpiForSystem();
     st->dpi = dpi;
+    st->activeTab = std::clamp(initialTab, 0, 5);
     st->isLight = (st->settings.colorMode == ColorMode::Light) ? true
                 : ((st->settings.colorMode == ColorMode::Dark) ? false : IsSystemAppLightTheme());
 
@@ -17111,10 +17256,14 @@ void ShowOrFocusWin11SettingsWindow() {
     const auto rect = windowRect(dpi);
 
     SettingsLocalizedStrings lsInit = GetSettingsLocalizedStrings(st->settings.language);
+    // WS_POPUP without WS_THICKFRAME eliminates the thick white DWM border on macOS 27 mode
+    const DWORD winStyle = st->settings.macOsUi
+        ? (WS_POPUP | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)
+        : (WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX);
     HWND hWnd = CreateWindowExW(
         WS_EX_APPWINDOW, kWin11SettingsClassName,
         lsInit.winTitle,
-        WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX,
+        winStyle,
         rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
         nullptr, nullptr, GetModInstanceHandle(), st);
     if (!hWnd) {
@@ -17137,17 +17286,15 @@ void ShowOrFocusWin11SettingsWindow() {
 LRESULT CALLBACK SettingsHostWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     if (uMsg == g_msgOpenSettings && g_msgOpenSettings != 0) {
         ShowOrFocusWin11SettingsWindow();
-        if (g_hWin11SettingsWnd.load()) {
-            KillTimer(hWnd, kTimerSettingsHostIdle);
-        }
         return 1;
     }
-    if (uMsg == kCheckSettingsHostIdle ||
-        (uMsg == WM_TIMER && wParam == kTimerSettingsHostIdle)) {
-        if (!g_hWin11SettingsWnd.load()) {
-            DestroyWindow(hWnd);
+    if (uMsg == kRestartSettingsWindow) {
+        const int targetTab = static_cast<int>(wParam);
+        if (HWND hSet = g_hWin11SettingsWnd.load(); hSet && IsWindow(hSet)) {
+            DestroyWindow(hSet);
         }
-        return 0;
+        ShowOrFocusWin11SettingsWindow(targetTab);
+        return 1;
     }
     if (uMsg == WM_CLOSE) {
         if (HWND hSet = g_hWin11SettingsWnd.load(); hSet && IsWindow(hSet)) {
@@ -17207,16 +17354,8 @@ DWORD WINAPI SettingsHostThreadProc(LPVOID) {
     }
 
     if (hHost) {
-        // Task Manager can start the host elevated. Only the argument-free open
-        // request may cross from the unelevated Explorer process.
+        // Allow open-settings messages even if Windhawk runs elevated (e.g., portable mode).
         ChangeWindowMessageFilterEx(hHost, g_msgOpenSettings, MSGFLT_ALLOW, nullptr);
-        if (!SetTimer(hHost, kTimerSettingsHostIdle, kSettingsStartupTimeoutMs, nullptr)) {
-            Wh_Log(L"Could not start the settings host idle timer (err=%lu)", GetLastError());
-            DestroyWindow(hHost);
-            hHost = nullptr;
-        }
-    }
-    if (hHost) {
         g_hSettingsHostWnd.store(hHost);
         MSG msg = {};
         while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -17232,118 +17371,23 @@ DWORD WINAPI SettingsHostThreadProc(LPVOID) {
     if (SUCCEEDED(com)) {
         CoUninitialize();
     }
-    if (!g_unloading.load()) {
-        ExitProcess(hHost ? 0 : 1);
-    }
     return 0;
 }
 
-std::wstring GetSettingsToolExecutablePath() {
-    HMODULE engine = GetModuleHandleW(L"windhawk.dll");
-    if (!engine) return {};
-
-    std::wstring path(32768, L'\0');
-    const DWORD size = GetModuleFileNameW(engine, path.data(), static_cast<DWORD>(path.size()));
-    if (size == 0 || size >= path.size()) return {};
-    path.resize(size);
-
-    // The loaded engine is under <Windhawk>/Engine/<version>/<arch>/windhawk.dll.
-    for (int level = 0; level < 3; ++level) {
-        const auto separator = path.find_last_of(L"\\/");
-        if (separator == std::wstring::npos) return {};
-        path.resize(separator);
-    }
-    const auto separator = path.find_last_of(L"\\/");
-    if (separator == std::wstring::npos || _wcsicmp(path.c_str() + separator + 1, L"Engine") != 0) {
-        return {};
-    }
-    path.replace(separator + 1, std::wstring::npos, L"windhawk.exe");
-    const DWORD attributes = GetFileAttributesW(path.c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY)) return {};
-    return path;
-}
-
-HANDLE LaunchSettingsTool() {
-    const std::wstring executable = GetSettingsToolExecutablePath();
-    if (executable.empty()) {
-        Wh_Log(L"Could not locate windhawk.exe next to the loaded Windhawk engine");
-        return nullptr;
-    }
-    std::wstring command = L"\"" + executable + L"\" -tool-mod \"" WH_MOD_ID L"\"";
-    STARTUPINFOW startup{sizeof(startup)};
-    startup.dwFlags = STARTF_USESHOWWINDOW | STARTF_FORCEOFFFEEDBACK;
-    startup.wShowWindow = SW_HIDE;
-    PROCESS_INFORMATION process{};
-    if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
-                        nullptr, nullptr, &startup, &process)) {
-        Wh_Log(L"Could not start the Modern Run Settings tool (err=%lu)", GetLastError());
-        return nullptr;
-    }
-    CloseHandle(process.hThread);
-    return process.hProcess;
-}
-
-void FinishSettingsOpenRequest(RunDialogState* state) {
-    KillTimer(state->hDlg, kTimerOpenSettings);
-    if (state->hSettingsLaunchProcess) {
-        CloseHandle(state->hSettingsLaunchProcess);
-        state->hSettingsLaunchProcess = nullptr;
-    }
-    state->settingsOpenDeadline = 0;
-    state->hRequestedSettingsHost = nullptr;
-    state->requestedSettingsHostPid = 0;
-    state->settingsLaunchAttempts = 0;
-}
-
-void AdvanceSettingsOpenRequest(RunDialogState* state) {
-    if (!state->settingsOpenDeadline) return;
-    if (GetTickCount64() >= state->settingsOpenDeadline || g_unloading.load()) {
-        Wh_Log(L"Modern Run Settings did not open before the request expired");
-        FinishSettingsOpenRequest(state);
-        return;
-    }
-
-    if (HWND hHost = FindWindowW(kSettingsHostClassName, nullptr)) {
-        DWORD pid = 0;
-        if (!GetWindowThreadProcessId(hHost, &pid)) return;
-
-        if (hHost != state->hRequestedSettingsHost || pid != state->requestedSettingsHostPid) {
-            AllowSetForegroundWindow(pid);
-            if (!PostMessageW(hHost, g_msgOpenSettings, 0, 0)) return;
-            state->hRequestedSettingsHost = hHost;
-            state->requestedSettingsHostPid = pid;
-        }
-
-        HWND hSettings = FindWindowW(kWin11SettingsClassName, nullptr);
-        DWORD settingsPid = 0;
-        if (hSettings && GetWindowThreadProcessId(hSettings, &settingsPid) &&
-            settingsPid == pid && IsWindowVisible(hSettings) && !IsIconic(hSettings)) {
-            FinishSettingsOpenRequest(state);
-            CloseRunDialog(state->hDlg);
-        }
-        return;
-    }
-
-    if (state->hSettingsLaunchProcess) {
-        if (WaitForSingleObject(state->hSettingsLaunchProcess, 0) == WAIT_TIMEOUT) return;
-        CloseHandle(state->hSettingsLaunchProcess);
-        state->hSettingsLaunchProcess = nullptr;
-    }
-    // The previous host may be finishing while a new request arrives.
-    if (state->settingsLaunchAttempts < 2) {
-        ++state->settingsLaunchAttempts;
-        state->hSettingsLaunchProcess = LaunchSettingsTool();
-    }
-}
-
 void OpenModernSettingsApp(RunDialogState* state) {
-    if (!state || g_unloading.load() || !g_msgOpenSettings || state->settingsOpenDeadline) return;
-    if (!SetTimer(state->hDlg, kTimerOpenSettings, 60, nullptr)) {
-        Wh_Log(L"Could not schedule the Modern Run Settings request (err=%lu)", GetLastError());
+    if (!state || g_unloading.load() || !g_msgOpenSettings) return;
+    HWND hHost = FindWindowW(kSettingsHostClassName, nullptr);
+    if (!hHost) {
+        Wh_Log(L"Modern Run Settings host window not found");
         return;
     }
-    state->settingsOpenDeadline = GetTickCount64() + kSettingsStartupTimeoutMs;
-    AdvanceSettingsOpenRequest(state);
+    DWORD pid = 0;
+    if (GetWindowThreadProcessId(hHost, &pid) && pid != 0) {
+        AllowSetForegroundWindow(pid);
+    }
+    if (PostMessageW(hHost, g_msgOpenSettings, 0, 0)) {
+        CloseRunDialog(state->hDlg);
+    }
 }
 void SetRunTaskbarButtonVisible(RunDialogState* state, bool visible) {
     const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -17366,6 +17410,36 @@ void SetRunTaskbarButtonVisible(RunDialogState* state, bool visible) {
 void ApplyReloadedSettingsToDialog(RunDialogState* state) {
     if (!state || !state->hDlg || !IsWindow(state->hDlg)) return;
     LoadSettings(false);
+    // Fast-path: if ONLY macOsGlassTint changed (slider drag), update live without moving window or re-capturing backdrop!
+    {
+        std::lock_guard<std::mutex> lock(g_settingsMutex);
+        if (state->settings.macOsUi == g_settings.macOsUi &&
+            state->settings.macOsTheme == g_settings.macOsTheme &&
+            state->settings.themePreset == g_settings.themePreset &&
+            state->settings.colorMode == g_settings.colorMode &&
+            state->settings.dialogLayout == g_settings.dialogLayout &&
+            state->settings.dialogPosition == g_settings.dialogPosition &&
+            state->settings.uiScalePercent == g_settings.uiScalePercent &&
+            state->settings.language == g_settings.language &&
+            state->settings.backgroundOpacityPercent == g_settings.backgroundOpacityPercent &&
+            state->settings.customCornerRadius == g_settings.customCornerRadius &&
+            state->settings.innerCornerRadius == g_settings.innerCornerRadius &&
+            state->settings.customBgColor == g_settings.customBgColor &&
+            state->settings.customBorderColor == g_settings.customBorderColor &&
+            state->settings.customBackgroundPath == g_settings.customBackgroundPath &&
+            state->settings.runAsAdmin == g_settings.runAsAdmin &&
+            state->settings.inlineAdminIndicator == g_settings.inlineAdminIndicator &&
+            state->settings.rememberPosition == g_settings.rememberPosition &&
+            state->settings.maxHistoryItems == g_settings.maxHistoryItems &&
+            state->settings.showTimestamp == g_settings.showTimestamp &&
+            state->settings.hiddenActions == g_settings.hiddenActions &&
+            state->settings.uiFontFamily == g_settings.uiFontFamily &&
+            state->settings.taskbarIconMode == g_settings.taskbarIconMode) {
+            state->settings.macOsGlassTint = g_settings.macOsGlassTint;
+            RefreshDialogVisual(state->hDlg, state);
+            return;
+        }
+    }
     int oldHeight = state->totalHeight;
     const bool taskbarWasHidden = state->settings.taskbarIconMode == TaskbarIconMode::Hidden;
     {
@@ -17413,7 +17487,7 @@ void ApplyReloadedSettingsToDialog(RunDialogState* state) {
     }
     if (NeedsBackdropSnapshot(state)) {
         int dlgW = GetDlgWidth(state);
-        CaptureCleanMonitorBackdrop(state->hDlg, false);
+        CaptureCleanMonitorBackdrop(state->hDlg, true);
         state->backdropLightSample = SampleBackdropLuminanceFromSnap(
             state->normalX, state->normalY, dlgW, state->totalHeight, state->backdropLightSample);
         state->isLightMode = ResolveDialogLightContrast(state);
@@ -17501,7 +17575,7 @@ void RecomputeDialogMetrics(RunDialogState* state) {
     int adminExtra = (adminH > 0) ? (adminH + GetAdminBannerGap(state)) : 0;
 
     state->topAreaHeight = histExtra + adminExtra;
-    state->totalHeight   = state->topAreaHeight + barH;
+    state->totalHeight   = GetMacOsTitleBarHeight(state) + state->topAreaHeight + barH;
 }
 
 void RefreshRunDialogMetrics(RunDialogState* state) {
@@ -17858,7 +17932,6 @@ void DetachDialogState(HWND hWnd, RunDialogState* state, bool restoreIcons) {
     }
     if (const HWND tooltip = std::exchange(state->hAdminTooltip, nullptr)) DestroyWindow(tooltip);
     if (state->taskbarButtonManuallyAdded) SetRunTaskbarButtonVisible(state, false);
-    FinishSettingsOpenRequest(state);
     CloseActiveGearMenu();
     KillTimer(hWnd, kTimerCaret);
     KillTimer(hWnd, kTimerLuminance);
@@ -18014,7 +18087,7 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
             int scalePct = GetDlgScale(state);
             UINT effectiveDpi = MulDiv(dpi, scalePct, 100);
             bool isLight = state->isLightMode;
-            SurfaceTheme surface = state->effectiveSurface;
+            SurfaceTheme surface = (state->settings.macOsUi && state->settings.macOsTheme == L"macos_liquid_glass") ? SurfaceTheme::Glass : state->effectiveSurface;
             bool highContrast = IsHighContrastActive();
             const auto& activeRows = GetActiveRowItems(state);
             int visRows = GetVisibleRowCount(state);
@@ -18113,8 +18186,15 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                         // Clear entire window surface to 100% transparent so pill corners and detached gap are see-through
                         pRT->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
 
+                        const bool isUnifiedPanel = (gapH == 0);
+                        D2D1_RECT_F rcUnified = D2D1::RectF(rimInset, rimInset, (float)w - rimInset, (float)h - rimInset);
+                        float unifiedCornerR = (std::min)(maxPillCorner, (rcUnified.bottom - rcUnified.top) * 0.5f);
                         auto fillActiveShapes = [&](ID2D1Brush* pBrush) {
                             if (!pBrush) return;
+                            if (isUnifiedPanel) {
+                                pRT->FillRoundedRectangle(D2D1::RoundedRect(rcUnified, unifiedCornerR, unifiedCornerR), pBrush);
+                                return;
+                            }
                             if (cardH > 0) {
                                 pRT->FillRoundedRectangle(D2D1::RoundedRect(rcHistCard, histCornerR, histCornerR), pBrush);
                             }
@@ -18137,21 +18217,31 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                             bool hasBgMedia = (state->bgMedia && !state->bgMedia->frames.empty());
                             int glassPct = hasBgMedia
                                 ? -20
-                                : MapBackgroundAlphaToGlassPct(BackgroundOpacityToAlpha(state->settings.backgroundOpacityPercent));
-                            DrawOpticalLiquidGlassBackdrop(pRT, hWnd, w, h, state->topAreaHeight, gapH,
+                                : ((state->settings.macOsUi && state->settings.macOsTheme == L"macos_liquid_glass")
+                                    ? (-190 - std::clamp(state->settings.macOsGlassTint, 0, 100))
+                                    : MapBackgroundAlphaToGlassPct(BackgroundOpacityToAlpha(state->settings.backgroundOpacityPercent)));
+                            const float effRadiusPx = (state->settings.dialogLayout == DialogLayout::Pill && state->settings.customCornerRadius < 0)
+                                ? maxPillCorner : backdropRadiusPx;
+                            DrawOpticalLiquidGlassBackdrop(pRT, hWnd, w, h,
+                                                           isUnifiedPanel ? 0 : state->topAreaHeight, gapH,
                                                            effectiveDpi, glassPct, isLight, false,
                                                            state->normalX, state->normalY, IsInputAboveLists(state),
-                                                           adminH, adminGapH, backdropRadiusPx, glassEdgeHighlight);
+                                                           isUnifiedPanel ? 0 : adminH, isUnifiedPanel ? 0 : adminGapH,
+                                                           effRadiusPx, glassEdgeHighlight);
                         } else if (surface == SurfaceTheme::Blur) {
                             // The blur renderer accepts alpha bytes.
                             bool hasBgMedia = (state->bgMedia && !state->bgMedia->frames.empty());
                             int blurOp = hasBgMedia
                                 ? 215
                                 : BackgroundOpacityToAlpha(state->settings.backgroundOpacityPercent);
-                            DrawOpticalLiquidGlassBackdrop(pRT, hWnd, w, h, state->topAreaHeight, gapH,
+                            const float effRadiusPx = (state->settings.dialogLayout == DialogLayout::Pill && state->settings.customCornerRadius < 0)
+                                ? maxPillCorner : backdropRadiusPx;
+                            DrawOpticalLiquidGlassBackdrop(pRT, hWnd, w, h,
+                                                           isUnifiedPanel ? 0 : state->topAreaHeight, gapH,
                                                            effectiveDpi, -(1000 + blurOp), isLight, false,
                                                            state->normalX, state->normalY, IsInputAboveLists(state),
-                                                           adminH, adminGapH, backdropRadiusPx, glassEdgeHighlight);
+                                                           isUnifiedPanel ? 0 : adminH, isUnifiedPanel ? 0 : adminGapH,
+                                                           effRadiusPx, glassEdgeHighlight);
                         } else {
                             bool hasBgMedia = (state->bgMedia && !state->bgMedia->frames.empty());
                             D2D1_COLOR_F solidCol = themeVis.hasCustomBg
@@ -18247,8 +18337,12 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                                         }
                                     };
 
-                                    if (cardH > 0) drawBgInRoundedRect(rcHistCard, histCornerR);
-                                    drawBgInRoundedRect(rcBarPill, barCornerR);
+                                    if (isUnifiedPanel) {
+                                        drawBgInRoundedRect(rcUnified, unifiedCornerR);
+                                    } else {
+                                        if (cardH > 0) drawBgInRoundedRect(rcHistCard, histCornerR);
+                                        drawBgInRoundedRect(rcBarPill, barCornerR);
+                                    }
                                     if (pScrimBr) pScrimBr->Release();
                                 }
                             }
@@ -18281,9 +18375,7 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                         D2D1_STROKE_STYLE_PROPERTIES strokeProps = D2D1::StrokeStyleProperties(
                             D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
                         g_pD2DFactory->CreateStrokeStyle(strokeProps, nullptr, 0, &pRoundStroke);
-                        const auto iconSet = state->settings.iconSet;
-                        const auto iconFormat = iconSet == IconSet::WindowsFluent
-                            ? CreateUiIconFormat(DpiScaleF(16.0f, effectiveDpi)) : nullptr;
+                        const auto iconFormat = CreateUiIconFormat(DpiScaleF(16.0f, effectiveDpi));
 
                         // 3. Create DirectWrite Text Formats using Fluent Variable Typography (Image 1)
                         const wchar_t* fluentFont = GetPreferredFluentFontFamily();
@@ -18365,7 +18457,15 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                                         : (rcPill.bottom - rcPill.top) * 0.5f;
                                     const float rowPillRadius = ClampCornerRadius(
                                         innerPx, rcPill.right - rcPill.left, rcPill.bottom - rcPill.top);
-                                    if (surface == SurfaceTheme::Glass) {
+                                    if (state->settings.macOsUi && state->settings.macOsTheme == L"macos_liquid_glass") {
+                                        // Real optical refraction + chromatic dispersion on hovered/selected row capsule!
+                                        D2D1_COLOR_F rowAcc = isLight
+                                            ? D2D1::ColorF(1.0f, 1.0f, 1.0f, isPressed ? 0.20f : 0.08f)
+                                            : D2D1::ColorF(1.0f, 1.0f, 1.0f, isPressed ? 0.14f : 0.04f);
+                                        DrawMacOs27RefractiveGlassCapsule(pRT, rcPill, rowPillRadius,
+                                            state->normalX, state->normalY, effectiveDpi, isLight,
+                                            isHovered || isSelected, isPressed, rowAcc);
+                                    } else if (surface == SurfaceTheme::Glass) {
                                         D2D1_COLOR_F rowTint = isLight
                                             ? D2D1::ColorF(0.0f, 0.0f, 0.0f, isPressed ? 0.14f : (isSelected ? 0.09f : 0.055f))
                                             : D2D1::ColorF(1.0f, 1.0f, 1.0f, isPressed ? 0.24f : 0.13f);
@@ -18410,12 +18510,12 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                                             ? D2D1::ColorF(0.82f, 0.45f, 0.05f, 0.95f)
                                             : D2D1::ColorF(1.00f, 0.78f, 0.28f, 0.95f);
                                         if (SUCCEEDED(pRT->CreateSolidColorBrush(pinCol, &pPinBr))) {
-                                            DrawRunUiIcon(pRT, pPinBr, pRoundStroke, iconSet, FluentMenuIcon::Pin,
+                                            DrawRunUiIcon(pRT, pPinBr, pRoundStroke, FluentMenuIcon::Pin,
                                                           statusX, rowCenter, effectiveDpi, iconFormat.get());
                                             pPinBr->Release();
                                         }
                                     } else {
-                                        DrawRunUiIcon(pRT, pBrTime, pRoundStroke, iconSet, FluentMenuIcon::History,
+                                        DrawRunUiIcon(pRT, pBrTime, pRoundStroke, FluentMenuIcon::History,
                                                       statusX, rowCenter, effectiveDpi, iconFormat.get());
                                     }
                                 } else if (!rowItem.isSuggestion && rowItem.isPinned && pRoundStroke) {
@@ -18425,13 +18525,13 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                                         ? D2D1::ColorF(0.82f, 0.45f, 0.05f, 0.95f)
                                         : D2D1::ColorF(1.00f, 0.78f, 0.28f, 0.95f);
                                     if (SUCCEEDED(pRT->CreateSolidColorBrush(pinCol, &pPinBr))) {
-                                        DrawRunUiIcon(pRT, pPinBr, pRoundStroke, iconSet, FluentMenuIcon::Pin,
+                                        DrawRunUiIcon(pRT, pPinBr, pRoundStroke, FluentMenuIcon::Pin,
                                                       statusX, rowCenter, effectiveDpi, iconFormat.get());
                                         pPinBr->Release();
                                     }
                                 } else if (rowItem.isSuggestion && pBrTime && pRoundStroke) {
                                     rightLimit = statusX - DpiScaleSF(13.0f, state);
-                                    DrawRunUiIcon(pRT, pBrTime, pRoundStroke, iconSet, FluentMenuIcon::RunArrow,
+                                    DrawRunUiIcon(pRT, pBrTime, pRoundStroke, FluentMenuIcon::RunArrow,
                                                   statusX, rowCenter, effectiveDpi, iconFormat.get());
                                 }
 
@@ -18612,7 +18712,18 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                                         ? D2D1::ColorF(0.82f, 0.16f, 0.26f, pressed ? 0.30f : (hovered ? 0.20f : 0.12f))
                                         : D2D1::ColorF(0.92f, 0.22f, 0.32f, pressed ? 0.36f : (hovered ? 0.26f : 0.16f));
                                 }
-                                DrawD2DGlassButton(pRT, rcBtn, btnRadius, effectiveDpi, glassTint, hovered, pressed, isLight);
+                                if (state->settings.macOsUi && state->settings.macOsTheme == L"macos_liquid_glass") {
+                                    // Real optical pixel refraction + prismatic chromatic rim on every Liquid Glass button!
+                                    D2D1_COLOR_F btnTint = (kind == ActionBtnKind::Run)
+                                        ? (isLight ? D2D1::ColorF(0.00f, 0.48f, 1.00f, pressed ? 0.36f : (hovered ? 0.28f : 0.20f))
+                                                   : D2D1::ColorF(0.04f, 0.52f, 1.00f, pressed ? 0.40f : (hovered ? 0.30f : 0.22f)))
+                                        : D2D1::ColorF(1.0f, 1.0f, 1.0f, pressed ? 0.14f : (hovered ? 0.08f : 0.02f));
+                                    DrawMacOs27RefractiveGlassCapsule(pRT, rcBtn, btnRadius,
+                                        state->normalX, state->normalY, effectiveDpi, isLight,
+                                        hovered, pressed, btnTint);
+                                } else {
+                                    DrawD2DGlassButton(pRT, rcBtn, btnRadius, effectiveDpi, glassTint, hovered, pressed, isLight);
+                                }
                                 contentCol = isLight
                                     ? D2D1::ColorF(0.05f, 0.06f, 0.10f, pressed ? 0.86f : 1.0f)
                                     : D2D1::ColorF(0.99f, 0.99f, 1.00f, pressed ? 0.86f : 1.0f);
@@ -18634,14 +18745,28 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                                         contentCol = systemColor(highlighted ? COLOR_HIGHLIGHTTEXT : COLOR_BTNTEXT);
                                     } else {
                                         const float ink = isLight ? 0.0f : 1.0f;
-                                        contentCol = D2D1::ColorF(ink, ink, ink, pressed ? 0.62f : 0.90f);
                                         if (isRun) {
+                                            D2D1_COLOR_F acc = GetWindowsSystemAccentColor(isLight);
+                                            float mul = pressed ? 0.84f : (hovered ? 1.08f : 1.0f);
+                                            fillCol = D2D1::ColorF(
+                                                (std::min)(1.0f, acc.r * mul),
+                                                (std::min)(1.0f, acc.g * mul),
+                                                (std::min)(1.0f, acc.b * mul),
+                                                pressed ? 0.88f : (hovered ? 0.98f : 0.92f));
+                                            borderCol = D2D1::ColorF(1.0f, 1.0f, 1.0f, isLight ? 0.14f : 0.20f);
+                                            contentCol = isLight
+                                                ? D2D1::ColorF(1.0f, 1.0f, 1.0f, pressed ? 0.85f : 1.0f)
+                                                : D2D1::ColorF(0.05f, 0.06f, 0.09f, pressed ? 0.82f : 0.96f);
+                                        } else if (kind == ActionBtnKind::Exit && (hovered || pressed)) {
+                                            fillCol = D2D1::ColorF(0.77f, 0.17f, 0.22f, pressed ? 0.85f : 0.72f);
+                                            borderCol = D2D1::ColorF(1.0f, 0.45f, 0.48f, 0.32f);
+                                            contentCol = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
+                                        } else {
                                             fillCol = isLight
-                                                ? D2D1::ColorF(1.0f, 1.0f, 1.0f, pressed ? 0.30f : (hovered ? 0.50f : 0.70f))
-                                                : D2D1::ColorF(1.0f, 1.0f, 1.0f, pressed ? 0.03f : (hovered ? 0.085f : 0.06f));
-                                            borderCol = D2D1::ColorF(ink, ink, ink, isLight ? 0.09f : 0.07f);
-                                        } else if (pressed || hovered) {
-                                            fillCol = D2D1::ColorF(ink, ink, ink, pressed ? 0.035f : 0.065f);
+                                                ? D2D1::ColorF(1.0f, 1.0f, 1.0f, pressed ? 0.40f : (hovered ? 0.76f : 0.56f))
+                                                : D2D1::ColorF(1.0f, 1.0f, 1.0f, pressed ? 0.045f : (hovered ? 0.115f : 0.065f));
+                                            borderCol = D2D1::ColorF(ink, ink, ink, isLight ? 0.10f : 0.09f);
+                                            contentCol = D2D1::ColorF(ink, ink, ink, pressed ? 0.68f : 0.92f);
                                         }
                                     }
                                 } else if (kind == ActionBtnKind::Browse || kind == ActionBtnKind::Gear) {
@@ -18701,7 +18826,7 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                                 const auto icon = kind == ActionBtnKind::Gear ? FluentMenuIcon::Settings
                                     : kind == ActionBtnKind::Browse ? FluentMenuIcon::FolderPick
                                     : kind == ActionBtnKind::Run ? FluentMenuIcon::RunArrow : FluentMenuIcon::Close;
-                                DrawRunUiIcon(pRT, pContentBr, pRoundStroke, iconSet, icon,
+                                DrawRunUiIcon(pRT, pContentBr, pRoundStroke, icon,
                                               iconCx, iconCy, effectiveDpi, iconFormat.get());
 
                                 pContentBr->Release();
@@ -18709,7 +18834,7 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                         };
 
                         bool isCompact = state->settings.dialogLayout == DialogLayout::Pill;
-                        bool compactActions = isCompact || isFluent;
+                        bool compactActions = isCompact || isFluent || state->settings.macOsUi;
                         drawActionButton(layout.rcBrowse, compactActions ? nullptr : state->i18n.browseBtn,
                                          ActionBtnKind::Browse, state->browseHovered, state->browsePressed);
                         const wchar_t* runBtnLabel   = isCompact ? nullptr : state->i18n.runBtn;
@@ -18727,7 +18852,7 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                             if (SUCCEEDED(pRT->CreateSolidColorBrush(indicatorColor, indicatorBrush.put()))) {
                                 const auto& box = layout.rcModifierIndicator;
                                 const auto glyph = terminalPreview ? FluentMenuIcon::Terminal : FluentMenuIcon::AdminShield;
-                                DrawRunUiIcon(pRT, indicatorBrush.get(), pRoundStroke, iconSet, glyph,
+                                DrawRunUiIcon(pRT, indicatorBrush.get(), pRoundStroke, glyph,
                                     (box.left + box.right) * 0.5f, (box.top + box.bottom) * 0.5f, effectiveDpi, iconFormat.get());
                             }
                         }
@@ -18816,8 +18941,8 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                                         groupStartX = (std::max)(rcAdminPill.left + pillInnerPadX, groupStartX);
                                         float centerY = (rcAdminPill.top + rcAdminPill.bottom) * 0.5f;
 
-                                        const float iconCenter = iconSet == IconSet::WindowsFluent ? 8.0f : 6.0f;
-                                        DrawRunUiIcon(pRT, pBrAmberBanner, pRoundStroke, iconSet, FluentMenuIcon::AdminShield,
+                                        const float iconCenter = 8.0f;
+                                        DrawRunUiIcon(pRT, pBrAmberBanner, pRoundStroke, FluentMenuIcon::AdminShield,
                                                       groupStartX + DpiScaleSF(iconCenter, state), centerY, effectiveDpi,
                                                       iconFormat.get(), 0.90f);
                                         const float textLeft = groupStartX + iconSlotW;
@@ -18846,7 +18971,42 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                                     DrawD2DGlassRim(pRT, rc, cr, effectiveDpi, isLight, thick);
                                 }
                             };
-                            if (borderMode == WindowBorderMode::Default) {
+                            if (isUnifiedPanel) {
+                                if (state->settings.macOsUi && state->settings.macOsTheme == L"macos_liquid_glass") {
+                                    // Pure crystal-clear interior + crisp Apple dual-angle Fresnel specular rim
+                                    DrawMacOs27SpecularGlassRim(pRT, rcUnified, unifiedCornerR, DpiScaleSF(1.5f, state), isLight);
+                                } else if (borderMode == WindowBorderMode::Default) {
+                                    const auto* custom = themeVis.hasCustomBorder ? &themeVis.borderColor : nullptr;
+                                    drawSurfaceBorder(rcUnified, unifiedCornerR, 1.25f, custom);
+                                } else {
+                                    const D2D1_COLOR_F outline = GetWindowsBorderColor(highContrast, GetForegroundWindow() == hWnd,
+                                                                                       isLight, /*isFlyout=*/false);
+                                    drawSurfaceBorder(rcUnified, unifiedCornerR, 1.0f, &outline);
+                                }
+                                // Crisp 1px horizontal dividers between unified sections (zero extra rounded corner seams!)
+                                D2D1_COLOR_F sepCol = isLight
+                                    ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.10f)
+                                    : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.11f);
+                                ID2D1SolidColorBrush* pBrSep = nullptr;
+                                if (SUCCEEDED(pRT->CreateSolidColorBrush(sepCol, &pBrSep)) && pBrSep) {
+                                    const float sepL = rimInset + DpiScaleSF(1.0f, state);
+                                    const float sepR = (float)w - rimInset - DpiScaleSF(1.0f, state);
+                                    const float sepW = DpiScaleSF(1.0f, state);
+                                    int macTitleH = GetMacOsTitleBarHeight(state);
+                                    if (macTitleH > 0) {
+                                        pRT->DrawLine(D2D1::Point2F(sepL, (float)macTitleH), D2D1::Point2F(sepR, (float)macTitleH), pBrSep, sepW);
+                                    }
+                                    if (cardH > 0) {
+                                        float divY = IsInputAboveLists(state) ? (float)cardTop : (float)(cardTop + cardH);
+                                        pRT->DrawLine(D2D1::Point2F(sepL, divY), D2D1::Point2F(sepR, divY), pBrSep, sepW);
+                                    }
+                                    if (adminH > 0) {
+                                        float divY = IsInputAboveLists(state) ? (float)adminTop : (float)(adminTop + adminH);
+                                        pRT->DrawLine(D2D1::Point2F(sepL, divY), D2D1::Point2F(sepR, divY), pBrSep, sepW);
+                                    }
+                                    pBrSep->Release();
+                                }
+                            } else if (borderMode == WindowBorderMode::Default) {
                                 const auto* custom = themeVis.hasCustomBorder ? &themeVis.borderColor : nullptr;
                                 const auto adminColor = D2D1::ColorF(1.00f, 0.65f, 0.14f, isLight ? 0.65f : 0.78f);
                                 if (cardH > 0) drawSurfaceBorder(rcHistCard, histCornerR, 1.25f, custom);
@@ -18861,6 +19021,51 @@ bool RenderDialogToCachedBitmap(HWND hWnd, RunDialogState* state, int w, int h) 
                             }
                         }
 
+                        // macOS 27 Run Dialog Titlebar + 3 Traffic Light Controls (with authentic ×, −, + hover glyphs!)
+                        if (int macTitleH = GetMacOsTitleBarHeight(state); macTitleH > 0) {
+                            const float dotY = macTitleH * 0.5f;
+                            const float dotR = DpiScaleSF(5.8f, state);
+                            const float dotX0 = DpiScaleSF(18.0f, state);
+                            const float dotGap = DpiScaleSF(19.0f, state);
+                            const D2D1_COLOR_F dotCols[3] = {
+                                D2D1::ColorF(1.000f, 0.373f, 0.337f, 1.0f), // Red (Close)
+                                D2D1::ColorF(1.000f, 0.741f, 0.180f, 1.0f), // Yellow (Minimize)
+                                D2D1::ColorF(0.153f, 0.788f, 0.247f, 1.0f)  // Green (Settings)
+                            };
+                            ID2D1SolidColorBrush* pGlyphBr = nullptr;
+                            if (state->macTrafficHovered) {
+                                pRT->CreateSolidColorBrush(D2D1::ColorF(0.14f, 0.08f, 0.06f, 0.85f), &pGlyphBr);
+                            }
+                            const float gHalf = DpiScaleSF(2.8f, state);
+                            const float gStroke = DpiScaleSF(1.35f, state);
+                            for (int d = 0; d < 3; ++d) {
+                                float cx = dotX0 + d * dotGap;
+                                ID2D1SolidColorBrush* pDotBr = nullptr;
+                                if (SUCCEEDED(pRT->CreateSolidColorBrush(dotCols[d], &pDotBr)) && pDotBr) {
+                                    pRT->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, dotY), dotR, dotR), pDotBr);
+                                    pDotBr->Release();
+                                }
+                                if (pGlyphBr) {
+                                    if (d == 0) { // ×
+                                        pRT->DrawLine(D2D1::Point2F(cx - gHalf, dotY - gHalf), D2D1::Point2F(cx + gHalf, dotY + gHalf), pGlyphBr, gStroke, pRoundStroke);
+                                        pRT->DrawLine(D2D1::Point2F(cx + gHalf, dotY - gHalf), D2D1::Point2F(cx - gHalf, dotY + gHalf), pGlyphBr, gStroke, pRoundStroke);
+                                    } else if (d == 1) { // −
+                                        pRT->DrawLine(D2D1::Point2F(cx - gHalf, dotY), D2D1::Point2F(cx + gHalf, dotY), pGlyphBr, gStroke, pRoundStroke);
+                                    } else { // +
+                                        pRT->DrawLine(D2D1::Point2F(cx - gHalf, dotY), D2D1::Point2F(cx + gHalf, dotY), pGlyphBr, gStroke, pRoundStroke);
+                                        pRT->DrawLine(D2D1::Point2F(cx, dotY - gHalf), D2D1::Point2F(cx, dotY + gHalf), pGlyphBr, gStroke, pRoundStroke);
+                                    }
+                                }
+                            }
+                            if (pGlyphBr) pGlyphBr->Release();
+                            if (pFmtBtn && pBrPrimary) {
+                                const wchar_t* runTitle = (state->i18n.runBtn && state->i18n.runBtn[0]) ? state->i18n.runBtn : L"Run";
+                                pFmtBtn->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                                DrawCenteredText(pRT, runTitle, static_cast<UINT32>(wcslen(runTitle)), pFmtBtn,
+                                    D2D1::RectF(0.0f, 0.0f, (float)w, (float)macTitleH), pBrPrimary);
+                                pFmtBtn->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                            }
+                        }
                         DrawRunDialogIcons(pRT, state, visRows, cardTop, barTop, barH);
                         pRT->EndDraw();
 
@@ -19077,12 +19282,12 @@ LRESULT CALLBACK RunDlgSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM 
         }
 
         case WM_STYLECHANGING: {
-            if (wParam == GWL_STYLE && lParam && !g_internalIconChange) {
+            if (wParam == static_cast<WPARAM>(GWL_STYLE) && lParam && !g_internalIconChange) {
                 auto* ss = reinterpret_cast<STYLESTRUCT*>(lParam);
                 ss->styleNew &= ~(WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_CLIPCHILDREN | WS_DLGFRAME | WS_BORDER);
                 ss->styleNew |= (WS_SYSMENU | WS_MINIMIZEBOX);
             }
-            if (wParam == GWL_EXSTYLE && lParam && state && state->useLayeredPresentation &&
+            if (wParam == static_cast<WPARAM>(GWL_EXSTYLE) && lParam && state && state->useLayeredPresentation &&
                 !state->pendingUninit && !g_unloading.load()) {
                 auto* ss = reinterpret_cast<STYLESTRUCT*>(lParam);
                 ss->styleNew |= (WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_APPWINDOW);
@@ -19222,10 +19427,6 @@ LRESULT CALLBACK RunDlgSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM 
             return 0;
 
         case WM_TIMER: {
-            if (wParam == kTimerOpenSettings && state) {
-                AdvanceSettingsOpenRequest(state);
-                return 0;
-            }
             if (wParam == kTimerCaret && state) {
                 if (!IsIconic(hWnd)) {
                     state->caretVisible = !state->caretVisible;
@@ -19387,6 +19588,13 @@ LRESULT CALLBACK RunDlgSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM 
 
         case WM_MOUSEMOVE: {
             POINT pt = { (short)LOWORD(lParam), (short)HIWORD(lParam) };
+            if (int macTitleH = GetMacOsTitleBarHeight(state); macTitleH > 0) {
+                bool inTraffic = (pt.y >= 0 && pt.y < macTitleH && pt.x >= DpiScaleS(8, state) && pt.x <= DpiScaleS(72, state));
+                if (inTraffic != state->macTrafficHovered) {
+                    state->macTrafficHovered = inTraffic;
+                    RefreshDialogVisual(hWnd, state);
+                }
+            }
 
             if (state->windowDragging) {
                 if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) {
@@ -19481,6 +19689,26 @@ LRESULT CALLBACK RunDlgSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM 
 
         case WM_LBUTTONDOWN: {
             POINT pt = { (short)LOWORD(lParam), (short)HIWORD(lParam) };
+            if (int macTitleH = GetMacOsTitleBarHeight(state); macTitleH > 0 && pt.y >= 0 && pt.y < macTitleH) {
+                int dotX0 = DpiScaleS(18, state);
+                int dotGap = DpiScaleS(18, state);
+                int hitR = DpiScaleS(8, state);
+                if (abs(pt.x - dotX0) <= hitR) {
+                    CloseRunDialog(hWnd);
+                    return 0;
+                }
+                if (abs(pt.x - (dotX0 + dotGap)) <= hitR) {
+                    ShowWindow(hWnd, SW_MINIMIZE);
+                    return 0;
+                }
+                if (abs(pt.x - (dotX0 + 2 * dotGap)) <= hitR) {
+                    OpenModernSettingsApp(state);
+                    return 0;
+                }
+                ReleaseCapture();
+                SendMessageW(hWnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+                return 0;
+            }
             ActionButtonsLayout layout = GetActionButtonsLayout(state);
 
             if (HasVerticalScrollbar(state)) {
@@ -19670,7 +19898,12 @@ LRESULT CALLBACK RunDlgSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM 
             if (row >= 0 && row < (int)activeList.size() &&
                 !activeList[row].isMathResult && activeList[row].webSearchKind == 0) {
                 const HistoryItem& hitItem = activeList[row];
+                int oldH = state->totalHeight;
                 state->selectedRow = row;
+                RecomputeDialogMetrics(state);
+                if (state->totalHeight != oldH) {
+                    ResizeDialogPreservingBottomAnchor(state, oldH);
+                }
                 RefreshDialogVisual(hWnd, state);
                 targetCmd = hitItem.cmd;
                 bool currentlyPinned   = hitItem.isPinned || IsCommandPinned(targetCmd);
@@ -19721,13 +19954,12 @@ LRESULT CALLBACK RunDlgSubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM 
             }
             if (ctxItems.empty()) return 0;
             POINT ptScreen = pt;
-            ClientToScreen(hWnd, &ptScreen);
+            if (!GetCursorPos(&ptScreen)) {
+                ClientToScreen(hWnd, &ptScreen);
+            }
             state->isBrowsingFile = true;
             g_isBrowsingFile.store(true);
-            std::optional<UINT> nativeCommand;
-            if (state->settings.contextMenuStyle == ContextMenuStyle::WindowsFluent) {
-                nativeCommand = RunWindowsFluentMenu(hWnd, state->isLightMode, state->settings.iconSet, ctxItems, ptScreen);
-            }
+            std::optional<UINT> nativeCommand = RunWindowsFluentMenu(hWnd, state->isLightMode, ctxItems, ptScreen);
             UINT cmd = nativeCommand.value_or(0);
             if (!nativeCommand && CanContinueRunDialog(state)) {
                 cmd = RunFluentPopupMenu(state, std::move(ctxItems), ptScreen);
@@ -19899,7 +20131,7 @@ bool TransformRunDialog(HWND hDlg) {
     state->hOrigIconBig = reinterpret_cast<HICON>(SendMessageW(hDlg, WM_GETICON, ICON_BIG, 0));
     if (g_unloading.load() || !PrepareRunDialogAttachment(state)) return false;
 
-    preparedState.release();
+    state = preparedState.release();
     RunDialogCallback callback(state);
     g_hTrackedRunDlg.store(hDlg);
     if (!CanContinueRunDialog(state)) {
@@ -20402,7 +20634,13 @@ BOOL WhTool_ModInit() {
     LoadSettings(false);
     g_msgToggle       = RegisterWindowMessageW(L"Windhawk_Toggle_" WH_MOD_ID);
     g_msgOpenSettings = RegisterWindowMessageW(L"Windhawk_OpenRunSettings_" WH_MOD_ID);
-    return g_msgOpenSettings != 0;
+    if (!g_msgOpenSettings) return FALSE;
+    g_hSettingsHostThread = CreateThread(nullptr, 0, SettingsHostThreadProc, nullptr, 0, &g_settingsHostThreadId);
+    if (!g_hSettingsHostThread) {
+        Wh_Log(L"Could not start the Modern Run Settings host thread (err=%lu)", GetLastError());
+        return FALSE;
+    }
+    return TRUE;
 }
 
 void WhTool_ModSettingsChanged() {
@@ -20424,18 +20662,25 @@ void Wh_ModBeforeUninit() {
     }
 }
 
-// Use Windhawk's dedicated tool mode without starting the host in ordinary
-// windhawk.exe processes.
+////////////////////////////////////////////////////////////////////////////////
+// Windhawk tool mod implementation for mods which don't need to inject to other
+// processes or hook other functions. Context:
 // https://github.com/ramensoftware/windhawk/wiki/Mods-as-tools:-Running-mods-in-a-dedicated-process
+//
+// The mod will load and run in a dedicated windhawk.exe process.
+//
+// Paste the code below as part of the mod code, and use these callbacks:
+// * WhTool_ModInit
+// * WhTool_ModSettingsChanged
+// * WhTool_ModUninit
+//
+// Currently, other callbacks are not supported.
 
-HANDLE g_toolModProcessMutex = nullptr;
-
-constexpr bool IsSettingsToolInvocation(int argc, const wchar_t* const* argv) {
-    return argc == 3 && std::wstring_view(argv[1]) == L"-tool-mod" &&
-           std::wstring_view(argv[2]) == WH_MOD_ID;
-}
+bool g_isToolModProcessLauncher;
+HANDLE g_toolModProcessMutex;
 
 void WINAPI EntryPoint_Hook() {
+    Wh_Log(L">");
     ExitThread(0);
 }
 
@@ -20445,34 +20690,81 @@ BOOL Wh_ModInit() {
         return RunDialogModInit();
     }
 
-    DWORD sessionId = 0;
-    if (!ProcessIdToSessionId(GetCurrentProcessId(), &sessionId) || sessionId == 0) {
+    DWORD sessionId;
+    if (ProcessIdToSessionId(GetCurrentProcessId(), &sessionId) &&
+        sessionId == 0) {
         return FALSE;
     }
 
-    int argc = 0;
-    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (!argv) return FALSE;
-    const bool isSettingsTool = IsSettingsToolInvocation(argc, argv);
+    bool isExcluded = false;
+    bool isToolModProcess = false;
+    bool isCurrentToolModProcess = false;
+    int argc;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLine(), &argc);
+    if (!argv) {
+        Wh_Log(L"CommandLineToArgvW failed");
+        return FALSE;
+    }
+
+    for (int i = 1; i < argc; i++) {
+        if (wcscmp(argv[i], L"-service") == 0 ||
+            wcscmp(argv[i], L"-service-start") == 0 ||
+            wcscmp(argv[i], L"-service-stop") == 0) {
+            isExcluded = true;
+            break;
+        }
+    }
+
+    for (int i = 1; i < argc - 1; i++) {
+        if (wcscmp(argv[i], L"-tool-mod") == 0) {
+            isToolModProcess = true;
+            if (wcscmp(argv[i + 1], WH_MOD_ID) == 0) {
+                isCurrentToolModProcess = true;
+            }
+            break;
+        }
+    }
+
     LocalFree(argv);
-    if (!isSettingsTool) return FALSE;
 
-    g_toolModProcessMutex = CreateMutexW(nullptr, FALSE, L"windhawk-tool-mod-settings-v7_" WH_MOD_ID);
-    if (!g_toolModProcessMutex || GetLastError() == ERROR_ALREADY_EXISTS) {
-        ExitProcess(1);
+    if (isExcluded) {
+        return FALSE;
     }
 
-    if (!WhTool_ModInit()) {
-        ExitProcess(1);
+    if (isCurrentToolModProcess) {
+        g_toolModProcessMutex =
+            CreateMutex(nullptr, TRUE, L"windhawk-tool-mod_" WH_MOD_ID);
+        if (!g_toolModProcessMutex) {
+            Wh_Log(L"CreateMutex failed");
+            ExitProcess(1);
+        }
+
+        if (GetLastError() == ERROR_ALREADY_EXISTS) {
+            Wh_Log(L"Tool mod already running (%s)", WH_MOD_ID);
+            ExitProcess(1);
+        }
+
+        if (!WhTool_ModInit()) {
+            ExitProcess(1);
+        }
+
+        IMAGE_DOS_HEADER* dosHeader =
+            (IMAGE_DOS_HEADER*)GetModuleHandle(nullptr);
+        IMAGE_NT_HEADERS* ntHeaders =
+            (IMAGE_NT_HEADERS*)((BYTE*)dosHeader + dosHeader->e_lfanew);
+
+        DWORD entryPointRVA = ntHeaders->OptionalHeader.AddressOfEntryPoint;
+        void* entryPoint = (BYTE*)dosHeader + entryPointRVA;
+
+        Wh_SetFunctionHook(entryPoint, (void*)EntryPoint_Hook, nullptr);
+        return TRUE;
     }
 
-    auto* exeBase = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
-    auto* dosHeader = reinterpret_cast<IMAGE_DOS_HEADER*>(exeBase);
-    auto* ntHeaders = reinterpret_cast<IMAGE_NT_HEADERS*>(exeBase + dosHeader->e_lfanew);
-    void* entryPoint = exeBase + ntHeaders->OptionalHeader.AddressOfEntryPoint;
-    if (!Wh_SetFunctionHook(entryPoint, reinterpret_cast<void*>(EntryPoint_Hook), nullptr)) {
-        ExitProcess(1);
+    if (isToolModProcess) {
+        return FALSE;
     }
+
+    g_isToolModProcessLauncher = true;
     return TRUE;
 }
 
@@ -20482,24 +20774,85 @@ void Wh_ModAfterInit() {
         return;
     }
 
-    g_hSettingsHostThread = CreateThread(nullptr, 0, SettingsHostThreadProc, nullptr, 0, &g_settingsHostThreadId);
-    if (!g_hSettingsHostThread) {
-        Wh_Log(L"Could not start the Modern Run Settings host thread (err=%lu)", GetLastError());
-        ExitProcess(1);
+    if (!g_isToolModProcessLauncher) {
+        return;
     }
+
+    WCHAR currentProcessPath[MAX_PATH];
+    switch (GetModuleFileName(nullptr, currentProcessPath,
+                              ARRAYSIZE(currentProcessPath))) {
+        case 0:
+        case ARRAYSIZE(currentProcessPath):
+            Wh_Log(L"GetModuleFileName failed");
+            return;
+    }
+
+    WCHAR
+    commandLine[MAX_PATH + 2 +
+                (sizeof(L" -tool-mod \"" WH_MOD_ID "\"") / sizeof(WCHAR)) - 1];
+    swprintf_s(commandLine, L"\"%s\" -tool-mod \"%s\"", currentProcessPath,
+               WH_MOD_ID);
+
+    HMODULE kernelModule = GetModuleHandle(L"kernelbase.dll");
+    if (!kernelModule) {
+        kernelModule = GetModuleHandle(L"kernel32.dll");
+        if (!kernelModule) {
+            Wh_Log(L"No kernelbase.dll/kernel32.dll");
+            return;
+        }
+    }
+
+    using CreateProcessInternalW_t = BOOL(WINAPI*)(
+        HANDLE hUserToken, LPCWSTR lpApplicationName, LPWSTR lpCommandLine,
+        LPSECURITY_ATTRIBUTES lpProcessAttributes,
+        LPSECURITY_ATTRIBUTES lpThreadAttributes, WINBOOL bInheritHandles,
+        DWORD dwCreationFlags, LPVOID lpEnvironment, LPCWSTR lpCurrentDirectory,
+        LPSTARTUPINFOW lpStartupInfo, LPPROCESS_INFORMATION lpProcessInformation,
+        PHANDLE hRestrictedUserToken);
+    CreateProcessInternalW_t pCreateProcessInternalW =
+        (CreateProcessInternalW_t)GetProcAddress(kernelModule,
+                                                 "CreateProcessInternalW");
+    if (!pCreateProcessInternalW) {
+        Wh_Log(L"No CreateProcessInternalW");
+        return;
+    }
+
+    STARTUPINFO si{
+        .cb = sizeof(STARTUPINFO),
+        .dwFlags = STARTF_FORCEOFFFEEDBACK,
+    };
+    PROCESS_INFORMATION pi;
+    if (!pCreateProcessInternalW(nullptr, currentProcessPath, commandLine,
+                                 nullptr, nullptr, FALSE, NORMAL_PRIORITY_CLASS,
+                                 nullptr, nullptr, &si, &pi, nullptr)) {
+        Wh_Log(L"CreateProcess failed");
+        return;
+    }
+
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
 }
 
 void Wh_ModSettingsChanged() {
     if (g_isExplorerOrTaskmgr) {
         RunDialogModSettingsChanged();
-    } else {
-        WhTool_ModSettingsChanged();
+        return;
     }
+
+    if (g_isToolModProcessLauncher) {
+        return;
+    }
+
+    WhTool_ModSettingsChanged();
 }
 
 void Wh_ModUninit() {
     if (g_isExplorerOrTaskmgr) {
         RunDialogModUninit();
+        return;
+    }
+
+    if (g_isToolModProcessLauncher) {
         return;
     }
 
