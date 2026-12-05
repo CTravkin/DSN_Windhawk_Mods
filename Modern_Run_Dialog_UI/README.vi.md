@@ -39,18 +39,19 @@ Phiên bản này dựa trên [bản mod gốc của caotu2005](https://github.c
 
 <p align="center"><img src="Assets/Previews/settings.png" alt="Cửa sổ cài đặt Modern Run ở trang Cá nhân hóa"></p>
 
-Các tùy chọn chung có trong cài đặt Modern Run và Windhawk. Cài đặt trong mod áp dụng cho người dùng hiện tại. Khi sửa một tùy chọn trong Windhawk, giá trị mới sẽ thay giá trị đã đặt trong mod cho tùy chọn đó.
+Các tùy chọn chung có trong cài đặt Modern Run và Windhawk. Cài đặt trong mod áp dụng cho người dùng hiện tại. Khi sửa một tùy chọn trong Windhawk, giá trị mới sẽ thay giá trị đã đặt trong mod cho tùy chọn đó. Một số tùy chọn, như chiều rộng hộp thoại và cỡ chữ, có hiệu lực vào lần mở hộp thoại Chạy tiếp theo.
 
 ### Cá nhân hóa
 
-- Chọn chủ đề có sẵn và bộ biểu tượng **Mặc định** hoặc **Windows (Fluent)**. Chế độ màu có thể theo Windows hoặc đặt riêng thành sáng hay tối.
-- Tùy chỉnh màu nền, độ mờ đục và độ bo góc của các bảng và hàng được tô sáng. Có thể dùng ảnh PNG, JPEG, BMP, WebP hoặc GIF động tối đa 25 MB làm nền.
-- Có thể đặt màu viền cửa sổ, dùng viền mặc định, dùng viền theo Windows hoặc tắt viền. Menu chuột phải kiểu thường có tùy chọn viền riêng và có thể dùng chung viền với cửa sổ.
+- Chọn chủ đề có sẵn và chế độ màu theo Windows, sáng hoặc tối. Hộp thoại sử dụng biểu tượng Windows Fluent.
+- Tùy chỉnh màu nền, độ mờ đục và độ bo góc của các bảng và hàng được tô sáng. Độ mờ đục mặc định là 60%. Có thể dùng ảnh PNG, JPEG, BMP, WebP hoặc GIF động tối đa 25 MB làm nền.
+- Có thể đặt màu viền cửa sổ, dùng viền mặc định, dùng viền theo Windows hoặc tắt viền.
+- Kiểu **macOS 27** thử nghiệm thêm các nút điều khiển cửa sổ theo kiểu macOS. Hộp thoại Chạy hỗ trợ nền Liquid Glass với sắc độ tùy chỉnh.
 
 ### Bố cục và vị trí
 
 - Chọn bố cục và vị trí cửa sổ, đồng thời có thể ghi nhớ vị trí. Chiều rộng có các lựa chọn **Mặc định**, **Hẹp**, **Rộng** hoặc giá trị tùy chỉnh. Chiều cao, cỡ chữ và tỷ lệ giao diện có thể chỉnh riêng.
-- Ẩn riêng từng nút **Duyệt**, **Chạy**, **Đóng** hoặc **Cài đặt** trong mọi bố cục. Các thao tác đã ẩn sẽ xuất hiện trong menu chuột phải. Menu có kiểu thường và **Windows (Fluent)**.
+- Ẩn riêng từng nút **Duyệt**, **Chạy**, **Đóng** hoặc **Cài đặt** trong mọi bố cục. Các thao tác đã ẩn sẽ xuất hiện trong menu chuột phải kiểu **Windows (Fluent)**.
 
 ### Hành vi
 
