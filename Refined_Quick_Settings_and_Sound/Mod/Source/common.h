@@ -13,6 +13,9 @@
 #include <memory>
 #include <functional>
 #include <atomic>
+#include <optional>
+#include <string_view>
+#include <utility>
 #undef GetCurrentTime
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
@@ -38,13 +41,6 @@ namespace P = C::Primitives;
 namespace M = X::Media;
 namespace D = X::Data;
 using winrt::Windows::Foundation::IInspectable;
-// Windhawk skips its default online cache for local mods. Use the catalog
-// cache for this mod explicitly, with Windhawk still matching the DLL's PDB ID.
-inline constexpr WH_HOOK_SYMBOLS_OPTIONS shellSymbolOptions{
-    .optionsSize = sizeof(WH_HOOK_SYMBOLS_OPTIONS),
-    .onlineCacheUrl = L"https://ramensoftware.github.io/windhawk-mod-symbol-cache/"
-                      L"refined-quick-settings-and-sound/",
-};
 inline std::atomic<bool> stopping = false;
 inline HMODULE module = nullptr;
 struct ModSettings {
@@ -186,6 +182,10 @@ inline IInspectable Resource(X::FrameworkElement root, PCWSTR name) {
     return app.Resources().Lookup(key);
   return nullptr;
 }
+inline double FittedGlyphSize(X::FrameworkElement const &owner) {
+  auto root = owner ? owner.XamlRoot() : nullptr;
+  return sound::FittedGlyphSize(root ? root.RasterizationScale() : 1.);
+}
 // Use the shell's symbol font, with the same volume glyphs it uses in the tray.
 // No SVG substitute or suppression of the native taskbar glyph is needed.
 inline C::FontIcon SymbolGlyph(X::FrameworkElement const &owner, wchar_t code, double size = 16) {
@@ -200,6 +200,11 @@ inline C::FontIcon SymbolGlyph(X::FrameworkElement const &owner, wchar_t code, d
   icon.VerticalAlignment(X::VerticalAlignment::Center);
   icon.IsHitTestVisible(false);
   return icon;
+}
+// The microphone fills more of the symbol em box than the speaker. Match its
+// visible size to the other row glyphs while preserving the native symbol font.
+inline C::FontIcon MicrophoneGlyph(X::FrameworkElement const &owner, bool muted = false) {
+  return SymbolGlyph(owner, muted ? 0xec54 : 0xe720, FittedGlyphSize(owner));
 }
 inline X::UIElement VolumeGlyph(X::FrameworkElement const &owner, int level, double size = 16) {
   auto active = SymbolGlyph(owner, level < 0 ? 0xe74f : 0xe992 + level, size);
@@ -373,19 +378,21 @@ struct Journal {
 };
 // Members are looked up once per (type, name): the shell's metadata provider was
 // asked for the type and member on every read, hundreds of times per opening.
-[[clang::no_destroy]] inline std::map<std::wstring, X::Markup::IXamlMember> modelMembers;
+[[clang::no_destroy]] inline thread_local
+    std::optional<std::map<std::wstring, X::Markup::IXamlMember>> modelMembers;
 inline X::Markup::IXamlMember ModelMember(IInspectable const &model, PCWSTR name) {
   try {
     if (!model)
       return nullptr;
     auto key = Class(model) + L"|" + name;
-    if (auto it = modelMembers.find(key); it != modelMembers.end())
+    auto &members = modelMembers ? *modelMembers : modelMembers.emplace();
+    if (auto it = members.find(key); it != members.end())
       return it->second;
     X::Markup::IXamlMember member{nullptr};
     if (auto provider = X::Application::Current().try_as<X::Markup::IXamlMetadataProvider>())
       if (auto type = provider.GetXamlType(winrt::hstring(Class(model))))
         member = type.GetMember(name);
-    modelMembers[key] = member;
+    members[key] = member;
     return member;
   } catch (...) {
   }
