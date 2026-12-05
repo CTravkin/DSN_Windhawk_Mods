@@ -51,6 +51,8 @@ In the mod's Windhawk settings, use **Show elements** to control the commands an
 
 Dialog support covers standard Windows file dialogs with a Shell folder view in x64 and ARM64 apps.
 
+When any file dialog type is enabled, Windhawk also loads the mod into other eligible apps. Disable all three options under **Dialog boxes** to keep the mod active only in File Explorer.
+
 If the pin commands are missing from a File Explorer window that was already open when the mod was enabled or updated, reopen that window.
 
 ### Verification
