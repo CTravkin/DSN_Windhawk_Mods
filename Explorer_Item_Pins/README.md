@@ -50,7 +50,7 @@ To update an existing local installation, edit that mod in Windhawk, replace its
 
 In Windhawk, open the mod's **Settings** to control these options independently. All three are enabled by default.
 
-Under **Dialog boxes**, choose which standard dialogs show pins and offer the pin command. **Open files**, **Save files**, and **Select folder** are enabled by default. Dialog support requires an x64 or ARM64 host process and an available Shell view. Tree-only folder pickers and app-specific dialogs are outside this scope.
+Under **Dialog boxes**, choose which standard dialogs show pins and offer the pin command. **Open files**, **Save files**, and **Select folder** are enabled by default. **Pinned item indicator** also controls the pushpin in supported dialogs. Dialog support requires an x64 or ARM64 host process and an available Shell view. Tree-only folder pickers and app-specific dialogs are outside this scope.
 
 If the pin commands are missing from a File Explorer window that was already open when the mod was enabled or updated, reopen that window.
 

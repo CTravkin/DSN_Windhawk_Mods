@@ -7,7 +7,7 @@
 // @description:de-DE Heftet Dateien und Ordner im Datei-Explorer und in Standard-Dateidialogen an
 // @description:pt-BR Fixa arquivos e pastas no Explorador de Arquivos e nas caixas de diálogo de arquivo padrão
 // @description:zh-CN 在文件资源管理器和标准文件对话框中固定文件和文件夹
-// @version         1.2.2
+// @version         1.2.5
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -20,7 +20,7 @@
 // @architecture    x86-64
 // @compilerOptions -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -luuid -lgdi32 -lcomctl32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 36
+// Build: 39
 
 // ==WindhawkModReadme==
 /*
@@ -56,7 +56,7 @@ Pins are stored separately for each Windows account. Uninstalling the mod remove
 
 In Windhawk, open the mod's **Settings** and find **Show elements** to control these options independently. All three are enabled by default.
 
-Under **Dialog boxes**, choose which standard dialogs show pins and offer the pin command. **Open files**, **Save files**, and **Select folder** are enabled by default. Dialog support requires an x64 or ARM64 host process and an available Shell view. Tree-only folder pickers and app-specific dialogs are outside this scope.
+Under **Dialog boxes**, choose which standard dialogs show pins and offer the pin command. **Open files**, **Save files**, and **Select folder** are enabled by default. **Pinned item indicator** also controls the pushpin in supported dialogs. Dialog support requires an x64 or ARM64 host process and an available Shell view. Tree-only folder pickers and app-specific dialogs are outside this scope.
 
 **After updating from 1.1.5**, display settings are reset to their defaults. Check them again if you had changed any.
 
@@ -1602,6 +1602,10 @@ HWND ExplorerFrameForPaint(HDC dc) {
     return frame && GetWindowThreadProcessId(frame, nullptr) == GetCurrentThreadId() ? frame : nullptr;
 }
 
+#ifndef EXPLORER_ITEM_PINS_TEST
+HWND DialogViewForPaint(HDC dc);
+#endif
+
 struct IndicatorRetry {
     ULONGLONG time = 0;
     unsigned redraws = 0;
@@ -1612,7 +1616,11 @@ struct IndicatorRetry {
         time = now + (requestRedraw ? delay : 1000);
         if (!requestRedraw) return;
         ++redraws;
-        if (const auto frame = ExplorerFrameForPaint(dc)) {
+        auto frame = ExplorerFrameForPaint(dc);
+#ifndef EXPLORER_ITEM_PINS_TEST
+        if (!frame) frame = DialogViewForPaint(dc);
+#endif
+        if (frame) {
             const auto thread = GetCurrentThreadId();
             QueueModuleWork([frame, thread] {
                 Sleep(delay);
@@ -2881,9 +2889,12 @@ ModSettings ReadSettings() {
 }
 
 struct DialogScope;
+void AttachClassicDialogIndicator(DialogScope& dialog, HWND view);
+void DetachClassicDialogIndicator(DialogScope& dialog) noexcept;
 struct DialogView {
     IUnknown* folder;
     fs::path path;
+    HWND window;
 };
 
 std::mutex dialogViewsMutex;
@@ -2903,6 +2914,7 @@ struct DialogScope {
     DialogScope& operator=(const DialogScope&) = delete;
     ~DialogScope() {
         if (timer) KillTimer(nullptr, timer);
+        DetachClassicDialogIndicator(*this);
         const std::scoped_lock lock(dialogViewsMutex);
         dialogViews.erase(this);
         currentDialog = previous;
@@ -2956,10 +2968,28 @@ struct DialogScope {
     DialogScope* previous;
     UINT_PTR timer{};
     HWND lastView{};
+    HWND classicIndicatorView{};
     std::wstring lastFolder;
     PinNamesSnapshot lastPins;
+    ComPtr<IFolderView2> lastFolderView;
+    ComPtr<IShellFolder> lastShellFolder;
     bool updating{};
 };
+
+HWND DialogViewForPaint(HDC dc) {
+    if (!currentDialog || !currentDialog->Enabled() || !currentDialog->lastView) return nullptr;
+    const auto view = currentDialog->lastView;
+    if (const auto target = WindowFromDC(dc); target && target != view && !IsChild(view, target)) return nullptr;
+    return view;
+}
+
+void RedrawDialogItemIcons() {
+    const std::scoped_lock lock(dialogViewsMutex);
+    for (const auto& [scope, view] : dialogViews) {
+        if (scope->Enabled() && WindowHasClass(view.window, L"SHELLDLL_DefView"))
+            RedrawWindow(view.window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+    }
+}
 
 void DialogScope::Update() noexcept try {
     if (updating || !nativePinStore) return;
@@ -2986,22 +3016,30 @@ void DialogScope::Update() noexcept try {
         FAILED(folder.As(&identity)) || FAILED(folder.As(&persisted))) return;
     const auto path = FileSystemFolderPath(*persisted.Get());
     if (!path) {
-        const std::scoped_lock lock(dialogViewsMutex);
-        dialogViews.erase(this);
+        {
+            const std::scoped_lock lock(dialogViewsMutex);
+            dialogViews.erase(this);
+        }
         lastView = nullptr;
         lastFolder.clear();
         lastPins.reset();
+        lastFolderView.Reset();
+        lastShellFolder.Reset();
+        DetachClassicDialogIndicator(*this);
         return;
     }
     const auto key = FolderKey(*path);
     {
         const std::scoped_lock lock(dialogViewsMutex);
         const auto tracked = dialogViews.find(this);
-        if (tracked == dialogViews.end() || tracked->second.folder != identity.Get() ||
+        if (tracked == dialogViews.end() || tracked->second.folder != identity.Get() || tracked->second.window != viewWindow ||
             CompareNames(tracked->second.path.native(), key) != CSTR_EQUAL) {
-            dialogViews.insert_or_assign(this, DialogView{identity.Get(), fs::path(key)});
+            dialogViews.insert_or_assign(this, DialogView{identity.Get(), fs::path(key), viewWindow});
         }
     }
+    lastFolderView = folderView;
+    lastShellFolder = folder;
+    AttachClassicDialogIndicator(*this, viewWindow);
     const auto pins = Enabled() ? indicatorPins.Snapshot(*nativePinStore, *path) : PinNamesSnapshot{};
     const bool sameView = lastView == viewWindow && CompareNames(lastFolder, key) == CSTR_EQUAL;
     if (sameView && (lastPins == pins || (lastPins && pins && *lastPins == *pins))) return;
@@ -3013,6 +3051,7 @@ void DialogScope::Update() noexcept try {
         updating = true;
         view->Refresh();
         updating = false;
+        RedrawWindow(viewWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
     }
 } catch (...) { updating = false; }
 
@@ -3107,6 +3146,126 @@ UINT ShowClassicMenuHook(HMENU menu, HWND owner, POINT point, bool first, bool s
         });
     } catch (...) {}
     return 0;
+}
+
+RECT DialogShortcutBounds(const RECT& icon) {
+    const LONG height = icon.bottom - icon.top;
+    const LONG width = icon.right - icon.left;
+    const LONG size = MulDiv(std::min(width, height), 5, 12);
+    return {0, height - size, size, height};
+}
+
+void DrawClassicDialogPin(const NMLVCUSTOMDRAW& item, const DialogScope& dialog) {
+    if (!dialog.lastFolderView || !dialog.lastShellFolder || item.nmcd.dwItemSpec > INT_MAX) return;
+    const int row = static_cast<int>(item.nmcd.dwItemSpec);
+    PITEMID_CHILD raw{};
+    if (FAILED(dialog.lastFolderView->Item(row, &raw)) || !raw) return;
+    const std::unique_ptr<std::remove_pointer_t<PITEMID_CHILD>, decltype(&CoTaskMemFree)> child(raw, CoTaskMemFree);
+    STRRET itemName{};
+    if (FAILED(dialog.lastShellFolder->GetDisplayNameOf(child.get(), SHGDN_INFOLDER | SHGDN_FORPARSING, &itemName))) return;
+    PWSTR result{};
+    const auto converted = StrRetToStrW(&itemName, child.get(), &result);
+    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> name(result, CoTaskMemFree);
+    if (FAILED(converted) || !name || !dialog.lastPins->contains(LeafName(name.get()))) return;
+
+    const HWND list = item.nmcd.hdr.hwndFrom;
+    RECT icon{LVIR_ICON, 0, 0, 0};
+    if (!ListView_GetItemRect(list, row, &icon, LVIR_ICON) || IsRectEmpty(&icon)) return;
+    const auto mode = ListView_GetView(list);
+    const auto images = ListView_GetImageList(list, mode == LV_VIEW_ICON || mode == LV_VIEW_TILE ? LVSIL_NORMAL : LVSIL_SMALL);
+    int width{}, height{};
+    if (images && ImageList_GetIconSize(images, &width, &height)) {
+        if (height < icon.bottom - icon.top) {
+            icon.top += (icon.bottom - icon.top - height) / 2;
+            icon.bottom = icon.top + height;
+        }
+        if (width < icon.right - icon.left) {
+            icon.left += (icon.right - icon.left - width) / 2;
+            icon.right = icon.left + width;
+        }
+    }
+    DrawPinnedIndicator(item.nmcd.hdc, icon, DialogShortcutBounds(icon));
+}
+
+constexpr UINT_PTR classicDialogIndicatorId = 1;
+std::mutex classicDialogIndicatorMutex;
+std::set<HWND> classicDialogIndicatorWindows;
+
+LRESULT CALLBACK ClassicDialogIndicatorSubclass(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+                                                UINT_PTR, DWORD_PTR data) {
+    auto& dialog = *reinterpret_cast<DialogScope*>(data);
+    if (message == WM_NCDESTROY ||
+        (message == CommandUiMessage() && wParam == static_cast<WPARAM>(CommandUiOperation::Remove))) {
+        DetachClassicDialogIndicator(dialog);
+        if (message != WM_NCDESTROY) return 0;
+        return DefSubclassProc(window, message, wParam, lParam);
+    }
+
+    const auto result = DefSubclassProc(window, message, wParam, lParam);
+    if (message != WM_NOTIFY || !lParam || currentDialog != &dialog || window != dialog.classicIndicatorView ||
+        !dialog.Enabled() || !indicatorEnabled.load(std::memory_order_relaxed) ||
+        !dialog.lastPins || dialog.lastPins->empty()) return result;
+    const auto& notification = *reinterpret_cast<const NMHDR*>(lParam);
+    if (notification.code != NM_CUSTOMDRAW || !WindowHasClass(notification.hwndFrom, L"SysListView32")) return result;
+    const auto& drawing = *reinterpret_cast<const NMLVCUSTOMDRAW*>(lParam);
+    switch (drawing.nmcd.dwDrawStage) {
+        case CDDS_PREPAINT: return result | CDRF_NOTIFYITEMDRAW;
+        case CDDS_ITEMPREPAINT: return result | CDRF_NOTIFYPOSTPAINT;
+        case CDDS_ITEMPOSTPAINT:
+            try { DrawClassicDialogPin(drawing, dialog); } catch (...) {}
+            break;
+    }
+    return result;
+}
+
+void DetachClassicDialogIndicator(DialogScope& dialog) noexcept {
+    const HWND view = std::exchange(dialog.classicIndicatorView, nullptr);
+    if (!view) return;
+    RemoveWindowSubclass(view, ClassicDialogIndicatorSubclass, classicDialogIndicatorId);
+    const std::scoped_lock lock(classicDialogIndicatorMutex);
+    classicDialogIndicatorWindows.erase(view);
+}
+
+void AttachClassicDialogIndicator(DialogScope& dialog, HWND view) {
+    if (dialog.classicIndicatorView == view) return;
+    DetachClassicDialogIndicator(dialog);
+    if (!dialog.Enabled() || !indicatorEnabled.load(std::memory_order_relaxed) ||
+        !WindowHasClass(view, L"SHELLDLL_DefView") || !FindWindowExW(view, nullptr, L"SysListView32", nullptr) ||
+        !CommandUiMessage()) return;
+    const std::scoped_lock lock(classicDialogIndicatorMutex);
+    if (!indicatorEnabled.load(std::memory_order_relaxed)) return;
+    const auto [entry, added] = classicDialogIndicatorWindows.insert(view);
+    if (!added) return;
+    if (!SetWindowSubclass(view, ClassicDialogIndicatorSubclass, classicDialogIndicatorId,
+                           reinterpret_cast<DWORD_PTR>(&dialog))) {
+        classicDialogIndicatorWindows.erase(entry);
+        return;
+    }
+    dialog.classicIndicatorView = view;
+}
+
+void StopClassicDialogIndicators() noexcept try {
+    std::vector<HWND> windows;
+    {
+        const std::scoped_lock lock(classicDialogIndicatorMutex);
+        windows.assign(classicDialogIndicatorWindows.begin(), classicDialogIndicatorWindows.end());
+    }
+    const auto deadline = GetTickCount64() + 1000;
+    for (const auto view : windows) {
+        const auto now = GetTickCount64();
+        if (now >= deadline) break;
+        SendMessageTimeoutW(view, CommandUiMessage(), static_cast<WPARAM>(CommandUiOperation::Remove), 0,
+                            SMTO_ABORTIFHUNG | SMTO_BLOCK, static_cast<UINT>(std::min<ULONGLONG>(100, deadline - now)), nullptr);
+    }
+    const std::scoped_lock lock(classicDialogIndicatorMutex);
+    if (classicDialogIndicatorWindows.empty()) return;
+    HMODULE retained{};
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                       reinterpret_cast<PCWSTR>(ClassicDialogIndicatorSubclass), &retained);
+} catch (...) {
+    HMODULE retained{};
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                       reinterpret_cast<PCWSTR>(ClassicDialogIndicatorSubclass), &retained);
 }
 
 bool HookDialogViews(HMODULE shell) {
@@ -3294,7 +3453,18 @@ HRESULT NativeImageHook(const unsigned char* image, HDC dc, const RECT* rect) {
         !indicatorEnabled.load(std::memory_order_relaxed)) return result;
     try {
         const auto source = nativeImageSources.Find(image);
-        if (source) DrawItemPin(*nativePinStore, indicatorPins, nativeImageMethods, *source, dc, *rect);
+        if (!source) return result;
+        if (!currentDialog) {
+            if (explorerProcess) DrawItemPin(*nativePinStore, indicatorPins, nativeImageMethods, *source, dc, *rect);
+        } else if (DialogViewForPaint(dc) && currentDialog->lastPins && !currentDialog->lastPins->empty()) {
+            const auto path = ItemImagePath(nativeImageMethods, *source);
+            if (path && CompareNames(FolderKey(path->parent_path()), currentDialog->lastFolder) == CSTR_EQUAL &&
+                currentDialog->lastPins->contains(path->filename().native())) {
+                auto shortcut = ShortcutOverlayBounds(nativeImageMethods, *source, dc, *rect);
+                if (IsRectEmpty(&shortcut)) shortcut = DialogShortcutBounds(*rect);
+                DrawPinnedIndicator(dc, *rect, shortcut);
+            }
+        }
     } catch (...) {
         // Keep the stock image when the item or its pin snapshot is unavailable.
     }
@@ -3352,7 +3522,7 @@ bool EnsureShellFeatures(bool initial) {
     ModuleHandle storage(LoadLibraryExW(L"Windows.Storage.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32), FreeLibrary);
     ModuleHandle shell(LoadLibraryExW(L"Shell32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32), FreeLibrary);
     const auto setGrouping = FindSetGrouping(shell.get());
-    const auto native = FindStorageFunctions(storage.get(), setGrouping, explorerProcess && settings.indicator);
+    const auto native = FindStorageFunctions(storage.get(), setGrouping, true);
     if (!native) {
         Wh_Log(L"Compatible sorting and grouping functions are unavailable");
         return FALSE;
@@ -3384,10 +3554,7 @@ bool EnsureShellFeatures(bool initial) {
     if (!moduleWork.Start()) return FALSE;
     ownedStorage = storage.release();
     ownedShell = shell.release();
-    if (explorerProcess) {
-        indicatorHooksReady = HookNativeIndicator(*native);
-        indicatorEnabled.store(settings.indicator, std::memory_order_relaxed);
-    }
+    indicatorHooksReady = HookNativeIndicator(*native);
     const bool ready = HookDialogViews(ownedShell) && (initial || Wh_ApplyHookOperations());
     dialogShellReady = ready;
     if (!ready) Wh_Log(L"Compatible file dialog view or menu functions are unavailable");
@@ -3408,6 +3575,8 @@ void Wh_ModBeforeUninit() {
     using namespace explorer_item_pins;
     dialogApiActive = false;
     dialogKinds = 0;
+    indicatorEnabled = false;
+    StopClassicDialogIndicators();
     { const std::scoped_lock lock(shellHooksMutex, dialogHookMutex); }
     if (explorerProcess) BeginStopNativeCommands();
 }
@@ -3423,13 +3592,13 @@ void Wh_ModUninit() {
 BOOL Wh_ModSettingsChanged(BOOL* reload) {
     using namespace explorer_item_pins;
     const auto next = ReadSettings();
-    *reload = explorerProcess && (next.contextMenu != settings.contextMenu || next.commandBar != settings.commandBar ||
-                                  (next.indicator && !settings.indicator && !indicatorHooksReady));
+    *reload = explorerProcess && (next.contextMenu != settings.contextMenu || next.commandBar != settings.commandBar);
     if (!*reload) {
         dialogKinds = next.dialogs;
         settings = next;
-        if (explorerProcess && indicatorEnabled.exchange(next.indicator, std::memory_order_relaxed) != next.indicator) {
-            RedrawExplorerItemIcons();
+        if (indicatorEnabled.exchange(next.indicator, std::memory_order_relaxed) != next.indicator) {
+            if (explorerProcess) RedrawExplorerItemIcons();
+            RedrawDialogItemIcons();
         }
     }
     return TRUE;
@@ -3443,6 +3612,7 @@ BOOL Wh_ModInit() {
     explorerProcess = CompareNames(path.substr(path.find_last_of(L"\\/") + 1), L"explorer.exe") == CSTR_EQUAL;
     settings = ReadSettings();
     dialogKinds = settings.dialogs;
+    indicatorEnabled = settings.indicator;
     if (explorerProcess && !EnsureShellFeatures(true)) return FALSE;
     if (!PrepareFileDialogs() && !explorerProcess) return FALSE;
     if (explorerProcess) PrepareNativeCommands(settings.contextMenu, settings.commandBar);
