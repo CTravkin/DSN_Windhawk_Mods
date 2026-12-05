@@ -1,190 +1,354 @@
 #pragma once
 #include "common.h"
-#include <optional>
 namespace native {
-// Draw the same value over the panel for both wheel and thumb gestures.
-class VolumeToolTip {
-  C::Grid host_{nullptr};
-  C::Canvas overlay_{nullptr};
-  C::Border plate_{nullptr};
-  C::TextBlock label_{nullptr};
-  X::DispatcherTimer timer_{nullptr};
-  X::DispatcherTimer::Tick_revoker tick_;
-  X::FrameworkElement::Unloaded_revoker unloaded_;
-  X::FrameworkElement::LayoutUpdated_revoker layout_;
-  C::Slider slider_{nullptr};
-  std::optional<uint32_t> pointer_;
-
-  void Position() {
-    auto thumb = Named(slider_, L"HorizontalThumb");
-    auto anchor = thumb ? thumb : slider_.as<X::FrameworkElement>();
-    auto point = anchor.TransformToVisual(host_).TransformPoint(
-        {float(anchor.ActualWidth() / 2), 0});
-    plate_.Measure({INFINITY, INFINITY});
-    auto size = plate_.DesiredSize();
-    auto left = std::clamp(point.X - size.Width / 2, 0.f,
-                           std::max(0.f, float(host_.ActualWidth()) - size.Width));
-    auto top = std::max(0.f, point.Y - size.Height - 4);
-    auto previousLeft = C::Canvas::GetLeft(plate_);
-    auto previousTop = C::Canvas::GetTop(plate_);
-    if (!std::isfinite(previousLeft) || std::abs(previousLeft - left) > .25)
-      C::Canvas::SetLeft(plate_, left);
-    if (!std::isfinite(previousTop) || std::abs(previousTop - top) > .25)
-      C::Canvas::SetTop(plate_, top);
+namespace slider_tooltip {
+inline std::mutex ownersMutex;
+inline std::map<void *, size_t> owners;
+// Keys are IPointerEventHandler interface pointers, not IInspectable pointers.
+// Each helper pins the original Windows delegate until its entry is removed.
+inline std::map<void *, size_t> enteredHandlers;
+inline thread_local bool immediate = false;
+using AddEntered = HRESULT(WINAPI *)(void *, void *, winrt::event_token *);
+using InvokeEntered = HRESULT(WINAPI *)(void *, void *, void *);
+using Parameters = decltype(&SystemParametersInfoW);
+inline AddEntered originalAdd = nullptr;
+inline InvokeEntered originalInvoke = nullptr;
+inline Parameters originalParameters = nullptr;
+inline void *addTarget = nullptr, *invokeTarget = nullptr;
+inline std::mutex installMutex;
+inline bool baseAttempted = false, baseReady = false, invokeReady = false;
+struct ImmediateScope {
+  bool previous = immediate;
+  explicit ImmediateScope(bool enabled) { immediate = enabled; }
+  ~ImmediateScope() { immediate = previous; }
+};
+struct Capture {
+  void *owner;
+  X::Input::PointerEventHandler handler{nullptr};
+};
+inline thread_local Capture *capture = nullptr;
+inline bool WindowsTarget(void *address) {
+  HMODULE module = nullptr;
+  return address && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                          GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                      reinterpret_cast<LPCWSTR>(address), &module) &&
+         module == GetModuleHandleW(L"Windows.UI.Xaml.dll");
+}
+inline bool Owns(void *owner) noexcept {
+  if (!owner || stopping)
+    return false;
+  try {
+    winrt::com_ptr<::IUnknown> identity;
+    if (FAILED(static_cast<::IUnknown *>(owner)->QueryInterface(IID_IUnknown, identity.put_void())))
+      return false;
+    std::lock_guard lock(ownersMutex);
+    return owners.contains(identity.get());
+  } catch (...) {
+    return false;
   }
-
-public:
-  void Hide() noexcept {
-    pointer_.reset();
-    if (timer_)
-      try {
-        timer_.Stop();
-      } catch (...) {
-        Wh_Log(L"VolumeTooltipTimerStopError %08X", winrt::to_hresult());
-      }
-    unloaded_.revoke();
-    layout_.revoke();
-    slider_ = nullptr;
-    if (host_)
-      try {
-        uint32_t index;
-        if (host_.Children().IndexOf(overlay_, index))
-          host_.Children().RemoveAt(index);
-      } catch (...) {
-        Wh_Log(L"VolumeTooltipCloseError %08X", winrt::to_hresult());
-      }
-    host_ = nullptr;
+}
+inline BOOL WINAPI ParametersInfo(UINT action, UINT value, PVOID output, UINT flags) {
+  auto result = originalParameters(action, value, output, flags);
+  // Change only this query's result, never the system hover-time setting.
+  if (result && action == SPI_GETMOUSEHOVERTIME && output && immediate && !stopping)
+    *static_cast<UINT *>(output) = 0;
+  return result;
+}
+inline HRESULT WINAPI AddPointerEntered(void *self, void *handler, winrt::event_token *token) {
+  auto result = originalAdd(self, handler, token);
+  // Observe the native registration unchanged. Windows never receives a
+  // replacement COM delegate implemented in this mod.
+  if (SUCCEEDED(result) && capture && handler && !stopping)
+    try {
+      winrt::com_ptr<::IUnknown> identity;
+      if (SUCCEEDED(static_cast<::IUnknown *>(self)->QueryInterface(IID_IUnknown, identity.put_void())) &&
+          identity.get() == capture->owner && WindowsTarget((*static_cast<void ***>(handler))[3]))
+        winrt::copy_from_abi(capture->handler, handler);
+    } catch (...) {
+      // Registration already succeeded. Cosmetic capture failure is harmless.
+    }
+  return result;
+}
+inline HRESULT WINAPI InvokeNativeEntered(void *self, void *sender, void *args) {
+  bool registered = false, mouse = false;
+  {
+    std::lock_guard lock(ownersMutex);
+    registered = enteredHandlers.contains(self);
   }
-  void Show(X::FrameworkElement const &page, C::Slider const &slider, double value) {
-    if (!slider.XamlRoot())
+  if (registered && Owns(sender) && args)
+    try {
+      auto const &event = *reinterpret_cast<X::Input::PointerRoutedEventArgs const *>(&args);
+      auto pointer = event.Pointer();
+      mouse = pointer && pointer.PointerDeviceType() ==
+                             winrt::Windows::Devices::Input::PointerDeviceType::Mouse;
+    } catch (...) {
+    }
+  // The target may be shared by other native static pointer handlers. Nested
+  // foreign handlers must replace the scope with false, not inherit true.
+  ImmediateScope scope(mouse);
+  return originalInvoke(self, sender, args);
+}
+inline bool EnsureBaseHooks(X::FrameworkElement const &thumb) {
+  auto element = thumb.as<X::IUIElement>();
+  // Stable IUIElement WinRT ABI, including IUnknown and IInspectable methods.
+  auto target = (*reinterpret_cast<void ***>(winrt::get_abi(element)))[63];
+  std::lock_guard lock(installMutex);
+  if (stopping)
+    return false;
+  if (baseAttempted)
+    return baseReady && target == addTarget;
+  baseAttempted = true;
+  if (!WindowsTarget(target))
+    return false;
+  auto parameters = reinterpret_cast<Parameters>(
+      GetProcAddress(GetModuleHandleW(L"user32.dll"), "SystemParametersInfoW"));
+  if (!parameters)
+    return false;
+  addTarget = target;
+  baseReady = WindhawkUtils::SetFunctionHook(parameters, ParametersInfo, &originalParameters) &&
+              WindhawkUtils::SetFunctionHook(reinterpret_cast<AddEntered>(target),
+                                             AddPointerEntered, &originalAdd) &&
+              Wh_ApplyHookOperations();
+  return baseReady;
+}
+inline bool EnsureInvokeHook(X::Input::PointerEventHandler const &handler) {
+  auto target = (*reinterpret_cast<void ***>(winrt::get_abi(handler)))[3];
+  std::lock_guard lock(installMutex);
+  if (stopping || !baseReady)
+    return false;
+  if (invokeTarget)
+    return invokeReady && target == invokeTarget;
+  if (!WindowsTarget(target))
+    return false;
+  invokeTarget = target;
+  invokeReady = WindhawkUtils::SetFunctionHook(reinterpret_cast<InvokeEntered>(target),
+                                             InvokeNativeEntered, &originalInvoke) &&
+                Wh_ApplyHookOperations();
+  if (invokeReady)
+    Wh_Log(L"Native slider tooltip vtable hooks ready");
+  return invokeReady;
+}
+inline X::Input::PointerEventHandler CaptureRegisteredEntered(X::FrameworkElement const &thumb) {
+  auto identity = thumb.as<::IUnknown>();
+  auto original = C::ToolTipService::GetToolTip(thumb);
+  Capture current{identity.get()};
+  struct Scope {
+    Capture *previous = capture;
+    explicit Scope(Capture &value) { capture = &value; }
+    ~Scope() { capture = previous; }
+  };
+  {
+    Scope scope(current);
+    Journal attached;
+    auto property = C::ToolTipService::ToolTipProperty();
+    attached.Save(thumb, property);
+    // Restore the exact local value or binding, not merely its current value.
+    // This re-registers the same Windows-owned tooltip and native callbacks.
+    C::ToolTipService::SetToolTip(thumb, nullptr);
+    attached.Restore();
+  }
+  if (C::ToolTipService::GetToolTip(thumb) != original)
+    return nullptr;
+  return current.handler;
+}
+inline X::Input::PointerEventHandler CaptureNativeEntered(X::FrameworkElement const &thumb) {
+  if (!EnsureBaseHooks(thumb))
+    return nullptr;
+  auto handler = CaptureRegisteredEntered(thumb);
+  return handler && EnsureInvokeHook(handler) ? handler : nullptr;
+}
+} // namespace slider_tooltip
+
+// Keep the tooltip owned by the native thumb: its template, value binding and
+// opening/closing animations remain under Windows control.
+struct NativeSliderToolTip : std::enable_shared_from_this<NativeSliderToolTip> {
+  winrt::weak_ref<C::Slider> slider;
+  C::ToolTip tip{nullptr};
+  winrt::weak_ref<X::FrameworkElement> thumbElement;
+  winrt::com_ptr<::IUnknown> thumbIdentity;
+  X::Input::PointerEventHandler nativeEntered{nullptr};
+  Journal properties;
+  Journal background;
+  X::FrameworkElement::Loaded_revoker loaded;
+  X::FrameworkElement::LayoutUpdated_revoker layout;
+  C::ToolTip::Opened_revoker opened;
+  X::FrameworkElement::ActualThemeChanged_revoker themeChanged;
+  bool stopped = false, refreshing = false;
+  explicit NativeSliderToolTip(C::Slider const &owner) : slider(winrt::make_weak(owner)) {}
+  void Material() {
+    if (stopped || !tip)
       return;
-    if (!overlay_) {
-      overlay_ = C::Canvas();
-      overlay_.IsHitTestVisible(false);
-      C::Canvas::SetZIndex(overlay_, 100);
-      plate_ = C::Border();
-      plate_.IsHitTestVisible(false);
-      plate_.CornerRadius({4, 4, 4, 4});
-      plate_.Padding({8, 4, 8, 4});
-      plate_.BorderThickness({1, 1, 1, 1});
-      label_ = C::TextBlock();
-      label_.FontSize(12);
-      plate_.Child(label_);
-      overlay_.Children().Append(plate_);
-    }
-    if (slider_ != slider) {
-      Hide();
-      C::Grid host{nullptr};
-      for (auto ancestor = Parent(slider); ancestor; ancestor = Parent(ancestor)) {
-        if (auto grid = ancestor.try_as<C::Grid>())
-          host = grid;
-        if (ancestor == page)
-          break;
-      }
-      if (!host)
-        return;
-      host_ = host;
-      C::Grid::SetRowSpan(overlay_, std::max(1u, host_.RowDefinitions().Size()));
-      C::Grid::SetColumnSpan(overlay_, std::max(1u, host_.ColumnDefinitions().Size()));
-      host_.Children().Append(overlay_);
-      slider_ = slider;
-      unloaded_ = slider.Unloaded(winrt::auto_revoke, [this](auto &&, auto &&) { Hide(); });
-      layout_ = slider.LayoutUpdated(winrt::auto_revoke, [this](auto &&, auto &&) {
-        try {
-          if (slider_ && host_)
-            Position();
-        } catch (...) {
-          Hide();
-        }
-      });
-      const auto dark = DarkTheme(slider);
-      const auto themedBrush = [&](PCWSTR key, uint8_t shade) {
-        auto brush = Resource(slider, key).try_as<M::Brush>();
-        if (!brush)
-          brush = M::SolidColorBrush(winrt::Windows::UI::Color{255, shade, shade, shade});
-        return brush;
-      };
-      plate_.Background(themedBrush(L"ToolTipBackground", dark ? 44 : 250));
-      plate_.BorderBrush(themedBrush(L"ToolTipBorderBrush", dark ? 85 : 220));
-      label_.Foreground(themedBrush(L"ToolTipForeground", dark ? 255 : 26));
-    }
-    auto content = std::to_wstring(std::lround(value));
-    if (auto converter = slider.ThumbToolTipValueConverter())
-      try {
-        if (auto converted = converter.Convert(winrt::box_value(value),
-                                               winrt::xaml_typename<winrt::hstring>(), nullptr,
-                                               L""))
-          if (auto convertedText = String(converted); !convertedText.empty())
-            content = std::move(convertedText);
-      } catch (...) {
-      }
-    label_.Text(content);
-    Position();
-    if (!timer_) {
-      timer_ = X::DispatcherTimer();
-      timer_.Interval(std::chrono::milliseconds(900));
-      tick_ = timer_.Tick(winrt::auto_revoke, [this](auto &&, auto &&) { Hide(); });
-    }
-    timer_.Stop();
-    if (!pointer_)
-      timer_.Start();
+    // Resolve the original theme value again, including high-contrast brushes.
+    background.Restore();
+    auto source = tip.Background().try_as<M::AcrylicBrush>();
+    if (!source)
+      return;
+    // Theme brushes can be shared across islands/popups. Each tooltip owns its
+    // copy; change only the backdrop source and keep Windows' tint/fallback.
+    M::AcrylicBrush brush;
+    brush.TintColor(source.TintColor());
+    brush.TintOpacity(source.TintOpacity());
+    brush.TintLuminosityOpacity(source.TintLuminosityOpacity());
+    brush.FallbackColor(source.FallbackColor());
+    brush.AlwaysUseFallback(source.AlwaysUseFallback());
+    brush.Opacity(source.Opacity());
+    brush.BackgroundSource(M::AcrylicBackgroundSource::HostBackdrop);
+    background.Save(tip, C::Control::BackgroundProperty());
+    tip.Background(brush);
   }
-  void Watch(X::FrameworkElement const &page, C::Slider const &slider, Journal &journal,
-             std::vector<std::function<void()>> &revoke) {
-    auto listen = [&](X::RoutedEvent const &event, X::Input::PointerEventHandler const &callback) {
-      auto handler = winrt::box_value(callback);
-      slider.AddHandler(event, handler, true);
-      revoke.push_back([slider, event, handler] { slider.RemoveHandler(event, handler); });
-    };
-    auto weakPage = winrt::make_weak(page);
-    listen(X::UIElement::PointerPressedEvent(),
-           [this, weakPage](IInspectable const &sender, X::Input::PointerRoutedEventArgs const &args) {
-             try {
-               auto slider = sender.as<C::Slider>();
-               auto point = args.GetCurrentPoint(slider);
-               if (!slider.IsEnabled() || !point.Properties().IsLeftButtonPressed())
-                 return;
-               if (auto page = weakPage.get()) {
-                 Show(page, slider, slider.Value());
-                 if (slider_ == slider) {
-                   pointer_ = point.PointerId();
-                   timer_.Stop();
-                 }
-               }
-             } catch (...) {
-               Hide();
-             }
-           });
-    X::Input::PointerEventHandler finish =
-        [this](IInspectable const &sender, X::Input::PointerRoutedEventArgs const &args) {
+  void Fit() {
+    if (stopped || !tip)
+      return;
+    properties.Save(tip, C::Control::FontSizeProperty());
+    properties.Save(tip, C::Control::PaddingProperty());
+    properties.Save(tip, C::ToolTip::VerticalOffsetProperty());
+    tip.FontSize(12);
+    tip.Padding({6, 2, 6, 2});
+    // A non-local offset is replaced by the larger mouse/touch default.
+    // Keep a small gap above the thumb, below the larger system default.
+    tip.VerticalOffset(4);
+    // Slider supplies its own TextBlock with a local font size, so changing
+    // ToolTip.FontSize alone does not resize the displayed value.
+    if (auto text = tip.Content().try_as<C::TextBlock>()) {
+      properties.Save(text, C::TextBlock::FontSizeProperty());
+      text.FontSize(12);
+    }
+    Material();
+  }
+  void Detach() {
+    opened.revoke();
+    themeChanged.revoke();
+    if (nativeEntered) {
+      {
+        std::lock_guard lock(slider_tooltip::ownersMutex);
+        auto it = slider_tooltip::enteredHandlers.find(winrt::get_abi(nativeEntered));
+        if (it != slider_tooltip::enteredHandlers.end() && --it->second == 0)
+          slider_tooltip::enteredHandlers.erase(it);
+      }
+      nativeEntered = nullptr;
+    }
+    if (thumbIdentity) {
+      {
+        std::lock_guard lock(slider_tooltip::ownersMutex);
+        auto it = slider_tooltip::owners.find(thumbIdentity.get());
+        if (it != slider_tooltip::owners.end() && --it->second == 0)
+          slider_tooltip::owners.erase(it);
+      }
+      thumbIdentity = nullptr;
+    }
+    background.Restore();
+    properties.Restore();
+    tip = nullptr;
+    thumbElement = {};
+  }
+  void CheckTemplate() {
+    if (stopped)
+      return;
+    auto owner = slider.get();
+    if (!owner || !owner.IsLoaded())
+      return;
+    auto thumb = thumbElement.get();
+    if (!thumb || !thumb.IsLoaded() || C::ToolTipService::GetToolTip(thumb) != tip)
+      Refresh();
+  }
+  void Refresh() {
+    if (stopped || refreshing)
+      return;
+    refreshing = true;
+    struct Reset {
+      bool &value;
+      ~Reset() { value = false; }
+    } reset{refreshing};
+    auto owner = slider.get();
+    if (!owner)
+      return;
+    auto thumb = Named(owner, L"HorizontalThumb");
+    auto next = thumb ? C::ToolTipService::GetToolTip(thumb).try_as<C::ToolTip>() : nullptr;
+    winrt::com_ptr<::IUnknown> nextIdentity;
+    if (next)
+      nextIdentity = thumb.as<::IUnknown>();
+    if (tip != next || thumbIdentity != nextIdentity) {
+      Detach();
+      tip = next;
+      if (tip) {
+        thumbIdentity = std::move(nextIdentity);
+        {
+          std::lock_guard lock(slider_tooltip::ownersMutex);
+          ++slider_tooltip::owners[thumbIdentity.get()];
+        }
+        try {
+          nativeEntered = slider_tooltip::CaptureNativeEntered(thumb);
+        } catch (...) {
+          Wh_Log(L"Native slider tooltip hover setup: %08X", winrt::to_hresult());
+        }
+        if (stopped)
+          return;
+        if (nativeEntered) {
+          std::lock_guard lock(slider_tooltip::ownersMutex);
+          ++slider_tooltip::enteredHandlers[winrt::get_abi(nativeEntered)];
+        }
+        auto weak = weak_from_this();
+        opened = tip.Opened(winrt::auto_revoke, [weak](auto &&, auto &&) {
           try {
-            if (pointer_ && sender == slider_ && *pointer_ == args.Pointer().PointerId()) {
-              pointer_.reset();
-              timer_.Start();
-            }
+            if (auto self = weak.lock())
+              self->Fit();
           } catch (...) {
-            Hide();
-          }
-        };
-    listen(X::UIElement::PointerReleasedEvent(), finish);
-    listen(X::UIElement::PointerCanceledEvent(), finish);
-    listen(X::UIElement::PointerCaptureLostEvent(), finish);
-    auto changed = slider.ValueChanged(
-        winrt::auto_revoke, [this, weakPage](IInspectable const &sender, auto const &args) {
-          try {
-            if (pointer_ && sender == slider_)
-              if (auto page = weakPage.get())
-                Show(page, slider_, args.NewValue());
-          } catch (...) {
-            Hide();
+            Wh_Log(L"Native slider tooltip: %08X", winrt::to_hresult());
           }
         });
-    auto revoker = std::make_shared<decltype(changed)>(std::move(changed));
-    revoke.push_back([revoker] { revoker->revoke(); });
-    journal.Save(slider, C::Slider::IsThumbToolTipEnabledProperty());
-    slider.IsThumbToolTipEnabled(false);
+        themeChanged = tip.ActualThemeChanged(winrt::auto_revoke, [weak](auto &&, auto &&) {
+          try {
+            if (auto self = weak.lock())
+              self->Material();
+          } catch (...) {
+            Wh_Log(L"Native slider tooltip theme: %08X", winrt::to_hresult());
+          }
+        });
+      }
+    }
+    thumbElement = winrt::make_weak(thumb);
+    Fit();
   }
+  void Stop() {
+    if (stopped)
+      return;
+    stopped = true;
+    layout.revoke();
+    loaded.revoke();
+    Detach();
+    slider = {};
+  }
+  ~NativeSliderToolTip() { Stop(); }
 };
+
+// Keep this handle with the page's event revokers, independently of its
+// property journal: Abandon discards property undo but must stop callbacks.
+[[nodiscard]] inline std::shared_ptr<NativeSliderToolTip>
+UseNativeSliderToolTip(C::Slider const &slider, Journal &journal) {
+  journal.Save(slider, C::Slider::IsThumbToolTipEnabledProperty());
+  slider.IsThumbToolTipEnabled(true);
+  auto state = std::make_shared<NativeSliderToolTip>(slider);
+  auto weak = std::weak_ptr(state);
+  state->loaded = slider.Loaded(winrt::auto_revoke, [weak](auto &&, auto &&) {
+    try {
+      if (auto state = weak.lock())
+        state->Refresh();
+    } catch (...) {
+      Wh_Log(L"Native slider tooltip: %08X", winrt::to_hresult());
+    }
+  });
+  state->layout = slider.LayoutUpdated(winrt::auto_revoke, [weak](auto &&, auto &&) {
+    try {
+      if (auto state = weak.lock())
+        state->CheckTemplate();
+    } catch (...) {
+      Wh_Log(L"Native slider tooltip template: %08X", winrt::to_hresult());
+    }
+  });
+  slider.ApplyTemplate();
+  state->Refresh();
+  return state;
+}
 
 inline void ListenVolumeWheel(C::Slider const &slider, X::Input::PointerEventHandler const &callback,
                               std::vector<std::function<void()>> &revoke) {
