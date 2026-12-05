@@ -6,8 +6,7 @@ Explorer Item Pins закрепляет выбранные файлы и под�
 
 ## Функции
 
-| ![Темная тема с крупными значками и командой закрепления](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Explorer_Item_Pins/Assets/Screenshots/Dark_Large_Icons.png) | ![Светлая тема с командой открепления и подсказкой на панели инструментов](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Explorer_Item_Pins/Assets/Screenshots/Light_Small_Icons.png) |
-| :---: | :---: |
+[![Закрепления в Проводнике и файловых диалогах в темной и светлой темах](Assets/Screenshots/Overview.png)](Assets/Screenshots/Overview.png)
 
 - **Закрепление и открепление.** Команды доступны в современном и классическом контекстных меню, а также на панели команд Проводника.
 - **Файловые диалоги.** Закрепления из Проводника по умолчанию отображаются и в стандартных диалогах открытия и сохранения файлов, и в современном диалоге выбора папки.

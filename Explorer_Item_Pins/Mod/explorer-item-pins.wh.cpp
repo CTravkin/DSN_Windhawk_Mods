@@ -32,8 +32,7 @@ Explorer Item Pins keeps selected files and folders at the top of their parent f
 
 ## Features
 
-| ![Dark theme with large icons and the Pin command](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/716454d4deebcc0180353c60e481a0b68aee37c0/Explorer_Item_Pins/Assets/Screenshots/Dark_Large_Icons.png) | ![Light theme with the Unpin command and its toolbar tooltip](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/716454d4deebcc0180353c60e481a0b68aee37c0/Explorer_Item_Pins/Assets/Screenshots/Light_Small_Icons.png) |
-| :---: | :---: |
+![Explorer Item Pins in File Explorer and file dialogs in dark and light themes](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/4191b35942cb3ac0d5c3a9d446cb75cb624fb972/Explorer_Item_Pins/Assets/Screenshots/Overview.png)
 
 - **Pin and unpin.** Commands are available in the modern and classic context menus and on the File Explorer command bar.
 - **File dialogs.** File Explorer pins also appear by default in standard Open and Save dialogs and in the modern folder picker.
