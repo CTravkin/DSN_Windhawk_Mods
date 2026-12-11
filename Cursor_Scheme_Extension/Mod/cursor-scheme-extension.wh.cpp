@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.3.3
+// @version         1.3.4
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 50
+// Build: 51
 
 // ==WindhawkModReadme==
 /*
@@ -3062,8 +3062,9 @@ void RepairSystemSelector(SystemSelector& selector, const std::wstring& stockDir
                           bool restoring) {
     auto path = restoring ? std::wstring{} : SystemSelectorPath(selector.value);
     const auto stockPath = stockDirectory + selector.stockFile;
-    if (selector.applied.empty() &&
-        (path.empty() || CompareStringOrdinal(path.c_str(), -1, stockPath.c_str(), -1, TRUE) == CSTR_EQUAL)) {
+    const bool usesStockPath = !path.empty() &&
+        CompareStringOrdinal(path.c_str(), -1, stockPath.c_str(), -1, TRUE) == CSTR_EQUAL;
+    if (selector.applied.empty() && (path.empty() || usesStockPath)) {
         return;
     }
 
@@ -3103,7 +3104,7 @@ void RepairSystemSelector(SystemSelector& selector, const std::wstring& stockDir
         }
     }
 
-    if (path.empty()) {
+    if (path.empty() || (isStock && usesStockPath)) {
         if (!isStock) {
             LoadedSelectorCursor stock{LoadSystemSelectorFile(stockPath, width, height)};
             if (!stock.value ||

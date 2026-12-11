@@ -442,6 +442,45 @@ void SystemSelectorRepair() {
     simulateSystemSelector = false;
 }
 
+void SystemSelectorAeroReturn() {
+    simulateSystemSelector = true;
+    wchar_t windows[MAX_PATH];
+    if (!GetWindowsDirectoryW(windows, MAX_PATH)) {
+        Check(false, "Windows cursor directory is present");
+        return;
+    }
+    const std::wstring directory = std::wstring(windows) + L"\\Cursors\\";
+    const auto stockPath = directory + L"aero_pin.cur";
+    const auto customPath = directory + L"aero_link.cur";
+    SystemSelector selector{.id = 32671, .value = L"Pin", .stockFile = L"aero_pin.cur"};
+
+    simulatedSystemSelectorPath = customPath;
+    simulatedSystemSelector = LoadSystemSelectorFile(stockPath, 32, 32);
+    RepairSystemSelector(selector, directory, false);
+    Check(systemSelectorWrites == 1 && !selector.applied.empty(), "repair the custom scheme");
+
+    // Windows returned to Aero on its own, with no change to the mod setting.
+    simulatedSystemSelectorPath = directory + L"AERO_PIN.CUR";
+    if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
+    simulatedSystemSelector = LoadSystemSelectorFile(stockPath, 32, 32);
+    Check(simulatedSystemSelector != nullptr, "load the Aero cursor");
+    const auto fileLoads = systemSelectorFileLoads;
+    RepairSystemSelector(selector, directory, false);
+    const auto systemReads = systemSelectorReads;
+    RepairSystemSelector(selector, directory, false);
+    Check(selector.applied.empty() && systemSelectorReads == systemReads &&
+              systemSelectorFileLoads == fileLoads && systemSelectorWrites == 1,
+          "returning to Aero drops ownership and stops unnecessary cursor reads");
+
+    simulatedSystemSelectorPath = customPath;
+    RepairSystemSelector(selector, directory, false);
+    Check(systemSelectorWrites == 2 && !selector.applied.empty(), "repair the custom scheme again");
+
+    if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
+    simulatedSystemSelector = nullptr;
+    simulateSystemSelector = false;
+}
+
 void SystemSelectorWorkerCleanup() {
     simulateSystemSelector = true;
     wchar_t windows[MAX_PATH];
@@ -1559,6 +1598,7 @@ int main(int argc, char** argv) {
     else if (test == "host-reentrant") HostLookup(true);
     else if (test == "host-throttle") HostLookup(false);
     else if (test == "system-selector-repair") SystemSelectorRepair();
+    else if (test == "system-selector-aero-return") SystemSelectorAeroReturn();
     else if (test == "system-selector-worker-cleanup") SystemSelectorWorkerCleanup();
     else if (test == "pointer-transparency") PointerTransparency();
     else if (test == "pointer-transparency-color") PointerTransparencyColor();
