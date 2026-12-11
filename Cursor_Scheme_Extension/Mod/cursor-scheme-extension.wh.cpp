@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.3.1
+// @version         1.3.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 48
+// Build: 49
 
 // ==WindhawkModReadme==
 /*
@@ -2971,6 +2971,7 @@ bool WaitForTransparencyUpdate(const HANDLE* signals, DWORD count, DWORD wait) {
 
 constexpr wchar_t kSystemSelectorSetting[] = L"extras.fixLocationAndPerson";
 constexpr DWORD kSystemSelectorPollMs = 2000;
+constexpr ULONGLONG kSystemSelectorRetryMs = 30'000;
 
 struct SystemSelector {
     UINT id;
@@ -2981,6 +2982,7 @@ struct SystemSelector {
     std::wstring appliedPath;
     std::wstring lastAttemptPath;
     ULONGLONG nextAttempt = 0;
+    ULONGLONG nextStockAttempt = 0;
     int stockWidth = 0;
     int stockHeight = 0;
 };
@@ -3039,15 +3041,25 @@ HCURSOR LoadSystemSelectorFile(const std::wstring& path, int width, int height) 
 
 std::vector<CursorFrame> SystemSelectorFrames(HCURSOR cursor) {
     const auto frameInfo = CursorFrameInfo();
-    DWORD steps = 1;
+    if (!cursor || !frameInfo) {
+        return {};
+    }
+    DWORD steps = 0;
     DWORD rate = 0;
-    const auto first = frameInfo ? frameInfo(cursor, 0, 0, &rate, &steps) : cursor;
+    const auto first = frameInfo(cursor, 0, 0, &rate, &steps);
+    if (!first || !steps) {
+        return {};
+    }
     return ReadCursorSource(cursor, false, first, steps, frameInfo).frames;
+}
+
+bool IsStockSystemSelector(const std::vector<CursorFrame>& frames, const CursorImage& stock) {
+    return frames.size() == 1 && frames.front().image == stock;
 }
 
 void RepairSystemSelector(SystemSelector& selector, const std::wstring& stockDirectory,
                           bool restoring) {
-    const auto path = restoring ? std::wstring{} : SystemSelectorPath(selector.value);
+    auto path = restoring ? std::wstring{} : SystemSelectorPath(selector.value);
     if (path.empty() && selector.applied.empty()) {
         return;
     }
@@ -3061,17 +3073,24 @@ void RepairSystemSelector(SystemSelector& selector, const std::wstring& stockDir
     const int height = image->height;
     const auto stockPath = stockDirectory + selector.stockFile;
     if (width != selector.stockWidth || height != selector.stockHeight) {
-        const LoadedSelectorCursor stock{LoadSystemSelectorFile(stockPath, width, height)};
-        selector.stock = ReadCursor(stock.value, false, 256);
+        selector.stock.reset();
         selector.stockWidth = width;
         selector.stockHeight = height;
         selector.nextAttempt = 0;
+        selector.nextStockAttempt = 0;
+    }
+    const auto now = GetTickCount64();
+    if (!selector.stock && now >= selector.nextStockAttempt) {
+        selector.nextStockAttempt = now + kSystemSelectorRetryMs;
+        const LoadedSelectorCursor stock{LoadSystemSelectorFile(stockPath, width, height)};
+        selector.stock = ReadCursor(stock.value, false, 256);
     }
     if (!selector.stock) {
         return;
     }
 
-    const bool isStock = *image == *selector.stock;
+    const bool isStock = *image == *selector.stock &&
+                         IsStockSystemSelector(SystemSelectorFrames(system), *selector.stock);
     if (!isStock) {
         if (selector.applied.empty() || path == selector.appliedPath) {
             return;
@@ -3085,7 +3104,9 @@ void RepairSystemSelector(SystemSelector& selector, const std::wstring& stockDir
     if (path.empty()) {
         if (!isStock) {
             LoadedSelectorCursor stock{LoadSystemSelectorFile(stockPath, width, height)};
-            if (!stock.value || !stock.Apply(selector.id)) {
+            if (!stock.value ||
+                SystemSelectorFrames(LoadCursorW(nullptr, MAKEINTRESOURCEW(selector.id))) != selector.applied ||
+                !stock.Apply(selector.id)) {
                 return;
             }
         }
@@ -3094,27 +3115,37 @@ void RepairSystemSelector(SystemSelector& selector, const std::wstring& stockDir
         return;
     }
 
-    const auto now = GetTickCount64();
     if (path == selector.lastAttemptPath && now < selector.nextAttempt) {
         return;
     }
     selector.lastAttemptPath = path;
     // Back off for unreadable files and stock cursors already supplied by the scheme.
-    selector.nextAttempt = now + 30'000;
+    selector.nextAttempt = now + kSystemSelectorRetryMs;
     LoadedSelectorCursor desired{LoadSystemSelectorFile(path, width, height)};
     if (!desired.value) {
         return;
     }
     auto frames = SystemSelectorFrames(desired.value);
-    if (frames.empty() || (isStock && frames.size() == 1 && frames.front().image == *image)) {
+    if (frames.empty() || (isStock && IsStockSystemSelector(frames, *selector.stock))) {
         return;
     }
-    // The scheme can change while the cursor is being loaded.
-    if (SystemSelectorPath(selector.value) != path || !desired.Apply(selector.id)) {
+    // A scheme or a competing cursor can change while the file is being loaded.
+    if (SystemSelectorPath(selector.value) != path) {
+        selector.nextAttempt = 0;
+        return;
+    }
+    const auto current = SystemSelectorFrames(LoadCursorW(nullptr, MAKEINTRESOURCEW(selector.id)));
+    const bool canWrite = isStock ? IsStockSystemSelector(current, *selector.stock)
+                                  : current == selector.applied;
+    if (!canWrite) {
+        selector.nextAttempt = 0;
+        return;
+    }
+    if (!desired.Apply(selector.id)) {
         return;
     }
     selector.applied = std::move(frames);
-    selector.appliedPath = path;
+    selector.appliedPath = std::move(path);
     selector.nextAttempt = 0;
 }
 

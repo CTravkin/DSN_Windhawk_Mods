@@ -27,6 +27,8 @@ bool simulateSystemSelector;
 bool rejectSystemSelector;
 HCURSOR simulatedSystemSelector;
 std::wstring simulatedSystemSelectorPath;
+std::wstring systemSelectorLoadTrigger;
+HCURSOR pendingSystemSelector;
 unsigned systemSelectorWrites;
 
 LSTATUS WINAPI TestRegGetValue(HKEY key, PCWSTR subkey, PCWSTR value, DWORD flags,
@@ -44,6 +46,17 @@ LSTATUS WINAPI TestRegGetValue(HKEY key, PCWSTR subkey, PCWSTR value, DWORD flag
     }
     std::memcpy(buffer, simulatedSystemSelectorPath.c_str(), required);
     return ERROR_SUCCESS;
+}
+
+HANDLE WINAPI TestLoadImage(HINSTANCE module, LPCWSTR name, UINT type, int width,
+                            int height, UINT flags) {
+    if (pendingSystemSelector && (flags & LR_LOADFROMFILE) && name == systemSelectorLoadTrigger) {
+        if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
+        simulatedSystemSelector = pendingSystemSelector;
+        pendingSystemSelector = nullptr;
+        systemSelectorLoadTrigger.clear();
+    }
+    return LoadImageW(module, name, type, width, height, flags);
 }
 
 BOOL WINAPI TestSetSystemCursor(HCURSOR cursor, DWORD) {
@@ -242,6 +255,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #define GetAncestor TestGetAncestor
 #define GetCommandLineW TestCommandLine
 #define LoadCursorW TestLoadCursor
+#define LoadImageW TestLoadImage
 #define RegGetValueW TestRegGetValue
 #define SetSystemCursor TestSetSystemCursor
 #define GetIconInfo TestIconInfo
@@ -258,6 +272,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #undef GetIconInfo
 #undef GetIconInfoExW
 #undef LoadCursorW
+#undef LoadImageW
 #undef RegGetValueW
 #undef SetSystemCursor
 #undef GetCommandLineW
@@ -360,6 +375,50 @@ void SystemSelectorRepair() {
     simulatedSystemSelectorPath = directory + L"cursor-scheme-extension-test-missing.cur";
     RepairSystemSelector(selector, directory, false);
     Check(systemSelectorWrites == 5 && liveMatches(stockPath), "missing file leaves Aero");
+
+    simulatedSystemSelectorPath = configuredPath;
+    simulateLive(stockPath);
+    SystemSelector raced{.id = 32671, .value = L"Pin", .stockFile = L"aero_pin.cur"};
+    auto replaceWhileLoading = [&](const std::wstring& trigger) {
+        pendingSystemSelector = LoadSystemSelectorFile(foreignPath, 32, 32);
+        Check(pendingSystemSelector != nullptr, "load a competing system cursor");
+        systemSelectorLoadTrigger = trigger;
+    };
+    replaceWhileLoading(configuredPath);
+    RepairSystemSelector(raced, directory, false);
+    Check(systemSelectorWrites == 5 && !pendingSystemSelector && liveMatches(foreignPath),
+          "repair preserves another override applied while loading the replacement");
+
+    // An empty baseline cache at a known size is possible after a transient read failure.
+    raced.stock.reset();
+    raced.nextStockAttempt = 0;
+    simulateLive(stockPath);
+    RepairSystemSelector(raced, directory, false);
+    Check(systemSelectorWrites == 6 && liveMatches(configuredPath), "retry a missing Aero baseline");
+
+    replaceWhileLoading(stockPath);
+    RepairSystemSelector(raced, directory, true);
+    Check(systemSelectorWrites == 6 && !pendingSystemSelector && liveMatches(foreignPath),
+          "disable preserves another override applied while loading Aero");
+
+    const auto second = ReadCursor(simulatedSystemSelector, false);
+    Check(raced.stock && second, "read frames for an animation with an Aero first frame");
+    if (raced.stock && second) {
+        const CursorSource animation{.frames = {{*raced.stock, 4}, {*second, 4}}};
+        const HCURSOR foreignAnimation = MakeCursorSequence(animation, [](const CursorImage& image) {
+            return image;
+        });
+        if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
+        simulatedSystemSelector = foreignAnimation;
+        const auto frames = SystemSelectorFrames(foreignAnimation);
+        Check(ReadCursor(foreignAnimation, false) == raced.stock && frames.size() == 2 &&
+                  frames[1].image != frames[0].image,
+              "foreign animation starts with an exact Aero frame");
+        RepairSystemSelector(raced, directory, false);
+        Check(systemSelectorWrites == 6 && simulatedSystemSelector == foreignAnimation,
+              "keep a foreign animation whose first frame resembles Aero");
+    }
+    if (pendingSystemSelector) DestroyCursor(pendingSystemSelector);
     if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
     simulatedSystemSelector = nullptr;
     simulateSystemSelector = false;
