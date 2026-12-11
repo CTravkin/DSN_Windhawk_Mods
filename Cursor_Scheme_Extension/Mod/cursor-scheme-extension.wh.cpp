@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.3.0
+// @version         1.3.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 47
+// Build: 48
 
 // ==WindhawkModReadme==
 /*
@@ -525,24 +525,30 @@ Under **Application exclusions**, below the family switches, add one executable 
   $name: " "
 - extras:
   - fixLocationAndPerson: true
-    $name: "Fix Location Select and Person Select system-wide"
-    $name:ru-RU: "Исправлять указатели выбора места и человека во всей системе"
-    $name:es-ES: "Corregir los punteros de selección de ubicación y persona en todo el sistema"
-    $name:de-DE: "Zeiger für Positions- und Personenauswahl systemweit korrigieren"
-    $name:pt-BR: "Corrigir os ponteiros de seleção de local e pessoa em todo o sistema"
-    $name:zh-CN: "在整个系统中修复位置选择和人员选择指针"
-    $description: "Applies the files from the active Windows scheme when these two pointers fall back to Aero"
-    $description:ru-RU: "Применяет файлы активной схемы Windows, если для этих указателей Windows подставляет Aero"
-    $description:es-ES: "Aplica los archivos del esquema activo de Windows si estos dos punteros vuelven a Aero"
-    $description:de-DE: "Wendet die Dateien des aktiven Windows-Schemas an, wenn diese beiden Zeiger auf Aero zurückfallen"
-    $description:pt-BR: "Aplica os arquivos do esquema ativo do Windows quando esses dois ponteiros voltam ao Aero"
-    $description:zh-CN: "当这两种指针回退为 Aero 指针时，应用当前 Windows 方案中的文件"
+    $name: "Fix Location Select and Person Select pointers"
+    $name:ru-RU: "Исправление указателей Выбор расположения и Выбор человека"
+    $name:es-ES: "Corregir los punteros Seleccionar ubicación y Seleccionar persona"
+    $name:de-DE: "Zeiger für Standortauswahl und Personenauswahl korrigieren"
+    $name:pt-BR: "Corrigir os ponteiros Seleção de Localização e Seleção de Pessoa"
+    $name:zh-CN: "修复位置选择和个人选择指针"
+    $description: "Uses the files from the active pointer scheme when Windows substitutes the default Aero pointers"
+    $description:ru-RU: "Применение файлов активной схемы указателей, если Windows подставляет вместо них стандартные (Aero)"
+    $description:es-ES: "Usa los archivos del esquema de punteros activo cuando Windows los sustituye por los punteros predeterminados de Aero"
+    $description:de-DE: "Verwendet die Dateien des aktiven Zeigerschemas, wenn Windows stattdessen die Aero-Standardzeiger verwendet"
+    $description:pt-BR: "Usa os arquivos do esquema de ponteiros ativo quando o Windows os substitui pelos ponteiros padrão do Aero"
+    $description:zh-CN: "当 Windows 改用默认的 Aero 指针时，应用当前指针方案的文件"
   $name: "Extras"
   $name:ru-RU: "Дополнительно"
   $name:es-ES: "Opciones adicionales"
   $name:de-DE: "Zusätzliches"
   $name:pt-BR: "Opções adicionais"
   $name:zh-CN: "其他"
+  $description: "These options work independently of other settings"
+  $description:ru-RU: "Параметры работают независимо от других настроек"
+  $description:es-ES: "Estas opciones funcionan de forma independiente de los demás ajustes"
+  $description:de-DE: "Diese Optionen wirken unabhängig von den anderen Einstellungen"
+  $description:pt-BR: "Estas opções funcionam independentemente das outras configurações"
+  $description:zh-CN: "这些选项独立于其他设置"
 */
 // ==/WindhawkModSettings==
 
