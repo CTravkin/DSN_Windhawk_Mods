@@ -39,9 +39,13 @@ const expectedPointerTypes = ['normal', 'inputAndSelection', 'linksAndButtons', 
 for (const locale of locales) {
   const settings = parser.extractInitialSettings(source, locale);
   assert.equal(JSON.stringify(settings.map(x => x.key)),
-    JSON.stringify(['targets', 'cursors', 'smoothing', 'transparencyEnabled', 'transparency']));
+    JSON.stringify(['targets', 'cursors', 'smoothing', 'transparencyEnabled', 'transparency', 'extras']));
   const master = settings[3];
   const transparency = settings[4];
+  const extras = settings[5];
+  assert.equal(extras.value.length, 1);
+  assert.equal(extras.value[0].key, 'fixLocationAndPerson');
+  assert.equal(extras.value[0].value, true);
   assert.equal(master.value, false);
   assert(master.name && master.description);
   for (const [group, expected] of [[settings[0], expectedTargets], [settings[1], expectedCursors], [settings[2], expectedSmoothing],
@@ -89,7 +93,8 @@ function check(items) {
 }
 check(raw);
 const engine = parser.extractInitialSettingsForEngine(source);
-assert.equal(Object.keys(engine).length, 30);
+assert.equal(Object.keys(engine).length, 31);
+assert.equal(engine['extras.fixLocationAndPerson'], 1);
 assert(Object.hasOwn(engine, 'cursors.selectionArrows'));
 assert(!Object.hasOwn(engine, 'cursors.downSelection'));
 const transparencyDefaults = {

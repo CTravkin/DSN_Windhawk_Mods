@@ -28,6 +28,8 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 
 ### Additional features
 
+- **System cursor repair** applies the active scheme's Location Select and Person Select files when Windows falls back to Aero. The setting is under **Extras**, enabled by default, and applies to the whole user session while the mod runs in the Windows shell.
+
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
 

@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.2.15
+// @version         1.3.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 46
+// Build: 47
 
 // ==WindhawkModReadme==
 /*
@@ -50,6 +50,8 @@ Cursor artwork: Windows and Office by Microsoft, [W11 Concept](https://www.devia
 At the start of autoscroll, the pointer indicates vertical, horizontal, or both axes. Direction arrows use **Alternate select** (`Up`) from the Windows scheme, rotated to match the scrolling direction. Selection arrows use the same role. Transforms account for the pointer hotspot, and animated pointers retain their frame order and timing.
 
 ### Additional features
+
+- **System cursor repair** under **Extras** applies Location Select and Person Select from the active Windows scheme throughout the session when they fall back to Aero. It is enabled by default.
 
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
@@ -521,6 +523,26 @@ Under **Application exclusions**, below the family switches, add one executable 
     $name:pt-BR: "Tipos de ponteiro"
     $name:zh-CN: "指针类型"
   $name: " "
+- extras:
+  - fixLocationAndPerson: true
+    $name: "Fix Location Select and Person Select system-wide"
+    $name:ru-RU: "Исправлять указатели выбора места и человека во всей системе"
+    $name:es-ES: "Corregir los punteros de selección de ubicación y persona en todo el sistema"
+    $name:de-DE: "Zeiger für Positions- und Personenauswahl systemweit korrigieren"
+    $name:pt-BR: "Corrigir os ponteiros de seleção de local e pessoa em todo o sistema"
+    $name:zh-CN: "在整个系统中修复位置选择和人员选择指针"
+    $description: "Applies the files from the active Windows scheme when these two pointers fall back to Aero"
+    $description:ru-RU: "Применяет файлы активной схемы Windows, если для этих указателей Windows подставляет Aero"
+    $description:es-ES: "Aplica los archivos del esquema activo de Windows si estos dos punteros vuelven a Aero"
+    $description:de-DE: "Wendet die Dateien des aktiven Windows-Schemas an, wenn diese beiden Zeiger auf Aero zurückfallen"
+    $description:pt-BR: "Aplica os arquivos do esquema ativo do Windows quando esses dois ponteiros voltam ao Aero"
+    $description:zh-CN: "当这两种指针回退为 Aero 指针时，应用当前 Windows 方案中的文件"
+  $name: "Extras"
+  $name:ru-RU: "Дополнительно"
+  $name:es-ES: "Opciones adicionales"
+  $name:de-DE: "Zusätzliches"
+  $name:pt-BR: "Opções adicionais"
+  $name:zh-CN: "其他"
 */
 // ==/WindhawkModSettings==
 
@@ -2942,14 +2964,233 @@ bool WaitForTransparencyUpdate(const HANDLE* signals, DWORD count, DWORD wait) {
     }
 }
 
-DWORD WINAPI RunPointerTransparencyObserver(void*) {
-    DWORD shellPid = 0;
-    while (!GetWindowThreadProcessId(GetShellWindow(), &shellPid)) {
-        if (WaitForSingleObject(g_observerStop, 100) != WAIT_TIMEOUT) {
-            return 0;
+constexpr wchar_t kSystemSelectorSetting[] = L"extras.fixLocationAndPerson";
+constexpr DWORD kSystemSelectorPollMs = 2000;
+
+struct SystemSelector {
+    UINT id;
+    PCWSTR value;
+    PCWSTR stockFile;
+    std::optional<CursorImage> stock;
+    std::vector<CursorFrame> applied;
+    std::wstring appliedPath;
+    std::wstring lastAttemptPath;
+    ULONGLONG nextAttempt = 0;
+    int stockWidth = 0;
+    int stockHeight = 0;
+};
+
+struct LoadedSelectorCursor {
+    HCURSOR value;
+
+    ~LoadedSelectorCursor() {
+        if (value) {
+            DestroyCursor(value);
         }
     }
-    if (shellPid != GetCurrentProcessId()) {
+
+    bool Apply(UINT id) {
+        if (!SetSystemCursor(value, id)) {
+            Wh_Log(L"Could not set system cursor %u: %lu", id, GetLastError());
+            return false;
+        }
+        value = nullptr;
+        return true;
+    }
+};
+
+HANDLE g_systemSelectorStop;
+HANDLE g_systemSelectorThread;
+
+std::wstring SystemSelectorPath(PCWSTR value) {
+    // Get the expanded file name from the active scheme, not the saved presets.
+    std::wstring path(512, L'\0');
+    for (;;) {
+        DWORD bytes = static_cast<DWORD>(path.size() * sizeof(wchar_t));
+        const LSTATUS result = RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\Cursors", value,
+                                            RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                                            nullptr, path.data(), &bytes);
+        if (result == ERROR_SUCCESS && bytes >= sizeof(wchar_t)) {
+            path.resize(bytes / sizeof(wchar_t) - 1);
+            return path;
+        }
+        if (result != ERROR_MORE_DATA || bytes <= path.size() * sizeof(wchar_t) ||
+            bytes > 32768 * sizeof(wchar_t)) {
+            return {};
+        }
+        path.resize(bytes / sizeof(wchar_t));
+    }
+}
+
+HCURSOR LoadSystemSelectorFile(const std::wstring& path, int width, int height) {
+    // Keep ordinary network-share paths out of the shell worker.
+    if (path.size() < 3 || path[1] != L':' || path[2] != L'\\' ||
+        GetDriveTypeW(path.substr(0, 3).c_str()) != DRIVE_FIXED) {
+        return nullptr;
+    }
+    return static_cast<HCURSOR>(LoadImageW(nullptr, path.c_str(), IMAGE_CURSOR,
+                                          width, height, LR_LOADFROMFILE));
+}
+
+std::vector<CursorFrame> SystemSelectorFrames(HCURSOR cursor) {
+    const auto frameInfo = CursorFrameInfo();
+    DWORD steps = 1;
+    DWORD rate = 0;
+    const auto first = frameInfo ? frameInfo(cursor, 0, 0, &rate, &steps) : cursor;
+    return ReadCursorSource(cursor, false, first, steps, frameInfo).frames;
+}
+
+void RepairSystemSelector(SystemSelector& selector, const std::wstring& stockDirectory,
+                          bool restoring) {
+    const auto path = restoring ? std::wstring{} : SystemSelectorPath(selector.value);
+    if (path.empty() && selector.applied.empty()) {
+        return;
+    }
+
+    const auto system = LoadCursorW(nullptr, MAKEINTRESOURCEW(selector.id));
+    const auto image = ReadCursor(system, false, 256);
+    if (!image) {
+        return;
+    }
+    const int width = image->width;
+    const int height = image->height;
+    const auto stockPath = stockDirectory + selector.stockFile;
+    if (width != selector.stockWidth || height != selector.stockHeight) {
+        const LoadedSelectorCursor stock{LoadSystemSelectorFile(stockPath, width, height)};
+        selector.stock = ReadCursor(stock.value, false, 256);
+        selector.stockWidth = width;
+        selector.stockHeight = height;
+        selector.nextAttempt = 0;
+    }
+    if (!selector.stock) {
+        return;
+    }
+
+    const bool isStock = *image == *selector.stock;
+    if (!isStock) {
+        if (selector.applied.empty() || path == selector.appliedPath) {
+            return;
+        }
+        if (SystemSelectorFrames(system) != selector.applied) {
+            selector.applied.clear();
+            return;
+        }
+    }
+
+    if (path.empty()) {
+        if (!isStock) {
+            LoadedSelectorCursor stock{LoadSystemSelectorFile(stockPath, width, height)};
+            if (!stock.value || !stock.Apply(selector.id)) {
+                return;
+            }
+        }
+        selector.applied.clear();
+        selector.lastAttemptPath.clear();
+        return;
+    }
+
+    const auto now = GetTickCount64();
+    if (path == selector.lastAttemptPath && now < selector.nextAttempt) {
+        return;
+    }
+    selector.lastAttemptPath = path;
+    // Back off for unreadable files and stock cursors already supplied by the scheme.
+    selector.nextAttempt = now + 30'000;
+    LoadedSelectorCursor desired{LoadSystemSelectorFile(path, width, height)};
+    if (!desired.value) {
+        return;
+    }
+    auto frames = SystemSelectorFrames(desired.value);
+    if (frames.empty() || (isStock && frames.size() == 1 && frames.front().image == *image)) {
+        return;
+    }
+    // The scheme can change while the cursor is being loaded.
+    if (SystemSelectorPath(selector.value) != path || !desired.Apply(selector.id)) {
+        return;
+    }
+    selector.applied = std::move(frames);
+    selector.appliedPath = path;
+    selector.nextAttempt = 0;
+}
+
+bool WaitForLocalShell(HANDLE stop) {
+    DWORD shellPid = 0;
+    while (!GetWindowThreadProcessId(GetShellWindow(), &shellPid)) {
+        if (WaitForSingleObject(stop, 100) != WAIT_TIMEOUT) {
+            return false;
+        }
+    }
+    return shellPid == GetCurrentProcessId();
+}
+
+DWORD WINAPI RunSystemSelectorRepair(void*) {
+    if (!WaitForLocalShell(g_systemSelectorStop)) {
+        return 0;
+    }
+    wchar_t windowsDir[MAX_PATH];
+    const UINT length = GetWindowsDirectoryW(windowsDir, ARRAYSIZE(windowsDir));
+    if (!length || length >= ARRAYSIZE(windowsDir)) {
+        return 0;
+    }
+    std::array selectors = {
+        SystemSelector{.id = 32671, .value = L"Pin", .stockFile = L"aero_pin.cur"},
+        SystemSelector{.id = 32672, .value = L"Person", .stockFile = L"aero_person.cur"},
+    };
+    try {
+        const auto stockDirectory = std::wstring(windowsDir, length) + L"\\Cursors\\";
+        // SPI_SETCURSORS can reset a cursor without a broadcast or a registry write.
+        while (WaitForSingleObject(g_systemSelectorStop, 0) == WAIT_TIMEOUT) {
+            for (auto& selector : selectors) {
+                RepairSystemSelector(selector, stockDirectory, false);
+            }
+            if (WaitForSingleObject(g_systemSelectorStop, kSystemSelectorPollMs) != WAIT_TIMEOUT) {
+                break;
+            }
+        }
+        for (auto& selector : selectors) {
+            RepairSystemSelector(selector, stockDirectory, true);
+        }
+    } catch (...) {
+        Wh_Log(L"System cursor repair worker failed");
+    }
+    return 0;
+}
+
+void UpdateSystemSelectorRepair(bool unloading = false) {
+    if (!HasModuleName(ProcessImagePath(GetCurrentProcess()), L"explorer.exe")) {
+        return;
+    }
+    std::lock_guard lock(g_observerMutex);
+    if (!unloading && Wh_GetIntSetting(kSystemSelectorSetting)) {
+        {
+            std::lock_guard stateLock(g_mutex);
+            if (g_stopping) {
+                return;
+            }
+        }
+        if (g_systemSelectorThread) {
+            return;
+        }
+        g_systemSelectorStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (g_systemSelectorStop) {
+            g_systemSelectorThread =
+                CreateThread(nullptr, 0, RunSystemSelectorRepair, nullptr, 0, nullptr);
+            if (!g_systemSelectorThread) {
+                CloseHandle(g_systemSelectorStop);
+                g_systemSelectorStop = nullptr;
+            }
+        }
+    } else if (g_systemSelectorThread) {
+        SetEvent(g_systemSelectorStop);
+        WaitForSingleObject(g_systemSelectorThread, INFINITE);
+        CloseHandle(g_systemSelectorThread);
+        CloseHandle(g_systemSelectorStop);
+        g_systemSelectorThread = g_systemSelectorStop = nullptr;
+    }
+}
+
+DWORD WINAPI RunPointerTransparencyObserver(void*) {
+    if (!WaitForLocalShell(g_observerStop)) {
         return 0;
     }
     MSG message;
@@ -3206,11 +3447,13 @@ BOOL Wh_ModInit() {
 
 void Wh_ModAfterInit() {
     UpdatePointerTransparencyObserver();
+    UpdateSystemSelectorRepair();
 }
 
 void Wh_ModSettingsChanged() {
     UpdateSettings();
     UpdatePointerTransparencyObserver();
+    UpdateSystemSelectorRepair();
     if (!CurrentPointerTransparencySettings().HasEffect() || g_processExcluded.load()) {
         ResetPointerTransparency();
     }
@@ -3227,6 +3470,7 @@ void Wh_ModBeforeUninit() {
         std::lock_guard lock(g_observerMutex);
         StopPointerTransparencyObserver();
     }
+    UpdateSystemSelectorRepair(true);
     ResetPointerTransparency();
 }
 
