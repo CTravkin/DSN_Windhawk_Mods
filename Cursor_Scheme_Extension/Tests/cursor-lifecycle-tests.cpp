@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include <future>
+#include <new>
 #include <string>
 
 HCURSOR WINAPI ObservedSetCursor(HCURSOR cursor);
@@ -30,10 +31,17 @@ std::wstring simulatedSystemSelectorPath;
 std::wstring systemSelectorLoadTrigger;
 HCURSOR pendingSystemSelector;
 unsigned systemSelectorWrites;
+unsigned systemSelectorReads;
+unsigned systemSelectorFileLoads;
+bool throwOnPersonSelectorRead;
 
 LSTATUS WINAPI TestRegGetValue(HKEY key, PCWSTR subkey, PCWSTR value, DWORD flags,
                                LPDWORD type, PVOID buffer, LPDWORD bytes) {
-    if (!simulateSystemSelector || key != HKEY_CURRENT_USER ||
+    if (simulateSystemSelector && throwOnPersonSelectorRead && value && std::wstring_view(value) == L"Person") {
+        throwOnPersonSelectorRead = false;
+        throw std::bad_alloc();
+    }
+    if (!simulateSystemSelector || key != HKEY_CURRENT_USER || !subkey || !value ||
         std::wstring_view(subkey) != L"Control Panel\\Cursors" ||
         std::wstring_view(value) != L"Pin") {
         return RegGetValueW(key, subkey, value, flags, type, buffer, bytes);
@@ -50,6 +58,7 @@ LSTATUS WINAPI TestRegGetValue(HKEY key, PCWSTR subkey, PCWSTR value, DWORD flag
 
 HANDLE WINAPI TestLoadImage(HINSTANCE module, LPCWSTR name, UINT type, int width,
                             int height, UINT flags) {
+    if (simulateSystemSelector && (flags & LR_LOADFROMFILE)) ++systemSelectorFileLoads;
     if (pendingSystemSelector && (flags & LR_LOADFROMFILE) && name == systemSelectorLoadTrigger) {
         if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
         simulatedSystemSelector = pendingSystemSelector;
@@ -91,6 +100,7 @@ LPWSTR WINAPI TestCommandLine() {
 
 HCURSOR WINAPI TestLoadCursor(HINSTANCE module, LPCWSTR name) {
     if (simulateSystemSelector && !module && name == MAKEINTRESOURCEW(32671)) {
+        ++systemSelectorReads;
         return simulatedSystemSelector;
     }
     if (simulateScheme && !module && name == IDC_UPARROW) return schemeCursor;
@@ -295,6 +305,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 namespace {
 int failures;
 void Check(bool value, const char* name);
+HWND AppWindow();
 
 std::optional<std::array<uint32_t, 4>> DrawTestCursor(HCURSOR cursor) {
     constexpr uint32_t background = 0xFF909090;
@@ -341,6 +352,13 @@ void SystemSelectorRepair() {
                ReadCursor(simulatedSystemSelector, false) == ReadCursor(expected.value, false);
     };
     SystemSelector selector{.id = 32671, .value = L"Pin", .stockFile = L"aero_pin.cur"};
+    simulatedSystemSelectorPath = directory + L"AERO_PIN.CUR";
+    const auto reads = systemSelectorReads;
+    const auto fileLoads = systemSelectorFileLoads;
+    RepairSystemSelector(selector, directory, false);
+    Check(systemSelectorReads == reads && systemSelectorFileLoads == fileLoads && systemSelectorWrites == 0,
+          "an Aero assignment needs no cursor inspection or file load");
+
     simulatedSystemSelectorPath = configuredPath;
     simulateLive(foreignPath);
     RepairSystemSelector(selector, directory, false);
@@ -419,6 +437,38 @@ void SystemSelectorRepair() {
               "keep a foreign animation whose first frame resembles Aero");
     }
     if (pendingSystemSelector) DestroyCursor(pendingSystemSelector);
+    if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
+    simulatedSystemSelector = nullptr;
+    simulateSystemSelector = false;
+}
+
+void SystemSelectorWorkerCleanup() {
+    simulateSystemSelector = true;
+    wchar_t windows[MAX_PATH];
+    if (!GetWindowsDirectoryW(windows, MAX_PATH)) {
+        Check(false, "Windows cursor directory is present");
+        return;
+    }
+    const std::wstring directory = std::wstring(windows) + L"\\Cursors\\";
+    const auto stockPath = directory + L"aero_pin.cur";
+    const LoadedSelectorCursor expected{LoadSystemSelectorFile(stockPath, 32, 32)};
+    simulatedSystemSelector = LoadSystemSelectorFile(stockPath, 32, 32);
+    simulatedSystemSelectorPath = directory + L"aero_link.cur";
+    observerFixture = AppWindow();
+    g_systemSelectorStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    Check(expected.value && simulatedSystemSelector && observerFixture && g_systemSelectorStop,
+          "prepare system selector worker fixture");
+    if (expected.value && simulatedSystemSelector && observerFixture && g_systemSelectorStop) {
+        throwOnPersonSelectorRead = true;
+        RunSystemSelectorRepair(nullptr);
+        Check(!throwOnPersonSelectorRead && systemSelectorWrites == 2 &&
+                  ReadCursor(simulatedSystemSelector, false) == ReadCursor(expected.value, false),
+              "worker restores a changed cursor when a later role throws");
+    }
+    if (g_systemSelectorStop) CloseHandle(g_systemSelectorStop);
+    g_systemSelectorStop = nullptr;
+    if (observerFixture) DestroyWindow(observerFixture);
+    observerFixture = nullptr;
     if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
     simulatedSystemSelector = nullptr;
     simulateSystemSelector = false;
@@ -1509,6 +1559,7 @@ int main(int argc, char** argv) {
     else if (test == "host-reentrant") HostLookup(true);
     else if (test == "host-throttle") HostLookup(false);
     else if (test == "system-selector-repair") SystemSelectorRepair();
+    else if (test == "system-selector-worker-cleanup") SystemSelectorWorkerCleanup();
     else if (test == "pointer-transparency") PointerTransparency();
     else if (test == "pointer-transparency-color") PointerTransparencyColor();
     else if (test == "pointer-transparency-refresh") PointerTransparencyRefresh();

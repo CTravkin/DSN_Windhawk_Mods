@@ -36,6 +36,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 
 ### Limitations
 
+- System cursor repair uses files on local fixed drives. If Explorer exits before it can restore a repaired pointer, the pointer can stay in place until Windows reloads the scheme.
 - Replacement applies to recognized pointers displayed through Windows cursor APIs. The application controls whether autoscroll is available, its speed, and its direction.
 - Excel and Firefox draw their stationary autoscroll markers separately. These markers keep their original appearance.
 - Monochrome cursors that invert the background are drawn without smoothing. They keep their original appearance below 50% transparency and are hidden at 50% or above.
