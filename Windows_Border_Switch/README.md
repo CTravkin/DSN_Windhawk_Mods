@@ -77,7 +77,7 @@ To update a local installation, open its editor, replace the source, and compile
 
 ### Usage
 
-Version 1.3 uses a new settings layout. Previous settings and exceptions are not imported. By default, the mod leaves the active border alone, disables title bar accents and hides inactive, dialog and panel borders. Corner preferences are unchanged.
+Version 2.0 uses a new settings layout. Previous settings and exceptions are not imported. By default, the mod leaves the active border alone, disables title bar accents and hides inactive, dialog and panel borders. Corner preferences are unchanged.
 
 - **Border color** accepts an empty field for Windows styling, `hide`, `accent` for the current Windows accent, or a color such as `#0078D4`. The leading `#` is optional.
 - **Corner rounding** offers Windows defaults, square corners, a small radius or the standard rounded style. Windows can ignore rounding for snapped, maximized and custom windows.

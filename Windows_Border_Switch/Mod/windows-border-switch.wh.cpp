@@ -7,7 +7,7 @@
 // @description:de-DE Rahmenfarben und Ecken von Fenstern und Systembereichen anpassen
 // @description:pt-BR Personalize as cores das bordas e os cantos de janelas e painéis do sistema
 // @description:zh-CN 自定义窗口和系统面板的边框颜色与圆角
-// @version         1.3.2
+// @version         2.0.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -22,7 +22,7 @@
 // @architecture    x86-64
 // @compilerOptions -ldwmapi -lole32 -loleaut32 -lruntimeobject -luuid -ladvapi32
 // ==/WindhawkMod==
-// Build: 62
+// Build: 63
 
 // ==WindhawkModReadme==
 /*
@@ -85,7 +85,7 @@ Clear the corresponding panel color or radius if a Styler theme already manages 
 
 ## Usage
 
-Version 1.3 uses a new settings layout. Previous settings and exceptions are not imported. By default, the mod leaves the active border alone, disables title bar accents and hides inactive, dialog and panel borders. Corner preferences are unchanged.
+Version 2.0 uses a new settings layout. Previous settings and exceptions are not imported. By default, the mod leaves the active border alone, disables title bar accents and hides inactive, dialog and panel borders. Corner preferences are unchanged.
 
 - **Border color** accepts an empty field for Windows styling, `hide`, `accent` for the current Windows accent, or a color such as `#0078D4`. The leading `#` is optional.
 - **Corner rounding** offers Windows defaults, square corners, a small radius or the standard rounded style. Windows can ignore rounding for snapped, maximized and custom windows.
@@ -504,46 +504,46 @@ Clearing an override restores DWM defaults. Apps with custom styling may need to
       $name:zh-CN: "系统面板"
       $description: |-
         Corner radius in pixels:
-        • Empty field — Windows-defined
-        • 0 — Square corners
-        • 4 — Small radius
-        • 8 — Standard radius
-        • 16 — Large radius
+        Empty field — Windows-defined
+        0 — Square corners
+        4 — Small radius
+        8 — Standard radius
+        16 — Large radius
       $description:ru-RU: |-
         Радиус скругления углов в пикселях:
-        • Пустое поле — определено Windows
-        • 0 — прямые углы
-        • 4 — малый радиус
-        • 8 — стандартный радиус
-        • 16 — большой радиус
+        Пустое поле — определено Windows
+        0 — прямые углы
+        4 — малый радиус
+        8 — стандартный радиус
+        16 — большой радиус
       $description:es-ES: |-
         Radio de las esquinas en píxeles:
-        • Campo vacío — Definido por Windows
-        • 0 — Esquinas rectas
-        • 4 — Radio pequeño
-        • 8 — Radio estándar
-        • 16 — Radio grande
+        Campo vacío — Definido por Windows
+        0 — Esquinas rectas
+        4 — Radio pequeño
+        8 — Radio estándar
+        16 — Radio grande
       $description:de-DE: |-
         Eckenradius in Pixeln:
-        • Leeres Feld — Von Windows festgelegt
-        • 0 — Eckige Kanten
-        • 4 — Kleiner Radius
-        • 8 — Standardradius
-        • 16 — Großer Radius
+        Leeres Feld — Von Windows festgelegt
+        0 — Eckige Kanten
+        4 — Kleiner Radius
+        8 — Standardradius
+        16 — Großer Radius
       $description:pt-BR: |-
         Raio dos cantos em pixels:
-        • Campo vazio — Definido pelo Windows
-        • 0 — Cantos retos
-        • 4 — Raio pequeno
-        • 8 — Raio padrão
-        • 16 — Raio grande
+        Campo vazio — Definido pelo Windows
+        0 — Cantos retos
+        4 — Raio pequeno
+        8 — Raio padrão
+        16 — Raio grande
       $description:zh-CN: |-
         圆角半径（像素）：
-        • 留空 — 由 Windows 决定
-        • 0 — 直角
-        • 4 — 小半径
-        • 8 — 标准半径
-        • 16 — 大半径
+        留空 — 由 Windows 决定
+        0 — 直角
+        4 — 小半径
+        8 — 标准半径
+        16 — 大半径
     - apps:
         - - process: ""
             $name: "Process"
@@ -639,28 +639,28 @@ Clearing an override restores DWM defaults. Apps with custom styling may need to
       $name:zh-CN: "应用设置"
       $description: |-
         Per-app window borders
-        • Empty field — General settings
-        • default — Windows-defined
+        Empty field — General settings
+        default — Windows-defined
       $description:ru-RU: |-
         Индивидуальные настройки рамок окон приложений
-        • Пустое поле — общие настройки
-        • default — определено Windows
+        Пустое поле — общие настройки
+        default — определено Windows
       $description:es-ES: |-
         Bordes de ventana por aplicación
-        • Campo vacío — Configuración general
-        • default — Definido por Windows
+        Campo vacío — Configuración general
+        default — Definido por Windows
       $description:de-DE: |-
         Fensterrahmen pro App
-        • Leeres Feld — Allgemeine Einstellungen
-        • default — Von Windows festgelegt
+        Leeres Feld — Allgemeine Einstellungen
+        default — Von Windows festgelegt
       $description:pt-BR: |-
         Bordas das janelas por aplicativo
-        • Campo vazio — Configurações gerais
-        • default — Definido pelo Windows
+        Campo vazio — Configurações gerais
+        default — Definido pelo Windows
       $description:zh-CN: |-
         各应用的窗口边框设置
-        • 留空 — 常规设置
-        • default — 由 Windows 决定
+        留空 — 常规设置
+        default — 由 Windows 决定
   $name: "Window and panel borders"
   $name:ru-RU: "Рамки окон и панелей"
   $name:es-ES: "Bordes de ventanas y paneles"
@@ -669,40 +669,40 @@ Clearing an override restores DWM defaults. Apps with custom styling may need to
   $name:zh-CN: "窗口和面板边框"
   $description: |-
     Border color values:
-    • Empty field — Windows-defined
-    • hide — Hide border
-    • accent — Windows accent color
-    • #RRGGBB — Custom color
+    Empty field — Windows-defined
+    hide — Hide border
+    accent — Windows accent color
+    #RRGGBB — Custom color
   $description:ru-RU: |-
     Допустимые значения цвета:
-    • Пустое поле — определено Windows
-    • hide — скрыть рамку
-    • accent — акцентный цвет Windows
-    • #RRGGBB — собственный цвет
+    Пустое поле — определено Windows
+    hide — скрыть рамку
+    accent — акцентный цвет Windows
+    #RRGGBB — собственный цвет
   $description:es-ES: |-
     Valores de color:
-    • Campo vacío — Definido por Windows
-    • hide — Ocultar borde
-    • accent — Color de énfasis de Windows
-    • #RRGGBB — Color personalizado
+    Campo vacío — Definido por Windows
+    hide — Ocultar borde
+    accent — Color de énfasis de Windows
+    #RRGGBB — Color personalizado
   $description:de-DE: |-
     Mögliche Farbwerte:
-    • Leeres Feld — Von Windows festgelegt
-    • hide — Rahmen ausblenden
-    • accent — Windows-Akzentfarbe
-    • #RRGGBB — Eigene Farbe
+    Leeres Feld — Von Windows festgelegt
+    hide — Rahmen ausblenden
+    accent — Windows-Akzentfarbe
+    #RRGGBB — Eigene Farbe
   $description:pt-BR: |-
     Valores de cor:
-    • Campo vazio — Definido pelo Windows
-    • hide — Ocultar borda
-    • accent — Cor de destaque do Windows
-    • #RRGGBB — Cor personalizada
+    Campo vazio — Definido pelo Windows
+    hide — Ocultar borda
+    accent — Cor de destaque do Windows
+    #RRGGBB — Cor personalizada
   $description:zh-CN: |-
     颜色值：
-    • 留空 — 由 Windows 决定
-    • hide — 隐藏边框
-    • accent — Windows 主题色
-    • #RRGGBB — 自定义颜色
+    留空 — 由 Windows 决定
+    hide — 隐藏边框
+    accent — Windows 主题色
+    #RRGGBB — 自定义颜色
 - titles:
     - disableAccent: true
       $name: "Disable accent color"
