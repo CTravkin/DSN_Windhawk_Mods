@@ -7,7 +7,7 @@
 // @description:de-DE Blendet die vom System gezeichneten Rahmen von Anwendungsfenstern und Shell-Elementen aus
 // @description:pt-BR Oculta as bordas que o sistema desenha nas janelas de aplicativos e nos elementos do shell
 // @description:zh-CN 隐藏由系统为应用窗口和外壳元素绘制的边框
-// @version         1.2.6
+// @version         1.2.10
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -22,7 +22,7 @@
 // @architecture    x86-64
 // @compilerOptions -ldwmapi -lole32 -loleaut32 -lruntimeobject -luuid -ladvapi32
 // ==/WindhawkMod==
-// Build: 55
+// Build: 59
 
 // ==WindhawkModReadme==
 /*
@@ -1192,8 +1192,12 @@ winrt::handle g_shellContentChanged;
 Worker g_shellSymbolWorker;
 winrt::handle g_shellSymbolWake;
 
+// Once the lookup has succeeded or exhausted its retries the worker can exit.
+// A missing DLL is different: a later show/content event may still load it.
+std::atomic<bool> g_shellSymbolsFinished;
+
 void WakeShellSymbolWorker() {
-    if (g_shellSymbolWake) {
+    if (!g_shellSymbolsFinished && g_shellSymbolWake) {
         SetEvent(g_shellSymbolWake.get());
     }
 }
@@ -1550,6 +1554,7 @@ void ScanWidgetTree(WinUI::DependencyObject const& node, unsigned depth = 0) {
                     return entry.thread == thread && entry.element.get() == element;
                 });
                 if (edit == g_widgetEdits->end()) {
+                    // WidgetBoard uses the border width for layout. Preserve its inset.
                     WinUI::Media::SolidColorBrush brush{winrt::Windows::UI::Color{}};
                     element.SetValue(property, brush);
                     g_widgetEdits->push_back({winrt::make_weak(element), property, local, brush, thread});
@@ -1688,8 +1693,16 @@ void HideXamlBorder(Xaml::FrameworkElement const& element, ShellBorder border) {
     Wh_Log(L"Hid XAML border: %s", element.Name().c_str());
 }
 
+enum class ShellScan { Discover, Recheck, Settings };
+
+struct PanelTarget {
+    winrt::weak_ref<Xaml::FrameworkElement> element;
+    ShellBorder border;
+};
+
 void ScanShellTree(Xaml::DependencyObject const& node, unsigned mask, unsigned depth = 0,
-                   Xaml::FrameworkElement* stroke = nullptr) {
+                   Xaml::FrameworkElement* stroke = nullptr,
+                   std::vector<PanelTarget>* targets = nullptr) {
     if (!node || depth == 36) {
         return;
     }
@@ -1712,6 +1725,9 @@ void ScanShellTree(Xaml::DependencyObject const& node, unsigned mask, unsigned d
             if (border != ShellBorder::Start ||
                 (parent && IsStartBorderParent(parent.Name(), winrt::get_class_name(parent)))) {
                 HideXamlBorder(element, border);
+                if (targets) {
+                    targets->push_back({winrt::make_weak(element), border});
+                }
                 if (stroke && border == ShellBorder::Taskbar && !*stroke) {
                     *stroke = element;
                 }
@@ -1720,7 +1736,7 @@ void ScanShellTree(Xaml::DependencyObject const& node, unsigned mask, unsigned d
     }
     const int count = Xaml::Media::VisualTreeHelper::GetChildrenCount(node);
     for (int child = 0; child < count; ++child) {
-        ScanShellTree(Xaml::Media::VisualTreeHelper::GetChild(node, child), mask, depth + 1, stroke);
+        ScanShellTree(Xaml::Media::VisualTreeHelper::GetChild(node, child), mask, depth + 1, stroke, targets);
     }
 }
 
@@ -1731,7 +1747,29 @@ Xaml::UIElement ShellSourceContent(ShellSource const& source) noexcept try {
     return nullptr;
 }
 
-void ScanControlCenter(unsigned mask) {
+// Reuse only live targets on the owning UI thread. A new root, a new popup,
+// settings or a show/content event always gets a fresh walk. A periodic walk
+// also catches children added silently to a root that already has a border.
+constexpr bool CanReusePanel(ShellScan scan, unsigned mask, unsigned previousMask,
+                             bool hasTargets, ULONGLONG age) {
+    return scan == ShellScan::Recheck && mask == previousMask && hasTargets && age < 4500;
+}
+
+struct PanelTree {
+    winrt::weak_ref<Xaml::UIElement> root;
+    ULONGLONG discovered;
+    std::vector<PanelTarget> targets;
+};
+
+struct PanelSnapshot {
+    unsigned mask = 0;
+    std::vector<PanelTree> trees;
+};
+
+std::unordered_map<DWORD, PanelSnapshot> g_panelSnapshots;
+
+template<class Visit>
+void VisitControlCenter(Visit const& visit) {
     std::vector<ShellSource> sources;
     std::vector<Xaml::FrameworkElement> elements;
     {
@@ -1746,12 +1784,12 @@ void ScanControlCenter(unsigned mask) {
         }
         try {
             if (auto root = element.XamlRoot(); !root) {
-                ScanShellTree(element, mask);
+                visit(element);
             } else if (std::ranges::find(scanned, root) == scanned.end()) {
                 scanned.push_back(root);
-                ScanShellTree(root.Content(), mask);
+                visit(root.Content());
                 for (auto popup : Xaml::Media::VisualTreeHelper::GetOpenPopupsForXamlRoot(root)) {
-                    ScanShellTree(popup.Child(), mask);
+                    visit(popup.Child());
                 }
             }
         } catch (...) {
@@ -1766,17 +1804,81 @@ void ScanControlCenter(unsigned mask) {
     }
 }
 
+void ScanPanels(unsigned mask, ShellScan scan) {
+    const DWORD thread = GetCurrentThreadId();
+    PanelSnapshot previous;
+    {
+        std::lock_guard guard(g_sourcesMutex);
+        if (auto entry = g_panelSnapshots.extract(thread)) {
+            previous = std::move(entry.mapped());
+        }
+    }
+    if (!mask) {
+        return;
+    }
+    PanelSnapshot current{mask, {}};
+    const auto now = GetTickCount64();
+    auto visit = [&](Xaml::UIElement const& root) {
+        if (!root || std::ranges::any_of(current.trees, [&](const auto& item) {
+                return item.root.get() == root;
+            })) {
+            return;
+        }
+        for (auto& tree : previous.trees) {
+            if (!CanReusePanel(scan, mask, previous.mask, !tree.targets.empty(), now - tree.discovered) ||
+                tree.root.get() != root) {
+                continue;
+            }
+            const auto xamlRoot = root.XamlRoot();
+            const bool valid = xamlRoot && std::ranges::all_of(tree.targets, [&](auto const& target) {
+                auto element = target.element.get();
+                return element && element.IsLoaded() && element.XamlRoot() == xamlRoot &&
+                       ShellBorderFor(g_shellHost, winrt::get_class_name(element), element.Name()) == target.border;
+            });
+            if (valid) {
+                for (auto const& target : tree.targets) {
+                    if (auto element = target.element.get()) {
+                        HideXamlBorder(element, target.border);
+                    }
+                }
+                current.trees.push_back(std::move(tree));
+                return;
+            }
+        }
+        PanelTree tree{winrt::make_weak(root), now, {}};
+        ScanShellTree(root, mask, 0, nullptr, &tree.targets);
+        Wh_Log(L"Panel discovery: %zu borders", tree.targets.size());
+        current.trees.push_back(std::move(tree));
+    };
+
+    if (g_shellHost == ShellHost::Flyouts && (mask & BorderBit(ShellBorder::QuickSettings))) {
+        VisitControlCenter(visit);
+    }
+    if (auto window = Xaml::Window::Current()) {
+        visit(window.Content());
+        for (auto popup : Xaml::Media::VisualTreeHelper::GetOpenPopups(window)) {
+            visit(popup.Child());
+        }
+    }
+    if (!current.trees.empty()) {
+        std::lock_guard guard(g_sourcesMutex);
+        g_panelSnapshots.insert_or_assign(thread, std::move(current));
+    }
+}
+
 bool IsKeyboardLayoutWindow(HWND window) {
     return ClassIs(window, L"Shell_InputSwitchTopLevelWindow");
 }
 
-void ScanShellOnUiThread(HWND hwnd, bool refresh) noexcept try {
+void ApplyMeasuredTaskbar(Xaml::FrameworkElement const& frame, unsigned mask);
+
+void ScanShellOnUiThread(HWND hwnd, ShellScan scan) noexcept try {
     const unsigned mask = g_shellXamlStopping ? 0 : g_shellXamlMask.load();
     if (g_shellHost == ShellHost::Widgets) {
         RefreshWidgets(mask != 0);
         return;
     }
-    if (refresh) {
+    if (scan == ShellScan::Settings) {
         RestoreXamlBorders(mask);
     }
     if (mask && g_shellHost == ShellHost::Explorer) {
@@ -1812,7 +1914,7 @@ void ScanShellOnUiThread(HWND hwnd, bool refresh) noexcept try {
             }
         }
         for (auto const& frame : measuredTaskbars) {
-            ScanShellTree(frame, BorderBit(ShellBorder::Taskbar));
+            ApplyMeasuredTaskbar(frame, BorderBit(ShellBorder::Taskbar));
         }
         for (auto const& taskView : taskViews) {
             if (shellMask) {
@@ -1837,17 +1939,8 @@ void ScanShellOnUiThread(HWND hwnd, bool refresh) noexcept try {
                 }
             }
         }
-    } else if (mask) {
-        const unsigned quickSettingsMask = mask & BorderBit(ShellBorder::QuickSettings);
-        if (g_shellHost == ShellHost::Flyouts && quickSettingsMask) {
-            ScanControlCenter(quickSettingsMask);
-        }
-        if (auto window = Xaml::Window::Current()) {
-            ScanShellTree(window.Content(), mask);
-            for (auto popup : Xaml::Media::VisualTreeHelper::GetOpenPopups(window)) {
-                ScanShellTree(popup.Child(), mask);
-            }
-        }
+    } else if (g_shellHost != ShellHost::Explorer) {
+        ScanPanels(mask, scan);
     }
 } catch (...) {
     Wh_Log(L"Shell XAML scan failed: %08X", winrt::to_hresult());
@@ -1977,7 +2070,7 @@ void ApplyMeasuredTaskbar(Xaml::FrameworkElement const& frame, unsigned mask) {
                                   [&](auto const& item) { return item.thread == thread && item.frame.get() == frame; });
         if (entry != g_measuredTaskbars.end()) {
             stroke = entry->stroke.get();
-            if (!stroke || !stroke.IsLoaded()) {
+            if (!stroke || !stroke.IsLoaded() || stroke.XamlRoot() != frame.XamlRoot()) {
                 stroke = nullptr;
                 g_measuredTaskbars.erase(entry);
             }
@@ -1994,7 +2087,7 @@ void ApplyMeasuredTaskbar(Xaml::FrameworkElement const& frame, unsigned mask) {
     }
 
     ScanShellTree(frame, mask, 0, &stroke);
-    if (stroke) {
+    if (stroke && !g_shellXamlStopping) {
         std::lock_guard guard(g_sourcesMutex);
         g_measuredTaskbars.push_back({thread, winrt::make_weak(frame), winrt::make_weak(stroke)});
     }
@@ -2112,6 +2205,10 @@ DWORD WINAPI RunShellSymbolWorker(void* parameter) {
         } else if (g_shellHost == ShellHost::Flyouts && (mask & BorderBit(ShellBorder::QuickSettings))) {
             timeout = g_controlCenterHookRetry.Update();
         }
+        if (g_taskbarLayoutHookInstalled || g_controlCenterHookRetry.finished) {
+            g_shellSymbolsFinished = true;
+            break;
+        }
         const DWORD result = WaitForMultipleObjects(count, handles, FALSE, timeout);
         if (result != WAIT_TIMEOUT && (count == 1 || result != WAIT_OBJECT_0 + 1)) {
             break;
@@ -2136,13 +2233,13 @@ LRESULT CALLBACK ShellScanHook(int code, WPARAM wParam, LPARAM lParam) {
             UnhookWindowsHookEx(hook)) {
             // Remove the hook on its own thread before the synchronous send returns.
             g_shellScanHook = nullptr;
-            ScanShellOnUiThread(message.hwnd, message.wParam != 0);
+            ScanShellOnUiThread(message.hwnd, static_cast<ShellScan>(message.wParam));
         }
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
-void RequestShellScan(HWND window, bool refresh) {
+void RequestShellScan(HWND window, ShellScan scan) {
     DWORD pid = 0;
     const DWORD thread = GetWindowThreadProcessId(window, &pid);
     const UINT message = ShellScanMessage();
@@ -2150,13 +2247,13 @@ void RequestShellScan(HWND window, bool refresh) {
         return;
     }
     if (thread == GetCurrentThreadId()) {
-        ScanShellOnUiThread(window, refresh);
+        ScanShellOnUiThread(window, scan);
         return;
     }
     std::lock_guard guard(g_shellScanMutex);
     if (HHOOK hook = SetWindowsHookExW(WH_CALLWNDPROC, ShellScanHook, nullptr, thread)) {
         g_shellScanHook = hook;
-        SendMessageW(window, message, refresh, reinterpret_cast<LPARAM>(hook));
+        SendMessageW(window, message, static_cast<WPARAM>(scan), reinterpret_cast<LPARAM>(hook));
         // The window may have gone away before the message reached it.
         if (g_shellScanHook.exchange(nullptr)) {
             UnhookWindowsHookEx(hook);
@@ -2164,50 +2261,75 @@ void RequestShellScan(HWND window, bool refresh) {
     }
 }
 
-bool IsShellXamlWindow(HWND window) {
-    if (g_shellHost == ShellHost::Explorer) {
-        return ClassIs(window, L"Shell_TrayWnd") || ClassIs(window, L"Shell_SecondaryTrayWnd") ||
-               ClassIs(window, L"XamlExplorerHostIslandWindow") ||
-               IsKeyboardLayoutWindow(window) ||
-               ClassIs(window, L"Windows.UI.Core.CoreWindow");
+constexpr PCWSTR kCoreWindow = L"Windows.UI.Core.CoreWindow";
+
+template<class Visit>
+void VisitShellClasses(ShellHost host, Visit visit) {
+    if (host == ShellHost::Widgets) {
+        visit(L"WindowsDashboard");
+        return;
     }
-    if (g_shellHost == ShellHost::Widgets) {
-        return ClassIs(window, L"WindowsDashboard");
+    visit(kCoreWindow);
+    if (host == ShellHost::Explorer) {
+        visit(L"Shell_TrayWnd");
+        visit(L"Shell_SecondaryTrayWnd");
+        visit(L"XamlExplorerHostIslandWindow");
+        visit(L"Shell_InputSwitchTopLevelWindow");
+    } else if (host == ShellHost::Flyouts) {
+        visit(L"ControlCenterWindow");
     }
-    return ClassIs(window, L"Windows.UI.Core.CoreWindow") || ClassIs(window, L"ControlCenterWindow");
 }
 
-bool RefreshShellXamlWindows(bool refresh, bool visibleOnly = false) {
-    struct Request {
-        bool refresh;
-        bool visibleOnly;
-        std::unordered_map<DWORD, HWND> windows;
-    } request{refresh, visibleOnly, {}};
-    EnumWindows([](HWND window, LPARAM value) -> BOOL {
-        auto& request = *reinterpret_cast<Request*>(value);
-        DWORD pid = 0;
-        const DWORD thread = GetWindowThreadProcessId(window, &pid);
-        if (pid != GetCurrentProcessId() || !IsShellXamlWindow(window)) {
-            return TRUE;
-        }
-        if (request.visibleOnly) {
-            DWORD cloaked = 0;
-            if (!IsWindowVisible(window) ||
-                (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) &&
-                 cloaked)) {
-                return TRUE;
+bool IsShellXamlWindow(HWND window) {
+    WCHAR name[96];
+    if (!GetClassNameW(window, name, ARRAYSIZE(name))) {
+        return false;
+    }
+    bool match = false;
+    VisitShellClasses(g_shellHost, [&](PCWSTR cls) { match |= std::wstring_view(name) == cls; });
+    return match;
+}
+
+// EnumWindows and EnumThreadWindows can omit packaged CoreWindows, including
+// Search and Notification Center. Use the same class lookup for unload, too.
+std::unordered_map<DWORD, HWND> ShellWindows(bool visibleOnly) {
+    std::unordered_map<DWORD, HWND> windows;
+    VisitShellClasses(g_shellHost, [&](PCWSTR cls) {
+        HWND window = nullptr;
+        // Bound the walk even if windows change Z order during enumeration.
+        for (int i = 0; i < 256; ++i) {
+            window = FindWindowExW(nullptr, window, cls, nullptr);
+            if (!window) {
+                break;
+            }
+            DWORD pid = 0;
+            const DWORD thread = GetWindowThreadProcessId(window, &pid);
+            if (!thread || pid != GetCurrentProcessId()) {
+                continue;
+            }
+            if (visibleOnly) {
+                DWORD cloaked = 0;
+                if (!IsWindowVisible(window) ||
+                    (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) &&
+                     cloaked)) {
+                    continue;
+                }
+            }
+            const auto [it, inserted] = windows.try_emplace(thread, window);
+            if (!inserted && g_shellHost == ShellHost::Explorer && IsKeyboardLayoutWindow(window)) {
+                it->second = window;
             }
         }
-        const auto [it, inserted] = request.windows.try_emplace(thread, window);
-        if (!inserted && g_shellHost == ShellHost::Explorer && IsKeyboardLayoutWindow(window)) {
-            it->second = window;
-        }
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&request));
-    for (auto const& [thread, window] : request.windows) {
-        RequestShellScan(window, request.refresh);
+    });
+    return windows;
+}
+
+bool RefreshShellXamlWindows(ShellScan scan, bool visibleOnly = false) {
+    auto windows = ShellWindows(visibleOnly);
+    for (auto const& [thread, window] : windows) {
+        RequestShellScan(window, scan);
     }
-    return !request.windows.empty();
+    return !windows.empty();
 }
 
 bool g_shellXamlScanPending;
@@ -2246,7 +2368,7 @@ DWORD WINAPI RunShellXamlWorker(void* parameter) {
                                     g_shellHost == ShellHost::Flyouts;
     // Popups and deferred content can appear without another HWND event.
     constexpr UINT kVisiblePanelScanMs = 750;
-    if (RefreshShellXamlWindows(false, watchVisiblePanels) && watchVisiblePanels) {
+    if (RefreshShellXamlWindows(ShellScan::Discover, watchVisiblePanels) && watchVisiblePanels) {
         g_shellXamlScanTimer = SetTimer(nullptr, 0, kVisiblePanelScanMs, nullptr);
     }
     const HANDLE wakeHandles[] = {stop, g_shellContentChanged.get()};
@@ -2258,10 +2380,12 @@ DWORD WINAPI RunShellXamlWorker(void* parameter) {
         } else if (result != WAIT_OBJECT_0 + wakeCount) {
             break;
         }
+        ShellScan scan = ShellScan::Discover;
         MSG message;
         while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT &&
                PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             if (!message.hwnd && message.message == WM_TIMER && message.wParam == g_shellXamlScanTimer) {
+                scan = g_shellXamlScanPending ? ShellScan::Discover : ShellScan::Recheck;
                 KillTimer(nullptr, std::exchange(g_shellXamlScanTimer, 0));
                 g_shellXamlScanPending = true;
                 if (g_shellHost == ShellHost::Flyouts) {
@@ -2274,7 +2398,7 @@ DWORD WINAPI RunShellXamlWorker(void* parameter) {
             }
         }
         if (!g_shellXamlScanTimer && std::exchange(g_shellXamlScanPending, false)) {
-            if (RefreshShellXamlWindows(false, watchVisiblePanels) && watchVisiblePanels) {
+            if (RefreshShellXamlWindows(scan, watchVisiblePanels) && watchVisiblePanels) {
                 g_shellXamlScanTimer = SetTimer(nullptr, 0, kVisiblePanelScanMs, nullptr);
             }
         }
@@ -2294,14 +2418,15 @@ DWORD WINAPI RunShellXamlWorker(void* parameter) {
 
 void ApplyShellXamlSettings(unsigned mask) {
     if (g_shellXamlMask.exchange(mask) != mask) {
-        RefreshShellXamlWindows(true);
+        RefreshShellXamlWindows(ShellScan::Settings);
     }
     if (mask) {
         g_shellXamlWorker.Start(RunShellXamlWorker);
     } else {
         g_shellXamlWorker.Stop();
     }
-    if (mask & (BorderBit(ShellBorder::Taskbar) | BorderBit(ShellBorder::QuickSettings))) {
+    if (!g_shellSymbolsFinished &&
+        (mask & (BorderBit(ShellBorder::Taskbar) | BorderBit(ShellBorder::QuickSettings)))) {
         g_shellSymbolWorker.Start(RunShellSymbolWorker);
     }
     WakeShellSymbolWorker();
@@ -2448,9 +2573,14 @@ void Wh_ModBeforeUninit() {
             editedThreads.insert(edit.thread);
         }
     }
+    const auto windows = ShellWindows(false);
     for (DWORD thread : editedThreads) {
+        if (auto it = windows.find(thread); it != windows.end()) {
+            RequestShellScan(it->second, ShellScan::Settings);
+            continue;
+        }
         EnumThreadWindows(thread, [](HWND window, LPARAM) -> BOOL {
-            RequestShellScan(window, true);
+            RequestShellScan(window, ShellScan::Settings);
             return FALSE;
         }, 0);
     }

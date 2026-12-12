@@ -28,6 +28,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 ### Limitations
 
 - Shell borders depend on the Windows build and Windows Web Experience Pack. After enabling or updating the mod, some panels may require restarting Windows Explorer or signing out and back in.
+- If the taskbar is already visible when the mod loads, its top edge may remain until Windows next lays out the taskbar, for example when a new app button appears.
 - Apps running as administrator, including Windhawk, may retain their borders. Apps that draw their own frames control their appearance.
 
 ## Platforms

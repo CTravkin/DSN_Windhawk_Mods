@@ -119,4 +119,45 @@ static_assert(ShellBorderFor(ShellHost::Flyouts, L"Windows.UI.Xaml.Controls.Bord
                             L"VirtualDesktopBarBackground") ==
               ShellBorder::None);
 
-int main() {}
+static_assert(CanReusePanel(ShellScan::Recheck, 1, 1, true, 750));
+static_assert(!CanReusePanel(ShellScan::Discover, 1, 1, true, 750));
+static_assert(!CanReusePanel(ShellScan::Settings, 1, 1, true, 750));
+static_assert(!CanReusePanel(ShellScan::Recheck, 1, 2, true, 750));
+static_assert(!CanReusePanel(ShellScan::Recheck, 1, 1, false, 750));
+static_assert(!CanReusePanel(ShellScan::Recheck, 1, 1, true, 4500));
+
+HWND MakeTestWindow(PCWSTR name) {
+    WNDCLASSW cls{};
+    cls.hInstance = GetModuleHandleW(nullptr);
+    cls.lpfnWndProc = DefWindowProcW;
+    cls.lpszClassName = name;
+    if (!RegisterClassW(&cls)) {
+        return nullptr;
+    }
+    return CreateWindowExW(0, name, L"", WS_OVERLAPPED, 0, 0, 10, 10,
+                           nullptr, nullptr, cls.hInstance, nullptr);
+}
+
+int main() {
+    const DWORD thread = GetCurrentThreadId();
+    g_shellHost = ShellHost::Search;
+    const HWND ordinary = MakeTestWindow(L"BorderPolicyTest");
+    if (!ordinary || !ShellWindows(false).empty()) return 1;
+    const HWND core = MakeTestWindow(kCoreWindow);
+    if (!core || ShellWindows(false)[thread] != core || !ShellWindows(true).empty()) return 2;
+    g_shellHost = ShellHost::Widgets;
+    if (IsShellXamlWindow(core) || !ShellWindows(false).empty()) return 3;
+    g_shellHost = ShellHost::Flyouts;
+    if (!IsShellXamlWindow(core) || ShellWindows(false)[thread] != core) return 4;
+    g_shellHost = ShellHost::Explorer;
+    const HWND keyboard = MakeTestWindow(L"Shell_InputSwitchTopLevelWindow");
+    if (!keyboard || ShellWindows(false)[thread] != keyboard || !CurrentThreadOwnsShellXamlWindow()) return 5;
+    if (!DestroyWindow(keyboard) || !DestroyWindow(core) || !DestroyWindow(ordinary) ||
+        CurrentThreadOwnsShellXamlWindow()) return 6;
+
+    Wh_ModBeforeUninit();
+    Xaml::Hosting::IDesktopWindowXamlSourceFactory factory{nullptr};
+    SetXamlContent original = nullptr;
+    HookFactoryMethod(factory, 7, CaptureShellContent, original);
+    return original ? 7 : 0;
+}
