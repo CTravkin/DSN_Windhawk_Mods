@@ -1,57 +1,55 @@
 #include "../Mod/windows-border-switch.wh.cpp"
 
-static_assert(!ExcludesWindow(WindowException::None, true));
-static_assert(ExcludesWindow(WindowException::Active, true));
-static_assert(!ExcludesWindow(WindowException::Active, false));
-static_assert(ExcludesWindow(WindowException::Inactive, false));
-static_assert(!ExcludesWindow(WindowException::Inactive, true));
-static_assert(ExcludesWindow(WindowException::Both, true));
-static_assert(ExcludesWindow(WindowException::Both, false));
-
-static_assert(WindowSettingsUpdate({}, {WindowEffect::HideBorder}) == WindowUpdate::Start);
-static_assert(WindowSettingsUpdate({WindowEffect::HideBorder}, {WindowEffect::HideBorder, true}) ==
-              WindowUpdate::Refresh);
-static_assert(WindowSettingsUpdate({WindowEffect::HideBorder}, {}) == WindowUpdate::Stop);
-static_assert(WindowSettingsUpdate({WindowEffect::HideBorder}, {WindowEffect::HideBorder}) ==
-              WindowUpdate::None);
-static_assert(WindowSettingsUpdate({}, {}) == WindowUpdate::None);
-
-static_assert(WindowEffectFor({}, true, false) == WindowEffect::Default);
-static_assert(WindowEffectFor({WindowEffect::HideBorder}, true, false) ==
-              WindowEffect::HideBorder);
-static_assert(WindowEffectFor({WindowEffect::HideBorder}, false, false) ==
-              WindowEffect::Default);
-static_assert(WindowEffectFor({WindowEffect::Default, true}, false, false) ==
-              WindowEffect::HideBorder);
-static_assert(WindowEffectFor({WindowEffect::Default, true}, true, false) ==
-              WindowEffect::Default);
-static_assert(WindowEffectFor({WindowEffect::RemoveCaptionAccent}, true, false) ==
-              WindowEffect::RemoveCaptionAccent);
-static_assert(WindowEffectFor({WindowEffect::RemoveCaptionAccent}, false, false) ==
-              WindowEffect::Default);
-static_assert(WindowEffectFor({WindowEffect::HideBorder, true}, true, true) ==
-              WindowEffect::Default);
-static_assert(WindowEffectFor({WindowEffect::RemoveCaptionAccent, false, true}, true, true) ==
-              WindowEffect::HideBorder);
-
-constexpr WindowSettings kHideInactiveWithCaption{WindowEffect::RemoveCaptionAccent, true, true};
-
-constexpr bool FrameMatches(WindowFrame frame, bool hideBorder, CaptionEffect caption) {
-    return frame.hideBorder == hideBorder && frame.caption == caption;
-}
-
-static_assert(FrameMatches(WindowFrameFor(kHideInactiveWithCaption, true, false, true, true),
-                           false, CaptionEffect::Transparent));
-static_assert(FrameMatches(WindowFrameFor(kHideInactiveWithCaption, false, false, true, true),
-                           true, CaptionEffect::Transparent));
-static_assert(FrameMatches(WindowFrameFor(kHideInactiveWithCaption, false, false, false, true),
-                           true, CaptionEffect::Default));
-static_assert(FrameMatches(WindowFrameFor(kHideInactiveWithCaption, true, false, false, true),
-                           false, CaptionEffect::Neutral));
-static_assert(FrameMatches(WindowFrameFor(kHideInactiveWithCaption, true, true, false, true),
-                           true, CaptionEffect::Default));
-static_assert(FrameMatches(WindowFrameFor(kHideInactiveWithCaption, true, false, true, false),
-                           false, CaptionEffect::Default));
+static_assert(ParseColor(L"") == BorderColor{});
+static_assert(ParseColor(L"  ", true).mode == ColorMode::Inherit);
+static_assert(ParseColor(L"default", true).mode == ColorMode::Default);
+static_assert(ParseColor(L" HiDe\t").Resolve(0) == DWMWA_COLOR_NONE);
+static_assert(ParseColor(L"ACCENT").Resolve(42) == 42);
+static_assert(ParseColor(L" #Ff8a01 ").Resolve(0) == RGB(255, 138, 1));
+static_assert(ParseColor(L"000000").mode == ColorMode::Custom);
+static_assert(ParseColor(L"abcdef").Resolve(0) == RGB(171, 205, 239));
+static_assert(ParseColor(L"#FFFFFFFF").Resolve(0) == DWMWA_COLOR_DEFAULT);
+static_assert(ParseColor(L"123456z") == BorderColor{});
+static_assert(ParseColor(L"12345z") == BorderColor{});
+static_assert(ParseRadius(L"") == -1 && ParseRadius(L" 0 ") == 0);
+static_assert(ParseRadius(L"16") == 16 && ParseRadius(L"37") == 37);
+static_assert(ParseRadius(L"-2") == -1 && ParseRadius(L"0.4") == -1);
+static_assert(ParseRadius(L"4294967296") == -1);
+static_assert(ParseCorner(L"round") == DWMWCP_ROUND);
+static_assert(ParseCorner(L"small") == DWMWCP_ROUNDSMALL);
+static_assert(ParseCorner(L"off") == DWMWCP_DONOTROUND);
+static_assert(ParseCorner(L"default") == DWMWCP_DEFAULT);
+static_assert(!WindowSettings{}.AnyEnabled());
+static_assert(WindowSettings{{}, {}, {}, true}.AnyEnabled());
+static_assert(WindowSettings{{{}, DWMWCP_ROUND}}.AnyEnabled());
+constexpr WindowSettings globalStyles{{ParseColor(L"accent"), DWMWCP_ROUND},
+                                      {ParseColor(L"hide"), DWMWCP_DONOTROUND},
+                                      {ParseColor(L"ff0000"), DWMWCP_ROUNDSMALL}};
+constexpr AppStyle overrides{ParseColor(L"default", true), ParseColor(L"", true),
+                             ParseColor(L"hide", true), DWMWCP_DEFAULT};
+static_assert(ResolveStyle(globalStyles, {}, true, false) == globalStyles.active);
+static_assert(ResolveStyle(globalStyles, {}, false, false) == globalStyles.inactive);
+static_assert(ResolveStyle(globalStyles, {}, true, true) == globalStyles.dialog);
+static_assert(ResolveStyle(globalStyles, {}, false, true) == globalStyles.dialog);
+static_assert(ResolveStyle(globalStyles, overrides, true, false) == WindowStyle{});
+static_assert(ResolveStyle(globalStyles, overrides, false, false) == WindowStyle{ParseColor(L"hide")});
+static_assert(ResolveStyle(globalStyles, overrides, true, true) == WindowStyle{ParseColor(L"hide")});
+static_assert(ResolveStyle({}, overrides, false, true).color.mode == ColorMode::Hide);
+static_assert(CaptionFor(true, true, true) == CaptionEffect::Transparent);
+static_assert(CaptionFor(true, true, false) == CaptionEffect::Neutral);
+static_assert(CaptionFor(false, true, true) == CaptionEffect::Default);
+static_assert(CaptionFor(true, false, true) == CaptionEffect::Default);
+static_assert(KeepProperty({{}, 0}, EditKind::Radius, false));
+static_assert(!KeepProperty({{}, 0}, EditKind::Brush, false));
+static_assert(KeepProperty({ParseColor(L"hide")}, EditKind::Thickness, false));
+static_assert(!KeepProperty({ParseColor(L"hide")}, EditKind::Brush, false));
+static_assert(KeepProperty({ParseColor(L"hide")}, EditKind::Brush, true));
+static_assert(!KeepProperty({ParseColor(L"accent")}, EditKind::Opacity, false));
+static_assert(KeepProperty({ParseColor(L"accent")}, EditKind::Brush, false));
+static_assert(std::wstring_view{kShellSettings[1].key} == L"taskView");
+static_assert(IsRadiusLayer(ShellHost::Start, L"AcrylicOverlay"));
+static_assert(!IsRadiusLayer(ShellHost::Start, L"AccentLayerBorder"));
+static_assert(IsRadiusLayer(ShellHost::Search, L"AccentLayerBorder"));
 
 static_assert(ShellBorderFor(ShellHost::Start, L"Windows.UI.Xaml.Controls.Border", L"AcrylicBorder") ==
               ShellBorder::Start);

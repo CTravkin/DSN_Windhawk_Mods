@@ -1,13 +1,13 @@
 // ==WindhawkMod==
 // @id              windows-border-switch
 // @name            Windows Border Switch
-// @description     Hide system-drawn borders on app windows and shell elements
-// @description:ru-RU Скрытие системных рамок окон приложений и элементов оболочки
-// @description:es-ES Oculta los bordes que el sistema dibuja en las ventanas de las aplicaciones y en los elementos del shell
-// @description:de-DE Blendet die vom System gezeichneten Rahmen von Anwendungsfenstern und Shell-Elementen aus
-// @description:pt-BR Oculta as bordas que o sistema desenha nas janelas de aplicativos e nos elementos do shell
-// @description:zh-CN 隐藏由系统为应用窗口和外壳元素绘制的边框
-// @version         1.2.10
+// @description     Customize border colors and corners on windows and shell panels
+// @description:ru-RU Настройка цвета рамок и скругления углов окон и системных панелей
+// @description:es-ES Personaliza el color de los bordes y las esquinas de ventanas y paneles del sistema
+// @description:de-DE Rahmenfarben und Ecken von Fenstern und Systembereichen anpassen
+// @description:pt-BR Personalize as cores das bordas e os cantos de janelas e painéis do sistema
+// @description:zh-CN 自定义窗口和系统面板的边框颜色与圆角
+// @version         1.3.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -22,7 +22,7 @@
 // @architecture    x86-64
 // @compilerOptions -ldwmapi -lole32 -loleaut32 -lruntimeobject -luuid -ladvapi32
 // ==/WindhawkMod==
-// Build: 59
+// Build: 62
 
 // ==WindhawkModReadme==
 /*
@@ -30,7 +30,7 @@
 
 **English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Windows_Border_Switch/README.ru.md)
 
-Windows Border Switch hides system-drawn borders around windows and panels in Windows 11.
+Windows Border Switch customizes border colors and corner rounding for windows and shell panels in Windows 11.
 
 ## Features
 
@@ -39,23 +39,27 @@ Windows Border Switch hides system-drawn borders around windows and panels in Wi
 
 | Setting | Controls |
 | --- | --- |
-| Active window | The focused window's system border or its title bar accent color |
-| Inactive windows | System borders of windows without focus |
-| Dialogs | System borders of classic Win32 dialogs, with or without focus |
-| Taskbar | The taskbar edge and the virtual desktops strip at the bottom of Task View |
+| Active window | Border color and corner rounding for the focused window |
+| Inactive windows | Border color and corners of unfocused windows |
+| Dialogs | Border color and corners of classic Win32 dialogs, with or without focus |
+| Taskbar | Top edge color and visibility |
+| Task View | Virtual desktops strip |
 | Start menu | The Start menu and its Phone Link panel |
 | Search | The Windows Search panel |
 | Notifications | The notification center, calendar, and notification banners on the desktop |
 | Quick Settings | Quick Settings and the media controls above them |
 | Keyboard layout | The outer border of the keyboard layout selector |
 | Widgets | The outer border of the Widgets board |
-| Exceptions | Keep the usual border and title bar for active, inactive, or all windows of selected apps |
+| App settings | Separate colors for active windows, inactive windows and dialogs, plus one corner preference for the app |
+| Window title bars | Suppress the accent color on active window title bars globally |
 
 The interface is available in English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
 
 ### Limitations
 
 - Shell borders depend on the Windows build and Windows Web Experience Pack. After enabling or updating the mod, some panels may require restarting Windows Explorer or signing out and back in.
+- If the taskbar is already visible when the mod loads, its top edge may remain until Windows next lays out the taskbar, for example when a new app button appears.
+- When a panel override is cleared, the mod restores the saved XAML value. If a later theme change leaves a stale color or shadow, reopen the panel or restart its host to recreate the theme resource reference.
 - Apps running as administrator, including Windhawk, may retain their borders. Apps that draw their own frames control their appearance.
 
 ## Platforms
@@ -69,7 +73,7 @@ The following mods overlap with Windows Border Switch for application window bor
 - [Invisible Window Borders](https://windhawk.net/mods/invisible-borders) — also hides system-drawn window borders.
 - [Windows 11 Accent Window Border](https://windhawk.net/mods/win11-accent-border) — sets window border colors, which can conflict with hiding those borders.
 
-Do not use multiple mods to control the same window border or title bar: they can override each other's settings and exceptions. To use either mod for window borders and Windows Border Switch only for shell panels, set **Active window**, **Inactive windows**, and **Dialogs** to **Windows-defined** in Windows Border Switch.
+Use one mod per border or title bar. To control only shell panels, clear all three window colors, set their corners to **Windows-defined**, remove app rules and leave **Disable accent color** unchecked.
 
 The following Styler mods customize shell panels. Their themes and custom rules may also change borders:
 
@@ -77,13 +81,18 @@ The following Styler mods customize shell panels. Their themes and custom rules 
 - [Windows 11 Taskbar Styler](https://windhawk.net/mods/windows-11-taskbar-styler) — styles the taskbar, including its edge ([styling guide](https://github.com/ramensoftware/windows-11-taskbar-styling-guide)).
 - [Windows 11 Notification Center Styler](https://windhawk.net/mods/windows-11-notification-center-styler) — styles notifications, the calendar, Quick Settings, and media controls ([styling guide](https://github.com/ramensoftware/windows-11-notification-center-styling-guide)).
 
-If a theme or rule controls the same border, set the corresponding Windows Border Switch option to **Windows-defined**, or remove the overlapping Styler rules.
+Clear the corresponding panel color or radius if a Styler theme already manages it.
 
 ## Usage
 
-Open the mod's **Settings** to change each setting independently. Initially, the mod keeps the active window border, removes its title bar accent color, and hides the other listed borders. Choose **Windows-defined** to restore Windows styling for a setting.
+Version 1.3 uses a new settings layout. Previous settings and exceptions are not imported. By default, the mod leaves the active border alone, disables title bar accents and hides inactive, dialog and panel borders. Corner preferences are unchanged.
 
-Under **Exceptions**, add an executable name such as `steam.exe` and select which windows to exempt under **Do not hide border**.
+- **Border color** accepts an empty field for Windows styling, `hide`, `accent` for the current Windows accent, or a color such as `#0078D4`. The leading `#` is optional.
+- **Corner rounding** offers Windows defaults, square corners, a small radius or the standard rounded style. Windows can ignore rounding for snapped, maximized and custom windows.
+- **System panels** accept a nonnegative integer radius in logical pixels, except for the taskbar edge. Leave it empty for the original shape or enter `0` for square corners. Layers and shadows vary between Windows builds.
+- **App settings** match an executable name such as `steam.exe`. Empty colors inherit their category. Use `default` to keep Windows styling. Dialogs have their own color regardless of focus. A corner override applies to all windows of the app. The title bar setting is global.
+
+Clearing an override restores DWM defaults. Apps with custom styling may need to reopen their windows to restore it.
 
 ## Links
 
@@ -95,468 +104,757 @@ Under **Exceptions**, add an executable name such as `steam.exe` and select whic
 // ==WindhawkModSettings==
 /*
 - borders:
-    - activeWindow: caption
-      $name: Active window
-      $name:ru-RU: Активное окно
-      $name:es-ES: Ventana activa
-      $name:de-DE: Aktives Fenster
-      $name:pt-BR: Janela ativa
-      $name:zh-CN: 活动窗口
-      $description: Focused window border or title bar accent color
-      $description:ru-RU: Рамка окна в фокусе или акцентный цвет его заголовка
-      $description:es-ES: Borde de la ventana con el foco o color de énfasis de su barra de título
-      $description:de-DE: Rahmen des fokussierten Fensters oder Akzentfarbe seiner Titelleiste
-      $description:pt-BR: Borda da janela em foco ou cor de destaque da barra de título
-      $description:zh-CN: 焦点窗口的边框或标题栏主题色
-      $options:
-      - default: Windows-defined
-      - hide: Hide border
-      - caption: Disable title bar accent color
-      $options:ru-RU:
-      - default: Определено Windows
-      - hide: Скрыть рамку
-      - caption: Отключить акцент заголовка
-      $options:es-ES:
-      - default: Definido por Windows
-      - hide: Ocultar borde
-      - caption: Desactivar el color de énfasis de la barra de título
-      $options:de-DE:
-      - default: Von Windows festgelegt
-      - hide: Rahmen ausblenden
-      - caption: Akzentfarbe der Titelleiste deaktivieren
-      $options:pt-BR:
-      - default: Definido pelo Windows
-      - hide: Ocultar borda
-      - caption: Desativar a cor de destaque da barra de título
-      $options:zh-CN:
-      - default: 由 Windows 决定
-      - hide: 隐藏边框
-      - caption: 关闭标题栏主题色
-    - inactiveWindow: hide
-      $name: Inactive windows
-      $name:ru-RU: Неактивные окна
-      $name:es-ES: Ventanas inactivas
-      $name:de-DE: Inaktive Fenster
-      $name:pt-BR: Janelas inativas
-      $name:zh-CN: 非活动窗口
-      $description: System-drawn borders of windows without focus
-      $description:ru-RU: Системные рамки окон вне фокуса
-      $description:es-ES: Bordes del sistema de las ventanas sin el foco
-      $description:de-DE: Systemrahmen von Fenstern ohne Fokus
-      $description:pt-BR: Bordas do sistema das janelas sem foco
-      $description:zh-CN: 未获得焦点的窗口的系统边框
-      $options:
-      - default: Windows-defined
-      - hide: Hide border
-      $options:ru-RU:
-      - default: Определено Windows
-      - hide: Скрыть рамку
-      $options:es-ES:
-      - default: Definido por Windows
-      - hide: Ocultar borde
-      $options:de-DE:
-      - default: Von Windows festgelegt
-      - hide: Rahmen ausblenden
-      $options:pt-BR:
-      - default: Definido pelo Windows
-      - hide: Ocultar borda
-      $options:zh-CN:
-      - default: 由 Windows 决定
-      - hide: 隐藏边框
-    - dialog: hide
-      $name: Dialogs
-      $name:ru-RU: Диалоговые окна
-      $name:es-ES: Cuadros de diálogo
-      $name:de-DE: Dialogfelder
-      $name:pt-BR: Caixas de diálogo
-      $name:zh-CN: 对话框
-      $description: Classic Windows dialog borders, with or without focus
-      $description:ru-RU: Системные рамки классических диалогов вне зависимости от фокуса
-      $description:es-ES: Bordes de los cuadros de diálogo clásicos, con o sin el foco
-      $description:de-DE: Rahmen klassischer Dialogfelder mit oder ohne Fokus
-      $description:pt-BR: Bordas das caixas de diálogo clássicas, com ou sem foco
-      $description:zh-CN: 经典 Windows 对话框的边框，无论是否有焦点
-      $options:
-      - default: Windows-defined
-      - hide: Hide border
-      $options:ru-RU:
-      - default: Определено Windows
-      - hide: Скрыть рамку
-      $options:es-ES:
-      - default: Definido por Windows
-      - hide: Ocultar borde
-      $options:de-DE:
-      - default: Von Windows festgelegt
-      - hide: Rahmen ausblenden
-      $options:pt-BR:
-      - default: Definido pelo Windows
-      - hide: Ocultar borda
-      $options:zh-CN:
-      - default: 由 Windows 决定
-      - hide: 隐藏边框
-    - taskbar: hide
-      $name: Taskbar
-      $name:ru-RU: Панель задач
-      $name:es-ES: Barra de tareas
-      $name:de-DE: Taskleiste
-      $name:pt-BR: Barra de tarefas
-      $name:zh-CN: 任务栏
-      $description: Taskbar edge and the desktops strip in Task View
-      $description:ru-RU: Кромка панели задач и панель рабочих столов в представлении задач
-      $description:es-ES: Borde de la barra de tareas y panel de escritorios en Vista de tareas
-      $description:de-DE: Kante der Taskleiste und Leiste der virtuellen Desktops in der Aufgabenansicht
-      $description:pt-BR: Borda da barra de tarefas e faixa de áreas de trabalho na Visão de tarefas
-      $description:zh-CN: 任务栏边缘和任务视图中的桌面栏
-      $options:
-      - default: Windows-defined
-      - hide: Hide border
-      $options:ru-RU:
-      - default: Определено Windows
-      - hide: Скрыть рамку
-      $options:es-ES:
-      - default: Definido por Windows
-      - hide: Ocultar borde
-      $options:de-DE:
-      - default: Von Windows festgelegt
-      - hide: Rahmen ausblenden
-      $options:pt-BR:
-      - default: Definido pelo Windows
-      - hide: Ocultar borda
-      $options:zh-CN:
-      - default: 由 Windows 决定
-      - hide: 隐藏边框
-    - startMenu: hide
-      $name: Start menu
-      $name:ru-RU: Меню «Пуск»
-      $name:es-ES: Menú Inicio
-      $name:de-DE: Startmenü
-      $name:pt-BR: Menu Iniciar
-      $name:zh-CN: “开始”菜单
-      $description: Start menu and its Phone Link panel
-      $description:ru-RU: Меню «Пуск» и его панель «Телефон»
-      $description:es-ES: Menú Inicio y su panel Enlace Móvil
-      $description:de-DE: Startmenü und sein Bereich Smartphone-Link
-      $description:pt-BR: Menu Iniciar e seu painel Vincular ao Celular
-      $description:zh-CN: “开始”菜单及其手机连接面板
-      $options:
-      - default: Windows-defined
-      - hide: Hide border
-      $options:ru-RU:
-      - default: Определено Windows
-      - hide: Скрыть рамку
-      $options:es-ES:
-      - default: Definido por Windows
-      - hide: Ocultar borde
-      $options:de-DE:
-      - default: Von Windows festgelegt
-      - hide: Rahmen ausblenden
-      $options:pt-BR:
-      - default: Definido pelo Windows
-      - hide: Ocultar borda
-      $options:zh-CN:
-      - default: 由 Windows 决定
-      - hide: 隐藏边框
-    - search: hide
-      $name: Search
-      $name:ru-RU: Поиск
-      $name:es-ES: Búsqueda
-      $name:de-DE: Suche
-      $name:pt-BR: Pesquisa
-      $name:zh-CN: 搜索
-      $description: Outer border of the Windows Search panel
-      $description:ru-RU: Внешняя рамка панели поиска Windows
-      $description:es-ES: Borde exterior del panel de búsqueda de Windows
-      $description:de-DE: Außenrahmen des Windows-Suchbereichs
-      $description:pt-BR: Borda externa do painel de pesquisa do Windows
-      $description:zh-CN: Windows 搜索面板的外边框
-      $options:
-      - default: Windows-defined
-      - hide: Hide border
-      $options:ru-RU:
-      - default: Определено Windows
-      - hide: Скрыть рамку
-      $options:es-ES:
-      - default: Definido por Windows
-      - hide: Ocultar borde
-      $options:de-DE:
-      - default: Von Windows festgelegt
-      - hide: Rahmen ausblenden
-      $options:pt-BR:
-      - default: Definido pelo Windows
-      - hide: Ocultar borda
-      $options:zh-CN:
-      - default: 由 Windows 决定
-      - hide: 隐藏边框
-    - notificationCenter: hide
-      $name: Notifications
-      $name:ru-RU: Уведомления
-      $name:es-ES: Notificaciones
-      $name:de-DE: Benachrichtigungen
-      $name:pt-BR: Notificações
-      $name:zh-CN: 通知
-      $description: Notification center, calendar, and desktop banners
-      $description:ru-RU: Центр уведомлений, календарь и баннеры на рабочем столе
-      $description:es-ES: Centro de notificaciones, calendario y banners del escritorio
-      $description:de-DE: Benachrichtigungscenter, Kalender und Desktopbanner
-      $description:pt-BR: Central de notificações, calendário e banners na área de trabalho
-      $description:zh-CN: 通知中心、日历和桌面横幅
-      $options:
-      - default: Windows-defined
-      - hide: Hide border
-      $options:ru-RU:
-      - default: Определено Windows
-      - hide: Скрыть рамку
-      $options:es-ES:
-      - default: Definido por Windows
-      - hide: Ocultar borde
-      $options:de-DE:
-      - default: Von Windows festgelegt
-      - hide: Rahmen ausblenden
-      $options:pt-BR:
-      - default: Definido pelo Windows
-      - hide: Ocultar borda
-      $options:zh-CN:
-      - default: 由 Windows 决定
-      - hide: 隐藏边框
-    - quickSettings: hide
-      $name: Quick Settings
-      $name:ru-RU: Быстрые настройки
-      $name:es-ES: Configuración rápida
-      $name:de-DE: Schnelleinstellungen
-      $name:pt-BR: Configurações rápidas
-      $name:zh-CN: 快速设置
-      $description: Quick Settings and the media controls above them
-      $description:ru-RU: Панель быстрых настроек и управление воспроизведением над ней
-      $description:es-ES: Configuración rápida y los controles multimedia situados encima
-      $description:de-DE: Schnelleinstellungen und die Mediensteuerung darüber
-      $description:pt-BR: Configurações rápidas e os controles de mídia acima delas
-      $description:zh-CN: 快速设置及其上方的媒体控件
-      $options:
-      - default: Windows-defined
-      - hide: Hide border
-      $options:ru-RU:
-      - default: Определено Windows
-      - hide: Скрыть рамку
-      $options:es-ES:
-      - default: Definido por Windows
-      - hide: Ocultar borde
-      $options:de-DE:
-      - default: Von Windows festgelegt
-      - hide: Rahmen ausblenden
-      $options:pt-BR:
-      - default: Definido pelo Windows
-      - hide: Ocultar borda
-      $options:zh-CN:
-      - default: 由 Windows 决定
-      - hide: 隐藏边框
-    - keyboardLayout: hide
-      $name: Keyboard layout
-      $name:ru-RU: Раскладка клавиатуры
-      $name:es-ES: Distribución del teclado
-      $name:de-DE: Tastaturlayout
-      $name:pt-BR: Layout do teclado
-      $name:zh-CN: 键盘布局
-      $description: Outer border of the keyboard layout selector
-      $description:ru-RU: Внешняя рамка панели выбора раскладки клавиатуры
-      $description:es-ES: Borde exterior del selector de distribución del teclado
-      $description:de-DE: Außenrahmen der Tastaturlayout-Auswahl
-      $description:pt-BR: Borda externa do seletor de layout do teclado
-      $description:zh-CN: 键盘布局选择面板的外边框
-      $options:
-      - default: Windows-defined
-      - hide: Hide border
-      $options:ru-RU:
-      - default: Определено Windows
-      - hide: Скрыть рамку
-      $options:es-ES:
-      - default: Definido por Windows
-      - hide: Ocultar borde
-      $options:de-DE:
-      - default: Von Windows festgelegt
-      - hide: Rahmen ausblenden
-      $options:pt-BR:
-      - default: Definido pelo Windows
-      - hide: Ocultar borda
-      $options:zh-CN:
-      - default: 由 Windows 决定
-      - hide: 隐藏边框
-    - widgets: hide
-      $name: Widgets
-      $name:ru-RU: Мини-приложения
-      $name:es-ES: Widgets
-      $name:de-DE: Widgets
-      $name:pt-BR: Widgets
-      $name:zh-CN: 小组件
-      $description: Outer border of the widgets board
-      $description:ru-RU: Внешняя рамка панели мини-приложений
-      $description:es-ES: Borde exterior del panel de widgets
-      $description:de-DE: Außenrahmen des Widget-Boards
-      $description:pt-BR: Borda externa do painel de widgets
-      $description:zh-CN: 小组件面板的外边框
-      $options:
-      - default: Windows-defined
-      - hide: Hide border
-      $options:ru-RU:
-      - default: Определено Windows
-      - hide: Скрыть рамку
-      $options:es-ES:
-      - default: Definido por Windows
-      - hide: Ocultar borde
-      $options:de-DE:
-      - default: Von Windows festgelegt
-      - hide: Rahmen ausblenden
-      $options:pt-BR:
-      - default: Definido pelo Windows
-      - hide: Ocultar borda
-      $options:zh-CN:
-      - default: 由 Windows 决定
-      - hide: 隐藏边框
-  $name: Border settings
-  $name:ru-RU: Настройка рамок
-  $name:es-ES: Configuración de bordes
-  $name:de-DE: Rahmeneinstellungen
-  $name:pt-BR: Configurações de borda
-  $name:zh-CN: 边框设置
-- processExceptions:
-  - - process: ""
-      $name: Process
-      $name:ru-RU: Процесс
-      $name:es-ES: Proceso
-      $name:de-DE: Prozess
-      $name:pt-BR: Processo
-      $name:zh-CN: 进程
-      $description: Executable name, e.g. steam.exe
-      $description:ru-RU: Имя файла процесса, например steam.exe
-      $description:es-ES: Nombre del ejecutable, p. ej. steam.exe
-      $description:de-DE: Name der ausführbaren Datei, z. B. steam.exe
-      $description:pt-BR: Nome do executável, por exemplo, steam.exe
-      $description:zh-CN: 可执行文件名，例如 steam.exe
-    - scope: both
-      $name: Do not hide border
-      $name:ru-RU: Не скрывать рамку
-      $name:es-ES: No ocultar el borde
-      $name:de-DE: Rahmen nicht ausblenden
-      $name:pt-BR: Não ocultar a borda
-      $name:zh-CN: 不隐藏边框
-      $description: Selected windows keep their usual border and title bar
-      $description:ru-RU: У выбранных окон сохраняется обычное оформление рамки и заголовка
-      $description:es-ES: Las ventanas seleccionadas conservan su borde y su barra de título habituales
-      $description:de-DE: Die ausgewählten Fenster behalten ihren üblichen Rahmen und ihre Titelleiste
-      $description:pt-BR: As janelas selecionadas mantêm a borda e a barra de título habituais
-      $description:zh-CN: 所选窗口保留原有的边框和标题栏
-      $options:
-      - both: All windows
-      - active: Active windows
-      - inactive: Inactive windows
-      $options:ru-RU:
-      - both: Все окна
-      - active: Активные окна
-      - inactive: Неактивные окна
-      $options:es-ES:
-      - both: Todas las ventanas
-      - active: Ventanas activas
-      - inactive: Ventanas inactivas
-      $options:de-DE:
-      - both: Alle Fenster
-      - active: Aktive Fenster
-      - inactive: Inaktive Fenster
-      $options:pt-BR:
-      - both: Todas as janelas
-      - active: Janelas ativas
-      - inactive: Janelas inativas
-      $options:zh-CN:
-      - both: 所有窗口
-      - active: 活动窗口
-      - inactive: 非活动窗口
-  $name: Exceptions
-  $name:ru-RU: Исключения
-  $name:es-ES: Excepciones
-  $name:de-DE: Ausnahmen
-  $name:pt-BR: Exceções
-  $name:zh-CN: 例外
-  $description: Windows from the listed apps follow special rules
-  $description:ru-RU: Окна указанных приложений следуют особым правилам
-  $description:es-ES: Las ventanas de las aplicaciones indicadas siguen reglas especiales
-  $description:de-DE: Für Fenster der angegebenen Apps gelten besondere Regeln
-  $description:pt-BR: As janelas dos aplicativos indicados seguem regras especiais
-  $description:zh-CN: 指定应用的窗口遵循特殊规则
+    - activeWindow:
+        - color: ""
+          #! $format: colorRgb
+          $name: "Border color"
+          $name:ru-RU: "Цвет рамки"
+          $name:es-ES: "Color del borde"
+          $name:de-DE: "Rahmenfarbe"
+          $name:pt-BR: "Cor da borda"
+          $name:zh-CN: "边框颜色"
+        - corners: default
+          $name: "Corner rounding"
+          $name:ru-RU: "Скругление углов"
+          $name:es-ES: "Redondeo de esquinas"
+          $name:de-DE: "Eckenrundung"
+          $name:pt-BR: "Arredondamento dos cantos"
+          $name:zh-CN: "圆角"
+          $options:
+          - default: "Windows-defined"
+          - off: "Off"
+          - small: "Small radius"
+          - round: "Standard radius"
+          $options:ru-RU:
+          - default: "Определено Windows"
+          - off: "Отключено"
+          - small: "Малый радиус"
+          - round: "Стандартный радиус"
+          $options:es-ES:
+          - default: "Definido por Windows"
+          - off: "Desactivado"
+          - small: "Radio pequeño"
+          - round: "Radio estándar"
+          $options:de-DE:
+          - default: "Von Windows festgelegt"
+          - off: "Aus"
+          - small: "Kleiner Radius"
+          - round: "Standardradius"
+          $options:pt-BR:
+          - default: "Definido pelo Windows"
+          - off: "Desativado"
+          - small: "Raio pequeno"
+          - round: "Raio padrão"
+          $options:zh-CN:
+          - default: "由 Windows 决定"
+          - off: "关闭"
+          - small: "小半径"
+          - round: "标准半径"
+      $name: "Active window"
+      $name:ru-RU: "Активное окно"
+      $name:es-ES: "Ventana activa"
+      $name:de-DE: "Aktives Fenster"
+      $name:pt-BR: "Janela ativa"
+      $name:zh-CN: "活动窗口"
+      $description: "Focused window"
+      $description:ru-RU: "Окно в фокусе"
+      $description:es-ES: "Ventana con el foco"
+      $description:de-DE: "Fenster mit Fokus"
+      $description:pt-BR: "Janela em foco"
+      $description:zh-CN: "焦点窗口"
+    - inactiveWindow:
+        - color: hide
+          #! $format: colorRgb
+          $name: "Border color"
+          $name:ru-RU: "Цвет рамки"
+          $name:es-ES: "Color del borde"
+          $name:de-DE: "Rahmenfarbe"
+          $name:pt-BR: "Cor da borda"
+          $name:zh-CN: "边框颜色"
+        - corners: default
+          $name: "Corner rounding"
+          $name:ru-RU: "Скругление углов"
+          $name:es-ES: "Redondeo de esquinas"
+          $name:de-DE: "Eckenrundung"
+          $name:pt-BR: "Arredondamento dos cantos"
+          $name:zh-CN: "圆角"
+          $options:
+          - default: "Windows-defined"
+          - off: "Off"
+          - small: "Small radius"
+          - round: "Standard radius"
+          $options:ru-RU:
+          - default: "Определено Windows"
+          - off: "Отключено"
+          - small: "Малый радиус"
+          - round: "Стандартный радиус"
+          $options:es-ES:
+          - default: "Definido por Windows"
+          - off: "Desactivado"
+          - small: "Radio pequeño"
+          - round: "Radio estándar"
+          $options:de-DE:
+          - default: "Von Windows festgelegt"
+          - off: "Aus"
+          - small: "Kleiner Radius"
+          - round: "Standardradius"
+          $options:pt-BR:
+          - default: "Definido pelo Windows"
+          - off: "Desativado"
+          - small: "Raio pequeno"
+          - round: "Raio padrão"
+          $options:zh-CN:
+          - default: "由 Windows 决定"
+          - off: "关闭"
+          - small: "小半径"
+          - round: "标准半径"
+      $name: "Inactive windows"
+      $name:ru-RU: "Неактивные окна"
+      $name:es-ES: "Ventanas inactivas"
+      $name:de-DE: "Inaktive Fenster"
+      $name:pt-BR: "Janelas inativas"
+      $name:zh-CN: "非活动窗口"
+      $description: "Windows without focus"
+      $description:ru-RU: "Окна вне фокуса"
+      $description:es-ES: "Ventanas sin foco"
+      $description:de-DE: "Fenster ohne Fokus"
+      $description:pt-BR: "Janelas sem foco"
+      $description:zh-CN: "非焦点窗口"
+    - dialog:
+        - color: hide
+          #! $format: colorRgb
+          $name: "Border color"
+          $name:ru-RU: "Цвет рамки"
+          $name:es-ES: "Color del borde"
+          $name:de-DE: "Rahmenfarbe"
+          $name:pt-BR: "Cor da borda"
+          $name:zh-CN: "边框颜色"
+        - corners: default
+          $name: "Corner rounding"
+          $name:ru-RU: "Скругление углов"
+          $name:es-ES: "Redondeo de esquinas"
+          $name:de-DE: "Eckenrundung"
+          $name:pt-BR: "Arredondamento dos cantos"
+          $name:zh-CN: "圆角"
+          $options:
+          - default: "Windows-defined"
+          - off: "Off"
+          - small: "Small radius"
+          - round: "Standard radius"
+          $options:ru-RU:
+          - default: "Определено Windows"
+          - off: "Отключено"
+          - small: "Малый радиус"
+          - round: "Стандартный радиус"
+          $options:es-ES:
+          - default: "Definido por Windows"
+          - off: "Desactivado"
+          - small: "Radio pequeño"
+          - round: "Radio estándar"
+          $options:de-DE:
+          - default: "Von Windows festgelegt"
+          - off: "Aus"
+          - small: "Kleiner Radius"
+          - round: "Standardradius"
+          $options:pt-BR:
+          - default: "Definido pelo Windows"
+          - off: "Desativado"
+          - small: "Raio pequeno"
+          - round: "Raio padrão"
+          $options:zh-CN:
+          - default: "由 Windows 决定"
+          - off: "关闭"
+          - small: "小半径"
+          - round: "标准半径"
+      $name: "Dialogs"
+      $name:ru-RU: "Диалоговые окна"
+      $name:es-ES: "Cuadros de diálogo"
+      $name:de-DE: "Dialogfelder"
+      $name:pt-BR: "Caixas de diálogo"
+      $name:zh-CN: "对话框"
+      $description: "Classic dialogs with or without focus"
+      $description:ru-RU: "Классические диалоговые окна, независимо от фокуса"
+      $description:es-ES: "Cuadros de diálogo clásicos con o sin foco"
+      $description:de-DE: "Klassische Dialoge mit oder ohne Fokus"
+      $description:pt-BR: "Caixas de diálogo clássicas com ou sem foco"
+      $description:zh-CN: "经典对话框，无论是否有焦点"
+    - panels:
+        - taskbar:
+            - color: hide
+              #! $format: colorRgb
+              $name: "Border color"
+              $name:ru-RU: "Цвет рамки"
+              $name:es-ES: "Color del borde"
+              $name:de-DE: "Rahmenfarbe"
+              $name:pt-BR: "Cor da borda"
+              $name:zh-CN: "边框颜色"
+          $name: "Taskbar"
+          $name:ru-RU: "Панель задач"
+          $name:es-ES: "Barra de tareas"
+          $name:de-DE: "Taskleiste"
+          $name:pt-BR: "Barra de tarefas"
+          $name:zh-CN: "任务栏"
+          $description: "Top edge of the taskbar"
+          $description:ru-RU: "Верхняя кромка панели задач"
+          $description:es-ES: "Borde superior de la barra de tareas"
+          $description:de-DE: "Oberkante der Taskleiste"
+          $description:pt-BR: "Borda superior da barra de tarefas"
+          $description:zh-CN: "任务栏上边缘"
+        - taskView:
+            - color: hide
+              #! $format: colorRgb
+              $name: "Border color"
+              $name:ru-RU: "Цвет рамки"
+              $name:es-ES: "Color del borde"
+              $name:de-DE: "Rahmenfarbe"
+              $name:pt-BR: "Cor da borda"
+              $name:zh-CN: "边框颜色"
+            - radius: ""
+              $name: "Corner rounding"
+              $name:ru-RU: "Скругление углов"
+              $name:es-ES: "Redondeo de esquinas"
+              $name:de-DE: "Eckenrundung"
+              $name:pt-BR: "Arredondamento dos cantos"
+              $name:zh-CN: "圆角"
+          $name: "Task View"
+          $name:ru-RU: "Представление задач"
+          $name:es-ES: "Vista de tareas"
+          $name:de-DE: "Taskansicht"
+          $name:pt-BR: "Visão de Tarefas"
+          $name:zh-CN: "任务视图"
+          $description: "Virtual desktops strip"
+          $description:ru-RU: "Панель виртуальных рабочих столов"
+          $description:es-ES: "Barra de escritorios virtuales"
+          $description:de-DE: "Leiste der virtuellen Desktops"
+          $description:pt-BR: "Barra de áreas de trabalho virtuais"
+          $description:zh-CN: "虚拟桌面栏"
+        - startMenu:
+            - color: hide
+              #! $format: colorRgb
+              $name: "Border color"
+              $name:ru-RU: "Цвет рамки"
+              $name:es-ES: "Color del borde"
+              $name:de-DE: "Rahmenfarbe"
+              $name:pt-BR: "Cor da borda"
+              $name:zh-CN: "边框颜色"
+            - radius: ""
+              $name: "Corner rounding"
+              $name:ru-RU: "Скругление углов"
+              $name:es-ES: "Redondeo de esquinas"
+              $name:de-DE: "Eckenrundung"
+              $name:pt-BR: "Arredondamento dos cantos"
+              $name:zh-CN: "圆角"
+          $name: "Start menu"
+          $name:ru-RU: "Меню Пуск"
+          $name:es-ES: "Menú Inicio"
+          $name:de-DE: "Startmenü"
+          $name:pt-BR: "Menu Iniciar"
+          $name:zh-CN: "“开始”菜单"
+          $description: "Start menu and its Phone Link panel"
+          $description:ru-RU: "Меню Пуск и панель Телефон"
+          $description:es-ES: "Menú Inicio y su panel Enlace Móvil"
+          $description:de-DE: "Startmenü und sein Bereich Smartphone-Link"
+          $description:pt-BR: "Menu Iniciar e seu painel Vincular ao Celular"
+          $description:zh-CN: "“开始”菜单及其手机连接面板"
+        - search:
+            - color: hide
+              #! $format: colorRgb
+              $name: "Border color"
+              $name:ru-RU: "Цвет рамки"
+              $name:es-ES: "Color del borde"
+              $name:de-DE: "Rahmenfarbe"
+              $name:pt-BR: "Cor da borda"
+              $name:zh-CN: "边框颜色"
+            - radius: ""
+              $name: "Corner rounding"
+              $name:ru-RU: "Скругление углов"
+              $name:es-ES: "Redondeo de esquinas"
+              $name:de-DE: "Eckenrundung"
+              $name:pt-BR: "Arredondamento dos cantos"
+              $name:zh-CN: "圆角"
+          $name: "Search"
+          $name:ru-RU: "Поиск"
+          $name:es-ES: "Búsqueda"
+          $name:de-DE: "Suche"
+          $name:pt-BR: "Pesquisa"
+          $name:zh-CN: "搜索"
+          $description: "Outer border of the Windows Search panel"
+          $description:ru-RU: "Внешняя рамка панели поиска"
+          $description:es-ES: "Borde exterior del panel de búsqueda de Windows"
+          $description:de-DE: "Außenrahmen des Windows-Suchbereichs"
+          $description:pt-BR: "Borda externa do painel de pesquisa do Windows"
+          $description:zh-CN: "Windows 搜索面板的外边框"
+        - notificationCenter:
+            - color: hide
+              #! $format: colorRgb
+              $name: "Border color"
+              $name:ru-RU: "Цвет рамки"
+              $name:es-ES: "Color del borde"
+              $name:de-DE: "Rahmenfarbe"
+              $name:pt-BR: "Cor da borda"
+              $name:zh-CN: "边框颜色"
+            - radius: ""
+              $name: "Corner rounding"
+              $name:ru-RU: "Скругление углов"
+              $name:es-ES: "Redondeo de esquinas"
+              $name:de-DE: "Eckenrundung"
+              $name:pt-BR: "Arredondamento dos cantos"
+              $name:zh-CN: "圆角"
+          $name: "Notifications"
+          $name:ru-RU: "Уведомления"
+          $name:es-ES: "Notificaciones"
+          $name:de-DE: "Benachrichtigungen"
+          $name:pt-BR: "Notificações"
+          $name:zh-CN: "通知"
+          $description: "Notification center, calendar, and desktop banners"
+          $description:ru-RU: "Центр уведомлений, календарь и баннеры на рабочем столе"
+          $description:es-ES: "Centro de notificaciones, calendario y banners del escritorio"
+          $description:de-DE: "Benachrichtigungscenter, Kalender und Desktopbanner"
+          $description:pt-BR: "Central de notificações, calendário e banners na área de trabalho"
+          $description:zh-CN: "通知中心、日历和桌面横幅"
+        - quickSettings:
+            - color: hide
+              #! $format: colorRgb
+              $name: "Border color"
+              $name:ru-RU: "Цвет рамки"
+              $name:es-ES: "Color del borde"
+              $name:de-DE: "Rahmenfarbe"
+              $name:pt-BR: "Cor da borda"
+              $name:zh-CN: "边框颜色"
+            - radius: ""
+              $name: "Corner rounding"
+              $name:ru-RU: "Скругление углов"
+              $name:es-ES: "Redondeo de esquinas"
+              $name:de-DE: "Eckenrundung"
+              $name:pt-BR: "Arredondamento dos cantos"
+              $name:zh-CN: "圆角"
+          $name: "Quick Settings"
+          $name:ru-RU: "Быстрые настройки"
+          $name:es-ES: "Configuración rápida"
+          $name:de-DE: "Schnelleinstellungen"
+          $name:pt-BR: "Configurações rápidas"
+          $name:zh-CN: "快速设置"
+          $description: "Quick Settings and the media controls above them"
+          $description:ru-RU: "Панель быстрых настроек и элементы управления воспроизведением"
+          $description:es-ES: "Configuración rápida y los controles multimedia situados encima"
+          $description:de-DE: "Schnelleinstellungen und die Mediensteuerung darüber"
+          $description:pt-BR: "Configurações rápidas e os controles de mídia acima delas"
+          $description:zh-CN: "快速设置及其上方的媒体控件"
+        - keyboardLayout:
+            - color: hide
+              #! $format: colorRgb
+              $name: "Border color"
+              $name:ru-RU: "Цвет рамки"
+              $name:es-ES: "Color del borde"
+              $name:de-DE: "Rahmenfarbe"
+              $name:pt-BR: "Cor da borda"
+              $name:zh-CN: "边框颜色"
+            - radius: ""
+              $name: "Corner rounding"
+              $name:ru-RU: "Скругление углов"
+              $name:es-ES: "Redondeo de esquinas"
+              $name:de-DE: "Eckenrundung"
+              $name:pt-BR: "Arredondamento dos cantos"
+              $name:zh-CN: "圆角"
+          $name: "Keyboard layout"
+          $name:ru-RU: "Раскладка клавиатуры"
+          $name:es-ES: "Distribución del teclado"
+          $name:de-DE: "Tastaturlayout"
+          $name:pt-BR: "Layout do teclado"
+          $name:zh-CN: "键盘布局"
+          $description: "Outer border of the keyboard layout selector"
+          $description:ru-RU: "Панель выбора раскладки клавиатуры"
+          $description:es-ES: "Borde exterior del selector de distribución del teclado"
+          $description:de-DE: "Außenrahmen der Tastaturlayout-Auswahl"
+          $description:pt-BR: "Borda externa do seletor de layout do teclado"
+          $description:zh-CN: "键盘布局选择面板的外边框"
+        - widgets:
+            - color: hide
+              #! $format: colorRgb
+              $name: "Border color"
+              $name:ru-RU: "Цвет рамки"
+              $name:es-ES: "Color del borde"
+              $name:de-DE: "Rahmenfarbe"
+              $name:pt-BR: "Cor da borda"
+              $name:zh-CN: "边框颜色"
+            - radius: ""
+              $name: "Corner rounding"
+              $name:ru-RU: "Скругление углов"
+              $name:es-ES: "Redondeo de esquinas"
+              $name:de-DE: "Eckenrundung"
+              $name:pt-BR: "Arredondamento dos cantos"
+              $name:zh-CN: "圆角"
+          $name: "Widgets"
+          $name:ru-RU: "Мини-приложения"
+          $name:es-ES: "Widgets"
+          $name:de-DE: "Widgets"
+          $name:pt-BR: "Widgets"
+          $name:zh-CN: "小组件"
+          $description: "Outer border of the widgets board"
+          $description:ru-RU: "Внешняя рамка панели мини-приложений"
+          $description:es-ES: "Borde exterior del panel de widgets"
+          $description:de-DE: "Außenrahmen des Widget-Boards"
+          $description:pt-BR: "Borda externa do painel de widgets"
+          $description:zh-CN: "小组件面板的外边框"
+      $name: "System panels"
+      $name:ru-RU: "Системные панели"
+      $name:es-ES: "Paneles del sistema"
+      $name:de-DE: "Systembereiche"
+      $name:pt-BR: "Painéis do sistema"
+      $name:zh-CN: "系统面板"
+      $description: |-
+        Corner radius in pixels:
+        • Empty field — Windows-defined
+        • 0 — Square corners
+        • 4 — Small radius
+        • 8 — Standard radius
+        • 16 — Large radius
+      $description:ru-RU: |-
+        Радиус скругления углов в пикселях:
+        • Пустое поле — определено Windows
+        • 0 — прямые углы
+        • 4 — малый радиус
+        • 8 — стандартный радиус
+        • 16 — большой радиус
+      $description:es-ES: |-
+        Radio de las esquinas en píxeles:
+        • Campo vacío — Definido por Windows
+        • 0 — Esquinas rectas
+        • 4 — Radio pequeño
+        • 8 — Radio estándar
+        • 16 — Radio grande
+      $description:de-DE: |-
+        Eckenradius in Pixeln:
+        • Leeres Feld — Von Windows festgelegt
+        • 0 — Eckige Kanten
+        • 4 — Kleiner Radius
+        • 8 — Standardradius
+        • 16 — Großer Radius
+      $description:pt-BR: |-
+        Raio dos cantos em pixels:
+        • Campo vazio — Definido pelo Windows
+        • 0 — Cantos retos
+        • 4 — Raio pequeno
+        • 8 — Raio padrão
+        • 16 — Raio grande
+      $description:zh-CN: |-
+        圆角半径（像素）：
+        • 留空 — 由 Windows 决定
+        • 0 — 直角
+        • 4 — 小半径
+        • 8 — 标准半径
+        • 16 — 大半径
+    - apps:
+        - - process: ""
+            $name: "Process"
+            $name:ru-RU: "Процесс"
+            $name:es-ES: "Proceso"
+            $name:de-DE: "Prozess"
+            $name:pt-BR: "Processo"
+            $name:zh-CN: "进程"
+            $description: "Executable name, e.g. steam.exe"
+            $description:ru-RU: "Имя исполняемого файла, например steam.exe"
+            $description:es-ES: "Nombre del ejecutable, por ejemplo steam.exe"
+            $description:de-DE: "Name der Programmdatei, z. B. steam.exe"
+            $description:pt-BR: "Nome do executável, por exemplo steam.exe"
+            $description:zh-CN: "可执行文件名，例如 steam.exe"
+          - activeWindow: ""
+            #! $format: colorRgb
+            $name: "Active window"
+            $name:ru-RU: "Активное окно"
+            $name:es-ES: "Ventana activa"
+            $name:de-DE: "Aktives Fenster"
+            $name:pt-BR: "Janela ativa"
+            $name:zh-CN: "活动窗口"
+          - inactiveWindow: ""
+            #! $format: colorRgb
+            $name: "Inactive window"
+            $name:ru-RU: "Неактивное окно"
+            $name:es-ES: "Ventana inactiva"
+            $name:de-DE: "Inaktives Fenster"
+            $name:pt-BR: "Janela inativa"
+            $name:zh-CN: "非活动窗口"
+          - dialog: ""
+            #! $format: colorRgb
+            $name: "Dialogs"
+            $name:ru-RU: "Диалоговые окна"
+            $name:es-ES: "Cuadros de diálogo"
+            $name:de-DE: "Dialogfelder"
+            $name:pt-BR: "Caixas de diálogo"
+            $name:zh-CN: "对话框"
+          - corners: inherit
+            $name: "Corner rounding"
+            $name:ru-RU: "Скругление углов"
+            $name:es-ES: "Redondeo de esquinas"
+            $name:de-DE: "Eckenrundung"
+            $name:pt-BR: "Arredondamento dos cantos"
+            $name:zh-CN: "圆角"
+            $description: "Applies to all windows of the app"
+            $description:ru-RU: "Применяется для всех окон приложения"
+            $description:es-ES: "Se aplica a todas las ventanas de la aplicación"
+            $description:de-DE: "Gilt für alle Fenster der App"
+            $description:pt-BR: "Aplica-se a todas as janelas do aplicativo"
+            $description:zh-CN: "应用于该应用的所有窗口"
+            $options:
+            - inherit: "General settings"
+            - default: "Windows-defined"
+            - off: "Off"
+            - small: "Small radius"
+            - round: "Standard radius"
+            $options:ru-RU:
+            - inherit: "Общие настройки"
+            - default: "Определено Windows"
+            - off: "Отключено"
+            - small: "Малый радиус"
+            - round: "Стандартный радиус"
+            $options:es-ES:
+            - inherit: "Configuración general"
+            - default: "Definido por Windows"
+            - off: "Desactivado"
+            - small: "Radio pequeño"
+            - round: "Radio estándar"
+            $options:de-DE:
+            - inherit: "Allgemeine Einstellungen"
+            - default: "Von Windows festgelegt"
+            - off: "Aus"
+            - small: "Kleiner Radius"
+            - round: "Standardradius"
+            $options:pt-BR:
+            - inherit: "Configurações gerais"
+            - default: "Definido pelo Windows"
+            - off: "Desativado"
+            - small: "Raio pequeno"
+            - round: "Raio padrão"
+            $options:zh-CN:
+            - inherit: "常规设置"
+            - default: "由 Windows 决定"
+            - off: "关闭"
+            - small: "小半径"
+            - round: "标准半径"
+      $name: "App settings"
+      $name:ru-RU: "Настройки приложений"
+      $name:es-ES: "Configuración de aplicaciones"
+      $name:de-DE: "App-Einstellungen"
+      $name:pt-BR: "Configurações de aplicativos"
+      $name:zh-CN: "应用设置"
+      $description: |-
+        Per-app window borders
+        • Empty field — General settings
+        • default — Windows-defined
+      $description:ru-RU: |-
+        Индивидуальные настройки рамок окон приложений
+        • Пустое поле — общие настройки
+        • default — определено Windows
+      $description:es-ES: |-
+        Bordes de ventana por aplicación
+        • Campo vacío — Configuración general
+        • default — Definido por Windows
+      $description:de-DE: |-
+        Fensterrahmen pro App
+        • Leeres Feld — Allgemeine Einstellungen
+        • default — Von Windows festgelegt
+      $description:pt-BR: |-
+        Bordas das janelas por aplicativo
+        • Campo vazio — Configurações gerais
+        • default — Definido pelo Windows
+      $description:zh-CN: |-
+        各应用的窗口边框设置
+        • 留空 — 常规设置
+        • default — 由 Windows 决定
+  $name: "Window and panel borders"
+  $name:ru-RU: "Рамки окон и панелей"
+  $name:es-ES: "Bordes de ventanas y paneles"
+  $name:de-DE: "Fenster- und Panelrahmen"
+  $name:pt-BR: "Bordas de janelas e painéis"
+  $name:zh-CN: "窗口和面板边框"
+  $description: |-
+    Border color values:
+    • Empty field — Windows-defined
+    • hide — Hide border
+    • accent — Windows accent color
+    • #RRGGBB — Custom color
+  $description:ru-RU: |-
+    Допустимые значения цвета:
+    • Пустое поле — определено Windows
+    • hide — скрыть рамку
+    • accent — акцентный цвет Windows
+    • #RRGGBB — собственный цвет
+  $description:es-ES: |-
+    Valores de color:
+    • Campo vacío — Definido por Windows
+    • hide — Ocultar borde
+    • accent — Color de énfasis de Windows
+    • #RRGGBB — Color personalizado
+  $description:de-DE: |-
+    Mögliche Farbwerte:
+    • Leeres Feld — Von Windows festgelegt
+    • hide — Rahmen ausblenden
+    • accent — Windows-Akzentfarbe
+    • #RRGGBB — Eigene Farbe
+  $description:pt-BR: |-
+    Valores de cor:
+    • Campo vazio — Definido pelo Windows
+    • hide — Ocultar borda
+    • accent — Cor de destaque do Windows
+    • #RRGGBB — Cor personalizada
+  $description:zh-CN: |-
+    颜色值：
+    • 留空 — 由 Windows 决定
+    • hide — 隐藏边框
+    • accent — Windows 主题色
+    • #RRGGBB — 自定义颜色
+- titles:
+    - disableAccent: true
+      $name: "Disable accent color"
+      $name:ru-RU: "Отключить акцентный цвет"
+      $name:es-ES: "Desactivar el color de énfasis"
+      $name:de-DE: "Akzentfarbe deaktivieren"
+      $name:pt-BR: "Desativar cor de destaque"
+      $name:zh-CN: "禁用主题色"
+      $description: "Keep the usual color in the active window title bar"
+      $description:ru-RU: "Сохранить обычный цвет в области заголовка активного окна"
+      $description:es-ES: "Conservar el color habitual en la barra de título de la ventana activa"
+      $description:de-DE: "Die übliche Farbe der Titelleiste des aktiven Fensters beibehalten"
+      $description:pt-BR: "Manter a cor habitual da barra de título da janela ativa"
+      $description:zh-CN: "保留活动窗口标题栏的原有颜色"
+  $name: "Window title bars"
+  $name:ru-RU: "Заголовки окон"
+  $name:es-ES: "Barras de título de las ventanas"
+  $name:de-DE: "Fenstertitelleisten"
+  $name:pt-BR: "Barras de título das janelas"
+  $name:zh-CN: "窗口标题栏"
+  $description: "Appearance and behavior of the title bar area"
+  $description:ru-RU: "Внешний вид и поведение области заголовков окон"
+  $description:es-ES: "Aspecto y comportamiento del área de la barra de título"
+  $description:de-DE: "Aussehen und Verhalten des Titelleistenbereichs"
+  $description:pt-BR: "Aparência e comportamento da área da barra de título"
+  $description:zh-CN: "窗口标题栏区域的外观和行为"
 */
 // ==/WindhawkModSettings==
 
+#include <dwmapi.h>
+#include <optional>
 #include <string_view>
 
 namespace {
 
-enum class WindowEffect { Default, HideBorder, RemoveCaptionAccent };
-
-enum class WindowException : unsigned { None = 0, Active = 1, Inactive = 2, Both = 3 };
-
-constexpr bool ExcludesWindow(WindowException exception, bool active) {
-    auto state = active ? WindowException::Active : WindowException::Inactive;
-    return (static_cast<unsigned>(exception) & static_cast<unsigned>(state)) != 0;
+constexpr std::wstring_view Trim(std::wstring_view value) {
+    constexpr auto whitespace = L" \t\r\n";
+    const auto first = value.find_first_not_of(whitespace);
+    if (first == value.npos) return {};
+    return value.substr(first, value.find_last_not_of(whitespace) - first + 1);
 }
 
+constexpr wchar_t Lower(wchar_t c) {
+    return c >= L'A' && c <= L'Z' ? c + (L'a' - L'A') : c;
+}
+
+constexpr bool Keyword(std::wstring_view value, std::wstring_view word) {
+    if (value.size() != word.size()) return false;
+    for (size_t i = 0; i < value.size(); ++i) {
+        if (Lower(value[i]) != word[i]) return false;
+    }
+    return true;
+}
+
+enum class ColorMode { Default, Hide, Accent, Custom, Inherit };
+
+struct BorderColor {
+    ColorMode mode = ColorMode::Default;
+    COLORREF rgb = 0;
+
+    bool operator==(const BorderColor&) const = default;
+    constexpr COLORREF Resolve(COLORREF accent) const {
+        switch (mode) {
+            case ColorMode::Custom: return rgb;
+            case ColorMode::Accent: return accent;
+            case ColorMode::Hide: return DWMWA_COLOR_NONE;
+            default: return DWMWA_COLOR_DEFAULT;
+        }
+    }
+};
+
+constexpr BorderColor ParseColor(std::wstring_view value, bool perApp = false) {
+    value = Trim(value);
+    if (value.empty() && perApp) return {ColorMode::Inherit};
+    if (Keyword(value, L"hide")) return {ColorMode::Hide};
+    if (Keyword(value, L"accent")) return {ColorMode::Accent};
+    if (value.starts_with(L'#')) value.remove_prefix(1);
+    if (value.size() != 6) return {};
+    unsigned rgb = 0;
+    for (auto c : value) {
+        c = Lower(c);
+        if (c >= L'0' && c <= L'9') rgb = rgb * 16 + c - L'0';
+        else if (c >= L'a' && c <= L'f') rgb = rgb * 16 + c - L'a' + 10;
+        else return {};
+    }
+    return {ColorMode::Custom, RGB(rgb >> 16, rgb >> 8, rgb)};
+}
+
+// Empty is distinct from zero (square corners). Reject malformed values and overflow.
+constexpr int ParseRadius(std::wstring_view value) {
+    value = Trim(value);
+    if (value.empty()) return -1;
+    int radius = 0;
+    for (auto c : value) {
+        if (c < L'0' || c > L'9' || radius > (INT_MAX - (c - L'0')) / 10) return -1;
+        radius = radius * 10 + c - L'0';
+    }
+    return radius;
+}
+
+using Corner = DWM_WINDOW_CORNER_PREFERENCE;
+
+constexpr Corner ParseCorner(std::wstring_view value) {
+    if (value == L"off") return DWMWCP_DONOTROUND;
+    if (value == L"small") return DWMWCP_ROUNDSMALL;
+    if (value == L"round") return DWMWCP_ROUND;
+    return DWMWCP_DEFAULT;
+}
+
+struct WindowStyle {
+    BorderColor color;
+    Corner corners = DWMWCP_DEFAULT;
+    bool operator==(const WindowStyle&) const = default;
+};
+
 struct WindowSettings {
-    WindowEffect active = WindowEffect::Default;
-    bool hideInactive = false;
-    bool hideDialog = false;
+    WindowStyle active, inactive, dialog;
+    bool disableAccent = false;
 
     constexpr bool AnyEnabled() const {
-        return active != WindowEffect::Default || hideInactive || hideDialog;
+        return disableAccent || active != WindowStyle{} || inactive != WindowStyle{} || dialog != WindowStyle{};
     }
-
     bool operator==(const WindowSettings&) const = default;
 };
 
-enum class WindowUpdate { None, Start, Refresh, Stop };
+struct AppStyle {
+    BorderColor active{ColorMode::Inherit};
+    BorderColor inactive{ColorMode::Inherit};
+    BorderColor dialog{ColorMode::Inherit};
+    std::optional<Corner> corners;
+    bool operator==(const AppStyle&) const = default;
+};
 
-constexpr WindowUpdate WindowSettingsUpdate(WindowSettings previous, WindowSettings next) {
-    if (previous == next) {
-        return WindowUpdate::None;
-    }
-    if (!next.AnyEnabled()) {
-        return WindowUpdate::Stop;
-    }
-    return previous.AnyEnabled() ? WindowUpdate::Refresh : WindowUpdate::Start;
-}
-
-constexpr WindowEffect WindowEffectFor(WindowSettings settings, bool active, bool dialog) {
-    if (dialog) {
-        return settings.hideDialog ? WindowEffect::HideBorder : WindowEffect::Default;
-    }
-    if (active) {
-        return settings.active;
-    }
-    return settings.hideInactive ? WindowEffect::HideBorder : WindowEffect::Default;
+constexpr WindowStyle ResolveStyle(const WindowSettings& settings, const AppStyle& app,
+                                   bool active, bool dialog) {
+    auto style = dialog ? settings.dialog : active ? settings.active : settings.inactive;
+    const auto color = dialog ? app.dialog : active ? app.active : app.inactive;
+    if (color.mode != ColorMode::Inherit) style.color = color;
+    if (app.corners) style.corners = *app.corners;
+    return style;
 }
 
 enum class CaptionEffect { Default, Transparent, Neutral };
 
-struct WindowFrame {
-    bool hideBorder = false;
-    CaptionEffect caption = CaptionEffect::Default;
-};
-
-constexpr WindowFrame WindowFrameFor(WindowSettings settings, bool active, bool dialog,
-                                     bool clientAtTop, bool captionAccentEnabled) {
-    WindowEffect effect = WindowEffectFor(settings, active, dialog);
-    WindowFrame frame{effect == WindowEffect::HideBorder};
-    if (dialog || !captionAccentEnabled) {
-        return frame;
-    }
-    if (effect == WindowEffect::RemoveCaptionAccent) {
-        frame.caption = clientAtTop ? CaptionEffect::Transparent : CaptionEffect::Neutral;
-    } else if (frame.hideBorder && clientAtTop) {
-        // A caption backdrop can show through the client at the top edge,
-        // even after the compositor's border has been hidden.
-        frame.caption = CaptionEffect::Transparent;
-    }
-    return frame;
+constexpr CaptionEffect CaptionFor(bool disableAccent, bool active, bool clientAtTop) {
+    if (!disableAccent || !active) return CaptionEffect::Default;
+    return clientAtTop ? CaptionEffect::Transparent : CaptionEffect::Neutral;
 }
 
 enum class ShellHost { Unknown, Explorer, Start, Search, Flyouts, Widgets };
 enum class ShellBorder {
-    None, Taskbar, TaskView, Start, Search, Notifications, QuickSettings, Widgets, KeyboardLayout
+    None, Taskbar, TaskView, Start, Search, Notifications, QuickSettings, Widgets, KeyboardLayout, Count
 };
 
 struct ShellSetting {
@@ -567,7 +865,7 @@ struct ShellSetting {
 
 constexpr ShellSetting kShellSettings[] = {
     {ShellHost::Explorer, ShellBorder::Taskbar, L"taskbar"},
-    {ShellHost::Explorer, ShellBorder::TaskView, L"taskbar"},
+    {ShellHost::Explorer, ShellBorder::TaskView, L"taskView"},
     {ShellHost::Explorer, ShellBorder::KeyboardLayout, L"keyboardLayout"},
     {ShellHost::Start, ShellBorder::Start, L"startMenu"},
     {ShellHost::Search, ShellBorder::Search, L"search"},
@@ -646,7 +944,6 @@ constexpr bool IsKeyboardLayoutBorder(std::wstring_view type, std::wstring_view 
 
 }  // namespace
 
-#include <dwmapi.h>
 #include <roapi.h>
 #include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
 #include <winstring.h>
@@ -660,6 +957,7 @@ constexpr bool IsKeyboardLayoutBorder(std::wstring_view type, std::wstring_view 
 #include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <winrt/Windows.UI.Xaml.Markup.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
+#include <winrt/Windows.UI.Xaml.Shapes.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Hosting.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
@@ -668,7 +966,6 @@ constexpr bool IsKeyboardLayoutBorder(std::wstring_view type, std::wstring_view 
 #include <array>
 #include <atomic>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -717,18 +1014,18 @@ struct Worker {
 };
 
 WindowSettings g_windowSettings;
-struct ProcessException {
+struct AppRule {
     std::wstring name;
-    WindowException scope;
+    AppStyle style;
 
-    bool operator==(ProcessException const&) const = default;
+    bool operator==(AppRule const&) const = default;
 };
 
-std::vector<ProcessException> g_windowExceptions;
-std::vector<ProcessException> g_requestedWindowExceptions;
+std::vector<AppRule> g_appRules;
+std::vector<AppRule> g_requestedAppRules;
 struct WindowOwner {
     DWORD pid;
-    WindowException exception;
+    AppStyle style;
 };
 
 std::unordered_map<HWND, WindowOwner> g_windowOwners;
@@ -739,6 +1036,7 @@ Worker g_windowWorker;
 struct AppliedFrame {
     COLORREF border = DWMWA_COLOR_DEFAULT;
     COLORREF caption = DWMWA_COLOR_DEFAULT;
+    Corner corners = DWMWCP_DEFAULT;
 
     bool operator==(const AppliedFrame&) const = default;
 };
@@ -857,6 +1155,44 @@ bool WaitForShellOwnership(HANDLE stop) {
     return WaitForSingleObject(stop, 0) == WAIT_TIMEOUT && IsMainExplorer();
 }
 
+constexpr wchar_t kDwmKey[] = L"Software\\Microsoft\\Windows\\DWM";
+
+COLORREF ReadAccent() {
+    DWORD color = 0, size = sizeof(color);
+    if (RegGetValueW(HKEY_CURRENT_USER, kDwmKey, L"AccentColor", RRF_RT_REG_DWORD,
+                     nullptr, &color, &size) == ERROR_SUCCESS) {
+        return color & 0x00FFFFFF;
+    }
+    BOOL opaque;
+    if (SUCCEEDED(DwmGetColorizationColor(&color, &opaque))) {
+        return RGB(color >> 16, color >> 8, color);
+    }
+    return GetSysColor(COLOR_HIGHLIGHT);
+}
+
+// Each subscription shares its worker's existing wait loop.
+struct ColorWatch {
+    HKEY key = nullptr;
+    winrt::handle changed{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
+
+    explicit ColorWatch(PCWSTR path) {
+        if (changed && RegOpenKeyExW(HKEY_CURRENT_USER, path, 0, KEY_NOTIFY, &key) == ERROR_SUCCESS) {
+            Arm();
+        }
+    }
+    void Arm() {
+        if (RegNotifyChangeKeyValue(key, FALSE, REG_NOTIFY_CHANGE_LAST_SET,
+                                    changed.get(), TRUE) != ERROR_SUCCESS) {
+            RegCloseKey(std::exchange(key, nullptr));
+        }
+    }
+    ~ColorWatch() {
+        if (key) RegCloseKey(key);
+    }
+};
+
+COLORREF g_windowAccent;
+
 bool CaptionAccentEnabled() {
     HIGHCONTRASTW contrast{sizeof(contrast), 0, nullptr};
     if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
@@ -904,10 +1240,10 @@ COLORREF NeutralCaptionColor(HWND window) {
     return GetSysColor(COLOR_BTNFACE);
 }
 
-WindowException FindProcessException(DWORD pid) {
+AppStyle FindAppRule(DWORD pid) {
     winrt::handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
     if (!process) {
-        return WindowException::None;
+        return {};
     }
     WCHAR path[MAX_PATH];
     DWORD length = ARRAYSIZE(path);
@@ -923,33 +1259,33 @@ WindowException FindProcessException(DWORD pid) {
         }
     }
     if (filename.empty()) {
-        return WindowException::None;
+        return {};
     }
     filename.remove_prefix(filename.find_last_of(L"\\/") + 1);
-    unsigned scopes = 0;
-    for (auto const& entry : g_windowExceptions) {
+
+    for (auto const& entry : g_appRules) {
         if (CompareStringOrdinal(filename.data(), static_cast<int>(filename.size()),
                                  entry.name.c_str(), -1, TRUE) == CSTR_EQUAL) {
-            scopes |= static_cast<unsigned>(entry.scope);
+            return entry.style;
         }
     }
-    return static_cast<WindowException>(scopes);
+    return {};
 }
 
-bool IsExcludedWindow(HWND window, bool active) {
-    if (g_windowExceptions.empty()) {
-        return false;
+AppStyle StyleForOwner(HWND window) {
+    if (g_appRules.empty()) {
+        return {};
     }
     DWORD pid = 0;
     GetWindowThreadProcessId(window, &pid);
     if (!pid) {
-        return false;
+        return {};
     }
     auto entry = g_windowOwners.find(window);
     if (entry == g_windowOwners.end() || entry->second.pid != pid) {
-        entry = g_windowOwners.insert_or_assign(window, WindowOwner{pid, FindProcessException(pid)}).first;
+        entry = g_windowOwners.insert_or_assign(window, WindowOwner{pid, FindAppRule(pid)}).first;
     }
-    return ExcludesWindow(entry->second.exception, active);
+    return entry->second.style;
 }
 
 AppliedFrame DesiredFrame(HWND window) {
@@ -963,21 +1299,16 @@ AppliedFrame DesiredFrame(HWND window) {
         return {};
     }
     bool active = window == g_foreground;
-    WindowEffect effect = WindowEffectFor(g_windowSettings, active, dialog);
-    if (effect == WindowEffect::Default || IsExcludedWindow(window, active)) {
-        return {};
-    }
-    bool accent = hasCaption && !dialog && CaptionAccentEnabled();
-    auto frame = WindowFrameFor(g_windowSettings, active, dialog,
-                               accent && ClientReachesTop(window), accent);
+    const auto styleForWindow = ResolveStyle(g_windowSettings, StyleForOwner(window), active, dialog);
     AppliedFrame desired;
-    if (frame.hideBorder) {
-        desired.border = DWMWA_COLOR_NONE;
-    }
-    if (frame.caption == CaptionEffect::Transparent) {
-        desired.caption = DWMWA_COLOR_NONE;
-    } else if (frame.caption == CaptionEffect::Neutral) {
-        desired.caption = NeutralCaptionColor(window);
+    desired.border = styleForWindow.color.Resolve(g_windowAccent);
+    desired.corners = styleForWindow.corners;
+    if (hasCaption && active && g_windowSettings.disableAccent && CaptionAccentEnabled()) {
+        switch (CaptionFor(g_windowSettings.disableAccent, active, ClientReachesTop(window))) {
+            case CaptionEffect::Transparent: desired.caption = DWMWA_COLOR_NONE; break;
+            case CaptionEffect::Neutral: desired.caption = NeutralCaptionColor(window); break;
+            default: break;
+        }
     }
     return desired;
 }
@@ -997,6 +1328,11 @@ void ApplyWindowBorder(HWND window, bool reapply = false) {
          (reapply && desired.caption != DWMWA_COLOR_DEFAULT)) &&
         SetFrameColor(window, DWMWA_CAPTION_COLOR, desired.caption)) {
         applied.caption = desired.caption;
+    }
+    if ((applied.corners != desired.corners || (reapply && desired.corners != DWMWCP_DEFAULT)) &&
+        SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                        &desired.corners, sizeof(desired.corners)))) {
+        applied.corners = desired.corners;
     }
     if (applied == AppliedFrame{}) {
         g_changedWindows.erase(window);
@@ -1024,6 +1360,7 @@ void UpdateWindowFrame(HWND window) {
 }
 
 void RefreshWindows(bool reapply = false) {
+    g_windowAccent = ReadAccent();
     g_foreground = GetForegroundWindow();
     EnumWindows([](HWND window, LPARAM reapply) -> BOOL {
         ApplyWindowBorder(window, reapply != 0);
@@ -1073,32 +1410,23 @@ DWORD WINAPI RunWindowWorker(void* stopParameter) {
     };
 
     if (hooks[0] && hooks[1]) {
-        winrt::handle themeChanged{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
-        HKEY themeKey = nullptr;
-        auto watchTheme = [&] {
-            return RegNotifyChangeKeyValue(themeKey, FALSE, REG_NOTIFY_CHANGE_LAST_SET,
-                                           themeChanged.get(), TRUE) == ERROR_SUCCESS;
-        };
-        bool watchingTheme = themeChanged &&
-            RegOpenKeyExW(HKEY_CURRENT_USER, kPersonalizeKey, 0, KEY_NOTIFY,
-                          &themeKey) == ERROR_SUCCESS && watchTheme();
-        if (!watchingTheme) {
-            Wh_Log(L"Unable to subscribe to theme changes");
-        }
-        const HANDLE events[] = {stop, g_windowSettingsChanged.get(), themeChanged.get()};
+        ColorWatch theme(kPersonalizeKey), dwm(kDwmKey);
         UINT_PTR themeTimer = 0;
         auto loadSettings = [] {
             std::lock_guard guard(g_windowSettingsMutex);
             g_windowSettings = g_requestedWindowSettings;
-            if (g_windowExceptions != g_requestedWindowExceptions) {
-                g_windowExceptions = g_requestedWindowExceptions;
+            if (g_appRules != g_requestedAppRules) {
+                g_appRules = g_requestedAppRules;
                 g_windowOwners.clear();
             }
         };
         loadSettings();
         RefreshWindows();
         for (;;) {
-            const DWORD count = watchingTheme ? ARRAYSIZE(events) : 2;
+            HANDLE events[4] = {stop, g_windowSettingsChanged.get()};
+            DWORD count = 2;
+            if (theme.key) events[count++] = theme.changed.get();
+            if (dwm.key) events[count++] = dwm.changed.get();
             const DWORD result = MsgWaitForMultipleObjects(count, events, FALSE, INFINITE,
                                                             QS_ALLINPUT);
             if (result == WAIT_OBJECT_0 + 1) {
@@ -1106,8 +1434,8 @@ DWORD WINAPI RunWindowWorker(void* stopParameter) {
                 RefreshWindows();
                 continue;
             }
-            if (watchingTheme && result == WAIT_OBJECT_0 + 2) {
-                watchingTheme = watchTheme();
+            if (result >= WAIT_OBJECT_0 + 2 && result < WAIT_OBJECT_0 + count) {
+                (events[result - WAIT_OBJECT_0] == theme.changed.get() ? theme : dwm).Arm();
                 if (!themeTimer) {
                     // Let applications apply the new theme before reading their DWM flags.
                     themeTimer = SetTimer(nullptr, 0, 250, nullptr);
@@ -1145,9 +1473,6 @@ DWORD WINAPI RunWindowWorker(void* stopParameter) {
         if (themeTimer) {
             KillTimer(nullptr, themeTimer);
         }
-        if (themeKey) {
-            RegCloseKey(themeKey);
-        }
     } else {
         Wh_Log(L"Unable to subscribe to window events");
     }
@@ -1166,6 +1491,10 @@ DWORD WINAPI RunWindowWorker(void* stopParameter) {
         if (frame.border != DWMWA_COLOR_DEFAULT) {
             SetFrameColor(window, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT);
         }
+        if (frame.corners != DWMWCP_DEFAULT) {
+            Corner reset = DWMWCP_DEFAULT;
+            DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &reset, sizeof(reset));
+        }
         if (frame.caption != DWMWA_COLOR_DEFAULT) {
             SetFrameColor(window, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT);
         }
@@ -1174,15 +1503,49 @@ DWORD WINAPI RunWindowWorker(void* stopParameter) {
     return 0;
 }
 
-struct XamlBorder {
-    winrt::weak_ref<Xaml::FrameworkElement> element;
-    Xaml::DependencyProperty property;
-    Foundation::IInspectable previous;
+struct PanelStyle {
+    BorderColor color;
+    int radius = -1;
+    bool operator==(const PanelStyle&) const = default;
+};
+using PanelStyles = std::array<PanelStyle, static_cast<size_t>(ShellBorder::Count)>;
+PanelStyles g_panelStyles{};
+std::atomic<COLORREF> g_panelAccent;
+std::mutex g_shellXamlMutex;
+
+PanelStyle CurrentPanelStyle(ShellBorder border) {
+    std::lock_guard guard(g_shellXamlMutex);
+    return g_panelStyles[static_cast<size_t>(border)];
+}
+
+bool UsesPanelAccent() {
+    std::lock_guard guard(g_shellXamlMutex);
+    return std::ranges::any_of(g_panelStyles, [](const auto& style) {
+        return style.color.mode == ColorMode::Accent;
+    });
+}
+
+enum class EditKind { Brush, Opacity, Thickness, Radius };
+
+struct EditValue {
+    EditKind kind;
+    DWORD value;
+    bool operator==(const EditValue&) const = default;
+};
+
+template<class Element, class Property>
+struct PanelEdit {
+    winrt::weak_ref<Element> element;
+    Property property;
+    Foundation::IInspectable previous, applied;
+    EditValue value;
     ShellBorder border;
     DWORD thread;
 };
 
-std::mutex g_shellXamlMutex;
+using XamlBorder = PanelEdit<Xaml::FrameworkElement, Xaml::DependencyProperty>;
+using WidgetEdit = PanelEdit<WinUI::FrameworkElement, WinUI::DependencyProperty>;
+
 // Release the edited properties on their UI threads, never at process detach.
 [[clang::no_destroy]] std::optional<std::vector<XamlBorder>> g_shellXamlEdits{std::in_place};
 std::atomic<unsigned> g_shellXamlMask;
@@ -1519,50 +1882,185 @@ HRESULT WINAPI FindShellFactory(HSTRING classId, REFIID iid, void** result) {
     return hr;
 }
 
-struct WidgetEdit {
-    winrt::weak_ref<WinUI::FrameworkElement> element;
-    WinUI::DependencyProperty property;
-    Foundation::IInspectable previous;
-    WinUI::Media::SolidColorBrush brush;
-    DWORD thread;
-};
 [[clang::no_destroy]] std::optional<std::vector<WidgetEdit>> g_widgetEdits{std::in_place};
 
-void ScanWidgetTree(WinUI::DependencyObject const& node, unsigned depth = 0) {
-    if (!node || depth == 36) {
-        return;
+// ReadLocalValue can re-box structs. Compare their values and use identity
+// for brushes so a later replacement by the shell or another mod wins on unload.
+template<class Edit>
+bool StillApplied(const Edit& edit, const Foundation::IInspectable& local) {
+    if (edit.applied == local) return true;
+    auto same = [&]<class T>() {
+        auto value = local.try_as<Foundation::IReference<T>>();
+        return value && value.Value() == winrt::unbox_value<T>(edit.applied);
+    };
+    switch (edit.value.kind) {
+        case EditKind::Opacity: return same.template operator()<double>();
+        case EditKind::Thickness: return same.template operator()<Xaml::Thickness>();
+        case EditKind::Radius:
+            if constexpr (std::is_same_v<Edit, WidgetEdit>) {
+                return same.template operator()<WinUI::CornerRadius>();
+            } else {
+                return same.template operator()<Xaml::CornerRadius>();
+            }
+        default: return false;
     }
+}
+
+template<class Edit, class Element, class Property, class Create>
+void SetPanelProperty(std::vector<Edit>& edits, Element const& element, Property const& property,
+                      ShellBorder border, EditValue value, Create create) {
+    if (g_shellXamlStopping) return;
+    const DWORD thread = GetCurrentThreadId();
+    auto previous = element.ReadLocalValue(property);
+    Foundation::IInspectable applied{nullptr};
+    {
+        std::lock_guard guard(g_shellXamlMutex);
+        auto it = std::find_if(edits.begin(), edits.end(), [&](auto const& edit) {
+            return edit.thread == thread && edit.property == property && edit.element.get() == element;
+        });
+        if (it != edits.end()) {
+            const bool owned = StillApplied(*it, previous);
+            if (owned && it->value == value) return;
+            if (owned) previous = it->previous;
+            if (it->value == value) applied = it->applied;
+        }
+    }
+    if (!applied) applied = create();
+    // Setting a property can synchronously trigger layout on this UI thread.
+    if (g_shellXamlStopping) return;
+    element.SetValue(property, applied);
+    std::lock_guard guard(g_shellXamlMutex);
+    std::erase_if(edits, [&](auto const& edit) {
+        if (edit.thread != thread) return false;
+        auto live = edit.element.get();
+        return !live || (live == element && edit.property == property);
+    });
+    edits.push_back({winrt::make_weak(element), property, previous, applied, value, border, thread});
+    Wh_Log(L"Panel %u property %u = %08lX on %s", static_cast<unsigned>(border),
+           static_cast<unsigned>(value.kind), value.value, element.Name().c_str());
+}
+
+constexpr bool KeepProperty(PanelStyle style, EditKind kind, bool widget) {
+    if (kind == EditKind::Radius) return style.radius >= 0;
+    if (style.color.mode == ColorMode::Default) return false;
+    if (style.color.mode == ColorMode::Hide) return widget == (kind == EditKind::Brush);
+    return kind == EditKind::Brush;
+}
+
+template<class Edit, class Property>
+void RestorePanelProperties(std::vector<Edit>& edits, Property const& unset) {
+    std::vector<Edit> restore;
+    {
+        std::lock_guard guard(g_shellXamlMutex);
+        const DWORD thread = GetCurrentThreadId();
+        for (auto it = edits.begin(); it != edits.end();) {
+            const auto& style = g_panelStyles[static_cast<size_t>(it->border)];
+            if (it->thread == thread &&
+                (g_shellXamlStopping || !KeepProperty(style, it->value.kind, std::is_same_v<Edit, WidgetEdit>))) {
+                restore.push_back(std::move(*it));
+                it = edits.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (auto const& edit : restore) {
+        try {
+            auto element = edit.element.get();
+            if (!element || !StillApplied(edit, element.ReadLocalValue(edit.property))) continue;
+            if (edit.previous == unset) {
+                element.ClearValue(edit.property);
+            } else {
+                element.SetValue(edit.property, edit.previous);
+            }
+        } catch (...) {
+            Wh_Log(L"Unable to restore a panel property: %08X", winrt::to_hresult());
+        }
+    }
+}
+
+template<class Brush, class Radius, class Edit, class Element, class Property>
+void StylePanel(std::vector<Edit>& edits, Element const& element, ShellBorder border,
+                Property const& brush, Property const& radius, bool cornersOnly = false) {
+    auto style = CurrentPanelStyle(border);
+    if (!cornersOnly && style.color.mode != ColorMode::Default) {
+        const auto rgb = style.color.Resolve(g_panelAccent.load());
+        if constexpr (std::is_same_v<Edit, XamlBorder>) {
+            if (style.color.mode == ColorMode::Hide) {
+                if (border == ShellBorder::Taskbar) {
+                    SetPanelProperty(edits, element, Xaml::UIElement::OpacityProperty(), border,
+                                     {EditKind::Opacity, 0}, [] { return winrt::box_value(0.0); });
+                } else {
+                    auto thickness = element.template try_as<Xaml::Controls::Grid>()
+                        ? Xaml::Controls::Grid::BorderThicknessProperty()
+                        : Xaml::Controls::Border::BorderThicknessProperty();
+                    SetPanelProperty(edits, element, thickness, border, {EditKind::Thickness, 0},
+                                     [] { return winrt::box_value(Xaml::Thickness{}); });
+                }
+            }
+        }
+        // Widgets use the border width for layout. A transparent brush keeps the inset.
+        if (style.color.mode != ColorMode::Hide || std::is_same_v<Edit, WidgetEdit>) {
+            SetPanelProperty(edits, element, brush, border, {EditKind::Brush, rgb}, [&] {
+                winrt::Windows::UI::Color color{};
+                if (rgb != DWMWA_COLOR_NONE) color = {255, GetRValue(rgb), GetGValue(rgb), GetBValue(rgb)};
+                return Brush{color};
+            });
+        }
+    }
+    if (radius && style.radius >= 0) {
+        const double r = style.radius;
+        SetPanelProperty(edits, element, radius, border,
+                         {EditKind::Radius, static_cast<DWORD>(style.radius)},
+                         [&] { return winrt::box_value(Radius{r, r, r, r}); });
+    }
+}
+
+constexpr bool IsRadiusLayer(ShellHost host, std::wstring_view name) {
+    if (host == ShellHost::Start) {
+        return name == L"AcrylicOverlay" || name == L"StartDropShadow" ||
+               name == L"RootGridDropShadow" || name == L"DropShadow";
+    }
+    return host == ShellHost::Search &&
+           (name == L"LayerBorder" || name == L"AccentLayerBorder" || name == L"dropshadow");
+}
+
+void ApplyXamlBorder(Xaml::FrameworkElement const& element, ShellBorder border, bool layer = false) {
+    using namespace Xaml::Controls;
+    Xaml::DependencyProperty brush{nullptr}, radius{nullptr};
+    if (border == ShellBorder::Taskbar) {
+        brush = Xaml::Shapes::Shape::FillProperty();
+    } else if (element.try_as<Grid>()) {
+        brush = Grid::BorderBrushProperty();
+        radius = Grid::CornerRadiusProperty();
+    } else {
+        brush = Border::BorderBrushProperty();
+        radius = Border::CornerRadiusProperty();
+    }
+    StylePanel<Xaml::Media::SolidColorBrush, Xaml::CornerRadius>(
+        *g_shellXamlEdits, element, border, brush, radius, layer);
+}
+
+void ScanWidgetTree(WinUI::DependencyObject const& node, unsigned depth = 0) {
+    if (!node || depth == 36) return;
+    using namespace WinUI::Controls;
     if (auto element = node.try_as<WinUI::FrameworkElement>()) {
         auto border = ShellBorderFor(ShellHost::Widgets, winrt::get_class_name(element), element.Name());
         if (border == ShellBorder::Widgets) {
-            WinUI::DependencyProperty property{nullptr};
-            if (element.try_as<WinUI::Controls::Grid>()) {
-                property = WinUI::Controls::Grid::BorderBrushProperty();
-            } else if (element.try_as<WinUI::Controls::Border>()) {
-                property = WinUI::Controls::Border::BorderBrushProperty();
-            } else if (element.try_as<WinUI::Controls::Control>()) {
-                property = WinUI::Controls::Control::BorderBrushProperty();
+            WinUI::DependencyProperty brush{nullptr}, radius{nullptr};
+            if (element.try_as<Grid>()) {
+                brush = Grid::BorderBrushProperty();
+                radius = Grid::CornerRadiusProperty();
+            } else if (element.try_as<Border>()) {
+                brush = Border::BorderBrushProperty();
+                radius = Border::CornerRadiusProperty();
+            } else if (element.try_as<Control>()) {
+                brush = Control::BorderBrushProperty();
+                radius = Control::CornerRadiusProperty();
             }
-            if (property) {
-                auto local = element.ReadLocalValue(property);
-                const DWORD thread = GetCurrentThreadId();
-                std::lock_guard guard(g_shellXamlMutex);
-                if (g_shellXamlStopping) {
-                    return;
-                }
-                auto edit = std::find_if(g_widgetEdits->begin(), g_widgetEdits->end(), [&](auto const& entry) {
-                    return entry.thread == thread && entry.element.get() == element;
-                });
-                if (edit == g_widgetEdits->end()) {
-                    // WidgetBoard uses the border width for layout. Preserve its inset.
-                    WinUI::Media::SolidColorBrush brush{winrt::Windows::UI::Color{}};
-                    element.SetValue(property, brush);
-                    g_widgetEdits->push_back({winrt::make_weak(element), property, local, brush, thread});
-                    Wh_Log(L"Hid Widgets border: %s", element.Name().c_str());
-                } else if (local != edit->brush) {
-                    element.SetValue(property, edit->brush);
-                    edit->previous = local;
-                }
+            if (brush) {
+                StylePanel<WinUI::Media::SolidColorBrush, WinUI::CornerRadius>(
+                    *g_widgetEdits, element, border, brush, radius);
             }
         }
     }
@@ -1572,125 +2070,13 @@ void ScanWidgetTree(WinUI::DependencyObject const& node, unsigned depth = 0) {
     }
 }
 
-void RefreshWidgets(bool hide) {
-    if (hide) {
-        {
-            const DWORD thread = GetCurrentThreadId();
-            std::lock_guard guard(g_shellXamlMutex);
-            std::erase_if(*g_widgetEdits, [thread](auto const& edit) {
-                return edit.thread == thread && !edit.element.get();
-            });
-        }
-        std::vector<WidgetSource> sources;
-        {
-            std::lock_guard guard(g_sourcesMutex);
-            sources = g_widgetSources.OnCurrentThread();
-        }
-        for (auto const& source : sources) {
-            ScanWidgetTree(source.Content());
-        }
-        return;
-    }
-    std::vector<WidgetEdit> restore;
+void RefreshWidgets() {
+    std::vector<WidgetSource> sources;
     {
-        const DWORD thread = GetCurrentThreadId();
-        std::lock_guard guard(g_shellXamlMutex);
-        for (auto it = g_widgetEdits->begin(); it != g_widgetEdits->end();) {
-            if (it->thread == thread) {
-                restore.push_back(std::move(*it));
-                it = g_widgetEdits->erase(it);
-            } else {
-                ++it;
-            }
-        }
+        std::lock_guard guard(g_sourcesMutex);
+        sources = g_widgetSources.OnCurrentThread();
     }
-    for (auto const& edit : restore) {
-        if (auto element = edit.element.get(); element && element.ReadLocalValue(edit.property) == edit.brush) {
-            if (edit.previous == WinUI::DependencyProperty::UnsetValue()) {
-                element.ClearValue(edit.property);
-            } else {
-                element.SetValue(edit.property, edit.previous);
-            }
-            Wh_Log(L"Restored Widgets border: %s", element.Name().c_str());
-        }
-    }
-}
-
-bool IsHidden(ShellBorder border, Foundation::IInspectable const& local) {
-    if (border == ShellBorder::Taskbar) {
-        auto opacity = local.try_as<Foundation::IReference<double>>();
-        return opacity && opacity.Value() == 0;
-    }
-    auto thickness = local.try_as<Foundation::IReference<Xaml::Thickness>>();
-    return thickness && thickness.Value() == Xaml::Thickness{};
-}
-
-void RestoreXamlBorders(unsigned mask) {
-    std::vector<XamlBorder> restore;
-    {
-        std::lock_guard guard(g_shellXamlMutex);
-        const DWORD thread = GetCurrentThreadId();
-        for (auto it = g_shellXamlEdits->begin(); it != g_shellXamlEdits->end();) {
-            if (it->thread == thread && !(mask & BorderBit(it->border))) {
-                restore.push_back(std::move(*it));
-                it = g_shellXamlEdits->erase(it);
-            } else {
-                ++it;
-            }
-        }
-    }
-    for (auto const& edit : restore) {
-        try {
-            if (auto element = edit.element.get()) {
-                if (!IsHidden(edit.border, element.ReadLocalValue(edit.property))) {
-                    continue;
-                }
-                if (edit.previous == Xaml::DependencyProperty::UnsetValue()) {
-                    element.ClearValue(edit.property);
-                } else {
-                    element.SetValue(edit.property, edit.previous);
-                }
-                Wh_Log(L"Restored XAML border: %s", element.Name().c_str());
-            }
-        } catch (...) {
-            Wh_Log(L"Unable to restore XAML border: %08X", winrt::to_hresult());
-        }
-    }
-}
-
-void HideXamlBorder(Xaml::FrameworkElement const& element, ShellBorder border) {
-    auto property = border == ShellBorder::Taskbar
-        ? Xaml::UIElement::OpacityProperty()
-        : element.try_as<Xaml::Controls::Grid>()
-        ? Xaml::Controls::Grid::BorderThicknessProperty()
-        : Xaml::Controls::Border::BorderThicknessProperty();
-    auto local = element.ReadLocalValue(property);
-    if (IsHidden(border, local)) {
-        return;
-    }
-    {
-        const DWORD thread = GetCurrentThreadId();
-        std::lock_guard guard(g_shellXamlMutex);
-        if (g_shellXamlStopping) {
-            return;
-        }
-        std::erase_if(*g_shellXamlEdits, [thread](XamlBorder const& edit) {
-            return edit.thread == thread && !edit.element.get();
-        });
-        auto current = std::find_if(g_shellXamlEdits->begin(), g_shellXamlEdits->end(),
-                                    [&](XamlBorder const& edit) {
-            return edit.thread == thread && edit.element.get() == element;
-        });
-        if (current == g_shellXamlEdits->end()) {
-            g_shellXamlEdits->push_back({winrt::make_weak(element), property, local, border, thread});
-        } else {
-            current->previous = local;
-        }
-    }
-    element.SetValue(property, border == ShellBorder::Taskbar
-                                   ? winrt::box_value(0.0)
-                                   : winrt::box_value(Xaml::Thickness{}));
-    Wh_Log(L"Hid XAML border: %s", element.Name().c_str());
+    for (auto const& source : sources) ScanWidgetTree(source.Content());
 }
 
 enum class ShellScan { Discover, Recheck, Settings };
@@ -1698,6 +2084,7 @@ enum class ShellScan { Discover, Recheck, Settings };
 struct PanelTarget {
     winrt::weak_ref<Xaml::FrameworkElement> element;
     ShellBorder border;
+    bool layer;
 };
 
 void ScanShellTree(Xaml::DependencyObject const& node, unsigned mask, unsigned depth = 0,
@@ -1708,7 +2095,14 @@ void ScanShellTree(Xaml::DependencyObject const& node, unsigned mask, unsigned d
     }
     if (auto element = node.try_as<Xaml::FrameworkElement>()) {
         const auto type = winrt::get_class_name(element);
-        auto border = ShellBorderFor(g_shellHost, type, element.Name());
+        const auto name = element.Name();
+        // Thumbnail flyouts contain another Rectangle#BackgroundStroke.
+        if (g_shellHost == ShellHost::Explorer && name == L"HoverFlyoutBackgroundControl") return;
+        auto border = ShellBorderFor(g_shellHost, type, name);
+        const bool layer = type == L"Windows.UI.Xaml.Controls.Border" && IsRadiusLayer(g_shellHost, name);
+        if (layer) {
+            border = g_shellHost == ShellHost::Start ? ShellBorder::Start : ShellBorder::Search;
+        }
         if ((mask & BorderBit(ShellBorder::KeyboardLayout)) && element.try_as<Xaml::Controls::Grid>()) {
             auto presenter = Xaml::Media::VisualTreeHelper::GetParent(element);
             auto content = presenter ? Xaml::Media::VisualTreeHelper::GetParent(presenter) : nullptr;
@@ -1719,14 +2113,14 @@ void ScanShellTree(Xaml::DependencyObject const& node, unsigned mask, unsigned d
             }
         }
         if (mask & BorderBit(border)) {
-            auto parent = border == ShellBorder::Start
+            auto parent = !layer && border == ShellBorder::Start
                 ? Xaml::Media::VisualTreeHelper::GetParent(element).try_as<Xaml::FrameworkElement>()
                 : nullptr;
-            if (border != ShellBorder::Start ||
+            if (layer || border != ShellBorder::Start ||
                 (parent && IsStartBorderParent(parent.Name(), winrt::get_class_name(parent)))) {
-                HideXamlBorder(element, border);
+                ApplyXamlBorder(element, border, layer);
                 if (targets) {
-                    targets->push_back({winrt::make_weak(element), border});
+                    targets->push_back({winrt::make_weak(element), border, layer});
                 }
                 if (stroke && border == ShellBorder::Taskbar && !*stroke) {
                     *stroke = element;
@@ -1833,12 +2227,14 @@ void ScanPanels(unsigned mask, ShellScan scan) {
             const bool valid = xamlRoot && std::ranges::all_of(tree.targets, [&](auto const& target) {
                 auto element = target.element.get();
                 return element && element.IsLoaded() && element.XamlRoot() == xamlRoot &&
-                       ShellBorderFor(g_shellHost, winrt::get_class_name(element), element.Name()) == target.border;
+                       (target.layer ? IsRadiusLayer(g_shellHost, element.Name())
+                                     : ShellBorderFor(g_shellHost, winrt::get_class_name(element),
+                                                      element.Name()) == target.border);
             });
             if (valid) {
                 for (auto const& target : tree.targets) {
                     if (auto element = target.element.get()) {
-                        HideXamlBorder(element, target.border);
+                        ApplyXamlBorder(element, target.border, target.layer);
                     }
                 }
                 current.trees.push_back(std::move(tree));
@@ -1875,11 +2271,14 @@ void ApplyMeasuredTaskbar(Xaml::FrameworkElement const& frame, unsigned mask);
 void ScanShellOnUiThread(HWND hwnd, ShellScan scan) noexcept try {
     const unsigned mask = g_shellXamlStopping ? 0 : g_shellXamlMask.load();
     if (g_shellHost == ShellHost::Widgets) {
-        RefreshWidgets(mask != 0);
+        if (scan == ShellScan::Settings) {
+            RestorePanelProperties(*g_widgetEdits, WinUI::DependencyProperty::UnsetValue());
+        }
+        if (mask) RefreshWidgets();
         return;
     }
     if (scan == ShellScan::Settings) {
-        RestoreXamlBorders(mask);
+        RestorePanelProperties(*g_shellXamlEdits, Xaml::DependencyProperty::UnsetValue());
     }
     if (mask && g_shellHost == ShellHost::Explorer) {
         const unsigned keyboardMask = mask & BorderBit(ShellBorder::KeyboardLayout);
@@ -2082,7 +2481,7 @@ void ApplyMeasuredTaskbar(Xaml::FrameworkElement const& frame, unsigned mask) {
         }
     }
     if (stroke) {
-        HideXamlBorder(stroke, ShellBorder::Taskbar);
+        ApplyXamlBorder(stroke, ShellBorder::Taskbar);
         return;
     }
 
@@ -2368,15 +2767,27 @@ DWORD WINAPI RunShellXamlWorker(void* parameter) {
                                     g_shellHost == ShellHost::Flyouts;
     // Popups and deferred content can appear without another HWND event.
     constexpr UINT kVisiblePanelScanMs = 750;
+    ColorWatch dwm(kDwmKey);
+    g_panelAccent = ReadAccent();
     if (RefreshShellXamlWindows(ShellScan::Discover, watchVisiblePanels) && watchVisiblePanels) {
         g_shellXamlScanTimer = SetTimer(nullptr, 0, kVisiblePanelScanMs, nullptr);
     }
-    const HANDLE wakeHandles[] = {stop, g_shellContentChanged.get()};
-    const DWORD wakeCount = g_shellContentChanged ? ARRAYSIZE(wakeHandles) : 1;
     while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
+        HANDLE wakeHandles[3] = {stop};
+        DWORD wakeCount = 1;
+        if (g_shellContentChanged) wakeHandles[wakeCount++] = g_shellContentChanged.get();
+        if (dwm.key) wakeHandles[wakeCount++] = dwm.changed.get();
         const DWORD result = MsgWaitForMultipleObjects(wakeCount, wakeHandles, FALSE, INFINITE, QS_ALLINPUT);
-        if (wakeCount > 1 && result == WAIT_OBJECT_0 + 1) {
-            ScheduleShellScan();
+        if (result > WAIT_OBJECT_0 && result < WAIT_OBJECT_0 + wakeCount) {
+            if (wakeHandles[result - WAIT_OBJECT_0] == dwm.changed.get()) {
+                dwm.Arm();
+                const auto accent = ReadAccent();
+                if (g_panelAccent.exchange(accent) != accent && UsesPanelAccent()) {
+                    RefreshShellXamlWindows(ShellScan::Discover);
+                }
+            } else {
+                ScheduleShellScan();
+            }
         } else if (result != WAIT_OBJECT_0 + wakeCount) {
             break;
         }
@@ -2416,8 +2827,16 @@ DWORD WINAPI RunShellXamlWorker(void* parameter) {
     return 0;
 }
 
-void ApplyShellXamlSettings(unsigned mask) {
-    if (g_shellXamlMask.exchange(mask) != mask) {
+void ApplyShellXamlSettings(unsigned mask, PanelStyles const& styles) {
+    bool changed;
+    {
+        std::lock_guard guard(g_shellXamlMutex);
+        changed = g_panelStyles != styles;
+        g_panelStyles = styles;
+    }
+    // Once running, the worker is the only publisher of accent updates.
+    if (!g_shellXamlWorker.thread) g_panelAccent = ReadAccent();
+    if (g_shellXamlMask.exchange(mask) != mask || changed) {
         RefreshShellXamlWindows(ShellScan::Settings);
     }
     if (mask) {
@@ -2432,78 +2851,73 @@ void ApplyShellXamlSettings(unsigned mask) {
     WakeShellSymbolWorker();
 }
 
-WindowEffect ReadSetting(PCWSTR name) {
-    auto value = WindhawkUtils::StringSetting::make(L"borders.%s", name);
-    if (!*value.get()) {
-        value = WindhawkUtils::StringSetting::make(name);
-    }
-    const std::wstring_view setting = value.get();
-    if (setting == L"hide") {
-        return WindowEffect::HideBorder;
-    }
-    if (setting == L"caption") {
-        return WindowEffect::RemoveCaptionAccent;
-    }
-    return WindowEffect::Default;
+using Setting = WindhawkUtils::StringSetting;
+
+WindowStyle ReadWindowStyle(PCWSTR key) {
+    auto color = Setting::make(L"borders.%s.color", key);
+    auto corners = Setting::make(L"borders.%s.corners", key);
+    return {ParseColor(color.get()), ParseCorner(corners.get())};
 }
 
-std::vector<ProcessException> ReadProcessExceptions() {
-    std::vector<ProcessException> entries;
+std::vector<AppRule> ReadAppRules() {
+    std::vector<AppRule> rules;
     for (int i = 0;; ++i) {
-        auto process = WindhawkUtils::StringSetting::make(L"processExceptions[%d].process", i);
-        auto mode = WindhawkUtils::StringSetting::make(L"processExceptions[%d].scope", i);
-        std::wstring_view name = process.get();
-        std::wstring_view scope = mode.get();
-        if (name.empty() && scope.empty()) {
+        auto process = Setting::make(L"borders.apps[%d].process", i);
+        auto active = Setting::make(L"borders.apps[%d].activeWindow", i);
+        auto inactive = Setting::make(L"borders.apps[%d].inactiveWindow", i);
+        auto dialog = Setting::make(L"borders.apps[%d].dialog", i);
+        auto corners = Setting::make(L"borders.apps[%d].corners", i);
+        if (!*process.get() && !*active.get() && !*inactive.get() && !*dialog.get() && !*corners.get()) {
             break;
         }
-        auto first = name.find_first_not_of(L" \t\r\n");
-        if (first != std::wstring_view::npos) {
-            name = name.substr(first, name.find_last_not_of(L" \t\r\n") - first + 1);
-            auto exception = scope == L"active" ? WindowException::Active
-                           : scope == L"inactive" ? WindowException::Inactive
-                                                  : WindowException::Both;
-            entries.push_back({std::wstring(name), exception});
+        auto name = Trim(process.get());
+        if (name.empty()) continue;
+        AppStyle style{ParseColor(active.get(), true), ParseColor(inactive.get(), true),
+                       ParseColor(dialog.get(), true), std::nullopt};
+        const std::wstring_view preference = corners.get();
+        if (!preference.empty() && preference != L"inherit") {
+            style.corners = ParseCorner(preference);
         }
+        if (style != AppStyle{}) rules.push_back({std::wstring(name), style});
     }
-    return entries;
+    return rules;
 }
 
 void ApplySettings() {
     if (g_windowSettingsChanged) {
-        WindowSettings settings{
-            ReadSetting(L"activeWindow"),
-            ReadSetting(L"inactiveWindow") == WindowEffect::HideBorder,
-            ReadSetting(L"dialog") == WindowEffect::HideBorder,
-        };
-        auto exceptions = settings.AnyEnabled() ? ReadProcessExceptions() : std::vector<ProcessException>{};
-        WindowUpdate update;
+        WindowSettings settings{ReadWindowStyle(L"activeWindow"), ReadWindowStyle(L"inactiveWindow"),
+                                ReadWindowStyle(L"dialog"), Wh_GetIntSetting(L"titles.disableAccent") != 0};
+        auto rules = ReadAppRules();
+        const bool enabled = settings.AnyEnabled() || !rules.empty();
+        bool changed;
         {
             std::lock_guard guard(g_windowSettingsMutex);
-            update = WindowSettingsUpdate(g_requestedWindowSettings, settings);
+            changed = settings != g_requestedWindowSettings || rules != g_requestedAppRules;
             g_requestedWindowSettings = settings;
-            if (update == WindowUpdate::None && g_requestedWindowExceptions != exceptions) {
-                update = WindowUpdate::Refresh;
-            }
-            g_requestedWindowExceptions = std::move(exceptions);
+            g_requestedAppRules = std::move(rules);
         }
-        if (update == WindowUpdate::Stop) {
+        if (!enabled) {
             g_windowWorker.Stop();
-        } else if (update == WindowUpdate::Refresh) {
-            SetEvent(g_windowSettingsChanged.get());
-        }
-        if (settings.AnyEnabled()) {
+        } else {
+            if (changed && g_windowWorker.thread) SetEvent(g_windowSettingsChanged.get());
             g_windowWorker.Start(RunWindowWorker);
         }
     }
 
-    unsigned borders = 0;
+    unsigned mask = 0;
+    PanelStyles styles{};
     for (const auto& setting : kShellSettings) {
-        if (setting.host == g_shellHost && ReadSetting(setting.key) == WindowEffect::HideBorder) {
-            borders |= BorderBit(setting.border);
+        if (setting.host != g_shellHost) continue;
+        auto& style = styles[static_cast<size_t>(setting.border)];
+        auto color = Setting::make(L"borders.panels.%s.color", setting.key);
+        style.color = ParseColor(color.get());
+        if (setting.border != ShellBorder::Taskbar) {
+            auto radius = Setting::make(L"borders.panels.%s.radius", setting.key);
+            style.radius = ParseRadius(radius.get());
         }
+        if (style != PanelStyle{}) mask |= BorderBit(setting.border);
     }
-    ApplyShellXamlSettings(borders);
+    ApplyShellXamlSettings(mask, styles);
 }
 
 }  // namespace
