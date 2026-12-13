@@ -55,7 +55,13 @@ for (const locale of locales) {
   const [shape, color] = indicators.value[3].value;
   assert.equal(shape.value, 'none');
   assert.equal(shape.options.length, 3);
-  assert(color.value.every(x => x.description?.startsWith('auto — ') && x.value === 'auto'));
+  for (const field of color.value) {
+    assert.equal(field.value, 'auto');
+    const lines = field.description.split(/\r?\n/);
+    assert.equal(lines.length, 2, locale + ' ' + field.key);
+    assert.match(lines[0], /^auto — \S/);
+    assert(lines[1].trim() && !/[.。]/.test(field.description), locale + ' ' + field.key);
+  }
   assert.equal(new Set(color.value.map(x => x.description)).size, 3);
   assert.equal(color.value.map(x => x.key).join(), 'icon,background,outline');
   const legend = color.description.split(/\r?\n/);
@@ -63,6 +69,7 @@ for (const locale of locales) {
     'cursor,cursorAccent,outline,accent,highlight,#RRGGBB', locale);
   assert(!color.description.includes('auto'));
   if (locale === 'ru-ru') {
+    assert.equal(indicators.value[3].description, 'Общие настройки внешнего вида индикаторов');
     assert.equal(color.value[2].name, 'Контур');
     assert.equal(legend[2], 'outline — цвет контура курсора');
     assert.equal(legend[4], 'highlight — цвет выделения Windows');

@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.6.0
+// @version         1.6.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 56
+// Build: 57
 
 // ==WindhawkModReadme==
 /*
@@ -427,12 +427,24 @@ Under **Application exclusions**, below the family switches, add one executable 
               $name:de-DE: "Symbol"
               $name:pt-BR: "Ícone"
               $name:zh-CN: "图标"
-              $description: "auto — Use the pointer accent, then the Working in Background accent, the Windows accent and finally the Windows selection color"
-              $description:ru-RU: "auto — акцентный цвет курсора. Если он не определен, по порядку используются акцент указателя «Фоновый режим», акцентный цвет Windows и цвет выделения Windows"
-              $description:es-ES: "auto — Se usa el color de énfasis del puntero y, si no se detecta, el del puntero «Trabajo en segundo plano», el color de énfasis de Windows o el de selección de Windows, en ese orden"
-              $description:de-DE: "auto — Akzentfarbe des Zeigers. Falls sie nicht erkennbar ist, folgen die Akzentfarbe des Zeigers „Hintergrundaktivität“, die Windows-Akzentfarbe und die Windows-Auswahlfarbe"
-              $description:pt-BR: "auto — Cor de destaque do ponteiro. Se não for detectada, são usadas, em ordem, a cor de destaque do ponteiro “Trabalho em segundo plano”, a cor de destaque do Windows e a cor de seleção do Windows"
-              $description:zh-CN: "auto — 使用指针强调色。无法识别时，依次尝试“后台运行”指针的强调色、Windows 主题色和 Windows 选中项颜色"
+              $description: |-
+                auto — Pointer accent color
+                Fallbacks are tried in order, from the Working in Background accent to the Windows accent and then the Windows selection color
+              $description:ru-RU: |-
+                auto — акцентный цвет курсора
+                Далее проверяются акцент указателя «Фоновый режим», акцент Windows и цвет выделения Windows
+              $description:es-ES: |-
+                auto — Color de énfasis del puntero
+                Después se prueban en orden el énfasis de «Trabajo en segundo plano», el énfasis de Windows y el color de selección de Windows
+              $description:de-DE: |-
+                auto — Akzentfarbe des Zeigers
+                Danach folgen die Akzentfarbe des Zeigers „Hintergrundaktivität“, die Windows-Akzentfarbe und die Windows-Auswahlfarbe
+              $description:pt-BR: |-
+                auto — Cor de destaque do ponteiro
+                Em seguida, são testadas as cores de destaque de “Trabalho em segundo plano” e do Windows e a cor de seleção do Windows
+              $description:zh-CN: |-
+                auto — 指针强调色
+                若无法识别，则依次尝试“后台运行”指针的强调色、Windows 主题色和 Windows 选中项颜色
             - background: auto
               $name: "Background"
               $name:ru-RU: "Подложка"
@@ -440,12 +452,24 @@ Under **Application exclusions**, below the family switches, add one executable 
               $name:de-DE: "Hintergrund"
               $name:pt-BR: "Fundo"
               $name:zh-CN: "底板"
-              $description: "auto — Use the pointer’s main color or white if unavailable. Any background color is adjusted if contrast with the icon is low"
-              $description:ru-RU: "auto — основной цвет курсора или белый, если цвет определить не удалось. При низком контрасте с иконкой корректируется любой цвет подложки"
-              $description:es-ES: "auto — Color principal del puntero o blanco si no se detecta. Se ajusta cualquier color de fondo si hay poco contraste con el icono"
-              $description:de-DE: "auto — Hauptfarbe des Zeigers oder Weiß, wenn die Farbe nicht erkennbar ist. Bei geringem Kontrast zum Symbol wird jede Hintergrundfarbe angepasst"
-              $description:pt-BR: "auto — Cor principal do ponteiro ou branco se não for detectada. Qualquer cor de fundo é ajustada se houver pouco contraste com o ícone"
-              $description:zh-CN: "auto — 使用指针主色，无法识别时使用白色。任何底板颜色与图标对比度不足时都会自动调整"
+              $description: |-
+                auto — Pointer main color
+                White is the fallback, and any background color is adjusted if contrast with the icon is low
+              $description:ru-RU: |-
+                auto — основной цвет курсора
+                Если цвет не найден, используется белый, при низком контрасте с иконкой — белый или темный
+              $description:es-ES: |-
+                auto — Color principal del puntero
+                Si no se detecta, se usa el blanco y, si hay poco contraste con el icono, se ajusta el color de fondo
+              $description:de-DE: |-
+                auto — Hauptfarbe des Zeigers
+                Ersatzfarbe ist Weiß, bei geringem Kontrast zum Symbol wird die Hintergrundfarbe angepasst
+              $description:pt-BR: |-
+                auto — Cor principal do ponteiro
+                Se a cor não for detectada, usa-se o branco e, se houver pouco contraste com o ícone, a cor de fundo é ajustada
+              $description:zh-CN: |-
+                auto — 指针主色
+                无法识别时使用白色，底板与图标对比度不足时会自动调整底板颜色
             - outline: auto
               $name: "Outline"
               $name:ru-RU: "Контур"
@@ -453,12 +477,24 @@ Under **Application exclusions**, below the family switches, add one executable 
               $name:de-DE: "Kontur"
               $name:pt-BR: "Contorno"
               $name:zh-CN: "轮廓"
-              $description: "auto — Use the pointer outline or a contrasting color if needed. Without a background, contrast is checked for every outline color"
-              $description:ru-RU: "auto — цвет контура курсора. Если он не определен или контраст недостаточен, используется белый или темный цвет. Без подложки контраст с иконкой проверяется для любого цвета контура"
-              $description:es-ES: "auto — Color del contorno del puntero o un color de contraste si es necesario. Sin fondo, se comprueba el contraste de cualquier color de contorno"
-              $description:de-DE: "auto — Konturfarbe des Zeigers oder bei Bedarf eine Kontrastfarbe. Ohne Hintergrund wird der Kontrast jeder Konturfarbe zum Symbol geprüft"
-              $description:pt-BR: "auto — Cor do contorno do ponteiro ou uma cor contrastante, se necessário. Sem fundo, o contraste é verificado para qualquer cor de contorno"
-              $description:zh-CN: "auto — 使用指针轮廓色，必要时改用对比色。无底板时，所有轮廓颜色都会检查与图标的对比度"
+              $description: |-
+                auto — Pointer outline color
+                Low contrast is corrected only in auto mode with a background and in all modes without one
+              $description:ru-RU: |-
+                auto — цвет контура курсора
+                С подложкой контраст корректируется только в режиме auto, без нее — всегда
+              $description:es-ES: |-
+                auto — Color del contorno del puntero
+                Con fondo, el contraste bajo solo se corrige en modo auto y, sin fondo, en todos los modos
+              $description:de-DE: |-
+                auto — Konturfarbe des Zeigers
+                Bei geringem Kontrast wird die Farbe mit Hintergrund nur im Modus auto angepasst, ohne Hintergrund in allen Modi
+              $description:pt-BR: |-
+                auto — Cor do contorno do ponteiro
+                Com fundo, o baixo contraste só é corrigido no modo auto e, sem fundo, em todos os modos
+              $description:zh-CN: |-
+                auto — 指针轮廓色
+                对比度不足时，有底板仅调整 auto 模式的轮廓色，无底板则调整所有模式的轮廓色
           $name: "Color"
           $name:ru-RU: "Цвет"
           $name:es-ES: "Color"
@@ -513,12 +549,12 @@ Under **Application exclusions**, below the family switches, add one executable 
       $name:de-DE: "Parameter"
       $name:pt-BR: "Parâmetros"
       $name:zh-CN: "参数"
-      $description: "Appearance settings shared by all action indicators"
-      $description:ru-RU: "Общие настройки внешнего вида индикаторов действий"
-      $description:es-ES: "Ajustes de apariencia comunes a todos los indicadores de acción"
-      $description:de-DE: "Gemeinsame Darstellung aller Aktionsanzeigen"
-      $description:pt-BR: "Ajustes de aparência comuns a todos os indicadores de ação"
-      $description:zh-CN: "所有操作指示器共用的外观设置"
+      $description: "Appearance settings shared by all indicators"
+      $description:ru-RU: "Общие настройки внешнего вида индикаторов"
+      $description:es-ES: "Ajustes de apariencia comunes a todos los indicadores"
+      $description:de-DE: "Gemeinsame Darstellung aller Anzeigen"
+      $description:pt-BR: "Ajustes de aparência comuns a todos os indicadores"
+      $description:zh-CN: "所有指示器共用的外观设置"
   $name: "Action indicators"
   $name:ru-RU: "Индикаторы действий"
   $name:es-ES: "Indicadores de acción"
