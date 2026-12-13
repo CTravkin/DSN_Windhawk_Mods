@@ -29,7 +29,7 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 
 ### Additional features
 
-- **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during standard OLE drag and drop. Each action can be disabled separately. Thanks to [alkali210](https://github.com/ramensoftware/windhawk-mods/pull/8692) for the idea of replacing legacy OLE pointers.
+- **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during standard OLE drag and drop. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
 - **System cursor repair** restores the active scheme’s Location Select and Person Select pointers throughout the session when Windows falls back to Aero.

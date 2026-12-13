@@ -1688,12 +1688,36 @@ void ActionIndicators() {
           kMappings[OleSlot(2)].type == CursorType::DragMove &&
           kMappings[OleSlot(3)].type == CursorType::DragCopy &&
           kMappings[OleSlot(4)].type == CursorType::DragLink, "OLE action identities");
-    for (int n : {32, 48, 64, 96, 128}) {
+    for (int n : {32, 40, 48, 64, 96, 128}) {
         CursorImage base;
         base.width = base.height = n;
         base.colorHasAlpha = true;
-        base.color.assign(n*n, 0xff00bada);
+        base.color.resize(n*n);
         base.mask.resize(n*n);
+        for (int y = 0; y < n/2; ++y)
+            for (int x = 0; x <= y/2; ++x) base.color[y*n+x] = 0xff00bada;
+        const auto blocked = LocateIndicator(base, IndicatorShape::None);
+        const auto anchor = LocateIndicator(base, IndicatorShape::Square);
+        Check(blocked.size == anchor.size && blocked.x < anchor.x && blocked.y < anchor.y &&
+              anchor.x-blocked.x < std::lround(2.6*anchor.size/16.),
+              "a wide pointer limits the inward shift without shrinking the glyph");
+        // Extend the tip downward, leaving room for the full shift.
+        for (int y = n/2; y < 3*n/4; ++y) base.color[y*n] = 0xff00bada;
+        const auto square = LocateIndicator(base, IndicatorShape::Square);
+        const auto circle = LocateIndicator(base, IndicatorShape::Circle);
+        const auto bare = LocateIndicator(base, IndicatorShape::None);
+        Check(square.x == circle.x && square.y == circle.y && square.size == circle.size &&
+              bare.size == square.size && square.x-bare.x == square.y-bare.y &&
+              std::abs((square.x-bare.x)*16.0/square.size - 2.6) <= .5,
+              "unbacked actions compensate for transparent padding at each scale");
+        base.hotX = bare.x + bare.size/2;
+        base.hotY = bare.y + 1;
+        const auto guarded = LocateIndicator(base, IndicatorShape::None);
+        Check(guarded.size == bare.size && (base.hotX < guarded.x || base.hotY < guarded.y ||
+              base.hotX >= guarded.x+guarded.size || base.hotY >= guarded.y+guarded.size),
+              "the inward shift must not cover a custom hotspot");
+        base.hotX = base.hotY = 0;
+        base.color.assign(n*n, 0xff00bada);
         for (auto shape : {IndicatorShape::None, IndicatorShape::Square, IndicatorShape::Circle}) {
             const auto placement = LocateIndicator(base, shape);
             Check(placement.size >= n/2 && placement.x + placement.size <= n &&

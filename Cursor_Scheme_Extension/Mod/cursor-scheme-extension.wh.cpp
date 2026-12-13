@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.6.1
+// @version         1.6.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 57
+// Build: 58
 
 // ==WindhawkModReadme==
 /*
@@ -52,7 +52,7 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 
 ### Additional features
 
-- **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during standard OLE drag and drop. Each action can be disabled separately. Thanks to [alkali210](https://github.com/ramensoftware/windhawk-mods/pull/8692) for the idea of replacing legacy OLE pointers.
+- **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during standard OLE drag and drop. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
 - **Indicator colors** follow the pointer’s accent, main color and outline by default. Any color field accepts `cursor` (main color), `cursorAccent` (pointer accent) or `outline` (pointer outline). A low-contrast standalone outline is adjusted even for custom colors. An explicit frame color on a square or circle is preserved.
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
@@ -2547,7 +2547,6 @@ IndicatorBox LocateIndicator(const CursorImage& image, IndicatorShape shape) {
     int size = int(std::lround(n * .5));
     // Keep straight stems aligned with the pixel grid, including 150% scaling.
     if ((size ^ int(std::lround(n / 16.))) & 1) ++size;
-    const int margin = shape == IndicatorShape::None ? std::max(1, int(scale)) : 0;
     int left = w, right = 0, top = h, bottom = 0;
     std::vector<int> sum((w+1)*(h+1));
     for (int y = 0; y < h; ++y) {
@@ -2568,15 +2567,20 @@ IndicatorBox LocateIndicator(const CursorImage& image, IndicatorShape shape) {
     }
     if (!right) return {};
     const double cx = (left + right) * .5, cy = (top + bottom) * .5;
+    const auto coversHotspot = [&](int x, int y) {
+        return image.hotX >= x && image.hotX < x+size &&
+               image.hotY >= y && image.hotY < y+size;
+    };
+    const auto occupied = [&](int x, int y, int side) {
+        const int a = y*(w+1)+x, b = (y+side)*(w+1)+x;
+        return sum[b+side] - sum[a+side] - sum[b] + sum[a];
+    };
     IndicatorBox best{};
     double cost = 1e30;
     for (int y = 0; y <= h-size; ++y) {
         for (int x = 0; x <= w-size; ++x) {
-            if (image.hotX >= x && image.hotX < x+size &&
-                image.hotY >= y && image.hotY < y+size) continue;
-            const int a = (y+margin)*(w+1), b = (y+size-margin)*(w+1);
-            const int l = x+margin, r = x+size-margin;
-            const int overlap = sum[b+r] - sum[a+r] - sum[b+l] + sum[a+l];
+            if (coversHotspot(x, y)) continue;
+            const int overlap = occupied(x, y, size);
             const double dx = x-right+1.4*scale, dy = y-bottom+4.4*scale;
             const double skew = (x-cx) - (y-cy);
             const double score = overlap*1e6 + dx*dx + dy*dy + .35*skew*skew;
@@ -2584,6 +2588,23 @@ IndicatorBox LocateIndicator(const CursorImage& image, IndicatorShape shape) {
                 best = {x, y, size};
                 cost = score;
             }
+        }
+    }
+    if (shape == IndicatorShape::None && best.size) {
+        // Start from the same anchor as both backplates. The outlined glyphs
+        // leave about 2.6 units of diagonal padding on the 16-unit grid.
+        const int shift = int(std::lround(2.6 * size / 16.));
+        const int inset = size / 8;
+        const auto glyphOverlap = [&](int x, int y) {
+            // All three glyphs leave the upper-left corner transparent.
+            return occupied(x+inset, y+inset, size-2*inset) -
+                   occupied(x+inset, y+inset, size/4-inset);
+        };
+        const int limit = glyphOverlap(best.x, best.y);
+        for (int d = shift; d > 0; --d) {
+            const int x = std::max(0, best.x-d), y = std::max(0, best.y-d);
+            if (!coversHotspot(x, y) && glyphOverlap(x, y) <= limit)
+                return {x, y, size};
         }
     }
     return best;
