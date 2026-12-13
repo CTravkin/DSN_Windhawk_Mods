@@ -35,18 +35,23 @@ Requires Windows 11 x64 or ARM64 and [Windhawk](https://windhawk.net/).
 
 ### Compatibility
 
-These mods also control window borders.
+Mods that change the same property can override each other. For example, one mod can control the border color while another sets the corner radius.
 
-- [Invisible Window Borders](https://windhawk.net/mods/invisible-borders) hides borders drawn by Windows.
-- [Windows 11 Accent Window Border](https://windhawk.net/mods/win11-accent-border) changes window border colors.
-- [Hyprland Windows](https://windhawk.net/mods/hyprland-windows) changes the color and visibility of window borders.
+**Window borders and corners**
 
-To avoid conflicts, use only one mod for each border or title bar.
+- [Invisible Window Borders](https://windhawk.net/mods/invisible-borders) hides window borders. [Windows 11 Accent Window Border](https://windhawk.net/mods/win11-accent-border) keeps the accent color on the border only.
+- [Hyprland Windows](https://windhawk.net/mods/hyprland-windows) combines border and corner settings with window management. [Round Everything Interface](https://windhawk.net/mods/round-everything) sets a common border color and corner radius for windows and also styles the screen edges and taskbar.
+- [Custom Window Corner Radius](https://windhawk.net/mods/custom-corner-radius) sets an arbitrary radius in DWM. Windows Border Switch uses the corner styles provided by Windows.
+
+**Window title bars**
+
+[Windows 11 Custom Title Bar Colours](https://windhawk.net/mods/win11-custom-title-bar-colours) and [Auto Custom Titlebar Colors](https://windhawk.net/mods/auto-custom-titlebar-colors) set active and inactive title bar colors. The latter also follows theme changes. Leave **Disable accent color** off when using these settings.
+
+**System panels**
 
 To use Windows Border Switch for system panels only, leave the border color blank and set corner rounding to **Windows-defined** for all three window categories. Remove any app rules and leave **Disable accent color** off.
 
-Themes and custom rules for the following mods can also change system panel borders.
-
+- [Sharp & Flush](https://windhawk.net/mods/sharp-and-flush) squares panel corners and removes gaps between panels and the taskbar.
 - [Windows 11 Start Menu Styler](https://windhawk.net/mods/windows-11-start-menu-styler) — styles the Start menu and Search panel ([styling guide](https://github.com/ramensoftware/windows-11-start-menu-styling-guide)).
 - [Windows 11 Taskbar Styler](https://windhawk.net/mods/windows-11-taskbar-styler) — styles the taskbar, including its edge ([styling guide](https://github.com/ramensoftware/windows-11-taskbar-styling-guide)).
 - [Windows 11 Notification Center Styler](https://windhawk.net/mods/windows-11-notification-center-styler) — styles notifications, the calendar, Quick Settings, and media controls ([styling guide](https://github.com/ramensoftware/windows-11-notification-center-styling-guide)).
@@ -108,6 +113,8 @@ Only border color and visibility can be changed for the taskbar and Widgets.
 #### App settings
 
 Enter the executable name in **Process**, for example `steam.exe`. Each app can have separate border colors for active windows, inactive windows, and dialogs.
+
+Rules match the process that owns the window. Some UWP windows belong to `ApplicationFrameHost.exe`, so a rule for the app’s own executable may have no effect.
 
 A blank color field inherits the general setting for that window category. Use `default` to keep the Windows border even if the general setting hides it or specifies a different color.
 

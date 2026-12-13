@@ -3,6 +3,15 @@
 #define Wh_Log(...) ((void)0)
 #include "../Mod/windows-border-switch.wh.cpp"
 
+constexpr BorderColor ParseColor(std::wstring_view value, bool perApp = false) {
+    return TryParseColor(value, perApp).value_or(BorderColor{});
+}
+
+static_assert(TryParseColor(L" DeFaUlt ", true) == BorderColor{});
+static_assert(!TryParseColor(L"default") && !TryParseColor(L"hdie", true));
+static_assert(!TryParseColor(L"#0078D") && !TryParseColor(L"#ZZZZZZ"));
+static_assert(TryParseColor(L"0078D4 ") == TryParseColor(L"#0078D4"));
+static_assert(ParseRadius(L"8px") < 0);
 static_assert(ParseColor(L"") == BorderColor{});
 static_assert(ParseColor(L"  ", true).mode == ColorMode::Inherit);
 static_assert(ParseColor(L"default", true).mode == ColorMode::Default);
@@ -252,9 +261,62 @@ int main() {
     }
     if (g_panelWriters) return 20;
 
+    // Failed removal leaves a live but disabled delegate. Reuse it on
+    // re-enable, but don't revive a pending registration or a dead delegate.
+    {
+        auto lifetime = std::make_shared<FocusLifetime>();
+        FocusSubscription pending{{}, lifetime};
+        lifetime->active = false;
+        if (!pending.ResumeIfLive() || lifetime->active) return 30;
+        pending.token.value = 1;
+        if (!pending.ResumeIfLive() || !lifetime->active) return 31;
+        lifetime.reset();
+        if (pending.ResumeIfLive() || g_focusDelegates) return 32;
+    }
+
+    // A timed-out request must not run after delivery resumes. A successful
+    // retry on that UI thread must remain cleanable after its last flyout dies.
+    struct UiProbe {
+        winrt::handle ready{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
+        winrt::handle resume{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
+        HWND flyout = nullptr;
+        HWND endpoint = nullptr;
+    } probe;
+    DWORD uiThread = 0;
+    winrt::handle ui{CreateThread(nullptr, 0, [](void* arg) -> DWORD {
+        auto& probe = *static_cast<UiProbe*>(arg);
+        probe.flyout = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0,
+                                       HWND_MESSAGE, nullptr, nullptr, nullptr);
+        SetEvent(probe.ready.get());
+        if (WaitForSingleObject(probe.resume.get(), 5000) != WAIT_OBJECT_0) return 1;
+        MSG msg;
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            if (!msg.hwnd && msg.message == WM_APP) {
+                DestroyWindow(probe.flyout);
+                const auto owner = CurrentPanelThread();
+                std::lock_guard lock(g_ownerMutex);
+                probe.endpoint = g_panelOwners.at(owner.generation).endpoint;
+                SetEvent(probe.ready.get());
+            } else {
+                DispatchMessageW(&msg);
+            }
+        }
+        return 0;
+    }, &probe, 0, &uiThread)};
+    if (!ui || WaitForSingleObject(probe.ready.get(), 5000) != WAIT_OBJECT_0 || !probe.flyout) return 22;
+    bool delivered = true;
+    RequestShellScan(probe.flyout, ShellScan::Discover, &delivered);
+    if (delivered || g_dispatch.id || !g_pendingUnhooks.empty()) return 23;
+    SetEvent(probe.resume.get());
+    RequestShellScan(probe.flyout, ShellScan::Discover, &delivered);
+    if (!delivered || !PostThreadMessageW(uiThread, WM_APP, 0, 0)) return 24;
+    if (WaitForSingleObject(probe.ready.get(), 5000) != WAIT_OBJECT_0 || !IsWindow(probe.endpoint)) return 25;
     Wh_ModBeforeUninit();
+    if (IsWindow(probe.endpoint) || g_focusDelegates || !g_pendingUnhooks.empty()) return 26;
+    PostThreadMessageW(uiThread, WM_QUIT, 0, 0);
+    if (WaitForSingleObject(ui.get(), 5000) != WAIT_OBJECT_0) return 27;
     Wh_ModUninit();
-    if (Wh_ModInit() || PanelWrite{}.admitted) return 21;
+    if (g_shellXamlEdits || g_widgetEdits || PanelWrite{}.admitted || g_shellCallbacks) return 21;
     Xaml::Hosting::IDesktopWindowXamlSourceFactory factory{nullptr};
     SetXamlContent original = nullptr;
     HookFactoryMethod(factory, 7, CaptureShellContent, original);
