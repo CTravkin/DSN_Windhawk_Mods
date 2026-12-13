@@ -1,3 +1,6 @@
+// This standalone test has no Windhawk mod context for logging.
+#undef Wh_Log
+#define Wh_Log(...) ((void)0)
 #include "../Mod/windows-border-switch.wh.cpp"
 
 static_assert(ParseColor(L"") == BorderColor{});
@@ -143,12 +146,26 @@ static_assert(ShellBorderFor(ShellHost::Flyouts, L"Windows.UI.Xaml.Controls.Bord
                             L"VirtualDesktopBarBackground") ==
               ShellBorder::None);
 
-static_assert(CanReusePanel(ShellScan::Recheck, 1, 1, true, 750));
-static_assert(!CanReusePanel(ShellScan::Discover, 1, 1, true, 750));
-static_assert(!CanReusePanel(ShellScan::Settings, 1, 1, true, 750));
-static_assert(!CanReusePanel(ShellScan::Recheck, 1, 2, true, 750));
-static_assert(!CanReusePanel(ShellScan::Recheck, 1, 1, false, 750));
-static_assert(!CanReusePanel(ShellScan::Recheck, 1, 1, true, 4500));
+constexpr bool CheckDiscovery() {
+    PanelDiscovery panel{0};
+    if (panel.Retry(0, true) || panel.attempt) return false;
+    if (!panel.Retry(100, false) || panel.due != 350) return false;
+    if (!panel.Retry(350, false) || panel.due != 1100) return false;
+    return !panel.Retry(1100, false);
+}
+static_assert(CheckDiscovery());
+static_assert(CompositePanel(ShellHost::Start) && CompositePanel(ShellHost::Flyouts));
+static_assert(!CompositePanel(ShellHost::Widgets) && !CompositePanel(ShellHost::Explorer));
+static_assert([] {
+    PanelDiscovery item{100};
+    return item.Retry(100, true, true) && item.due == 1000 && !item.Retry(1000, false, true);
+}());
+
+static_assert([] {
+    PanelDiscovery item{100};
+    return item.Retry(100, false, true) && item.Retry(350, true, true) &&
+           item.due == 1250 && !item.Retry(1250, true, true);
+}());
 
 HWND MakeTestWindow(PCWSTR name) {
     WNDCLASSW cls{};
@@ -176,6 +193,42 @@ int main() {
     g_shellHost = ShellHost::Explorer;
     const HWND keyboard = MakeTestWindow(L"Shell_InputSwitchTopLevelWindow");
     if (!keyboard || ShellWindows(false)[thread] != keyboard || !CurrentThreadOwnsShellXamlWindow()) return 5;
+    PanelQueue queue;
+    g_pendingPanels = &queue;
+    for (int i = 0; i < 1000; ++i) ScheduleShellScan(queue, keyboard, i);
+    if (queue.size() != 1 || queue.at(keyboard).due != 100) return 8;
+    queue.at(keyboard).Retry(100, false);
+    ScheduleShellScan(queue, keyboard, 120);
+    if (queue.at(keyboard).due != 220 || queue.at(keyboard).attempt != 0) return 9;
+    OnShellXamlWindow(nullptr, EVENT_OBJECT_SHOW, ordinary, OBJID_WINDOW, CHILDID_SELF, 0, 0);
+    OnShellXamlWindow(nullptr, EVENT_OBJECT_SHOW, core, OBJID_CLIENT, CHILDID_SELF, 0, 0);
+    if (queue.size() != 1) return 10;
+    OnShellXamlWindow(nullptr, EVENT_OBJECT_UNCLOAKED, core, OBJID_WINDOW, CHILDID_SELF, 0, 0);
+    if (queue.size() != 2) return 11;
+    OnShellXamlWindow(nullptr, EVENT_OBJECT_CLOAKED, core, OBJID_WINDOW, CHILDID_SELF, 0, 0);
+    if (queue.size() != 1 || !queue.contains(keyboard)) return 12;
+    if (ScanDuePanels(queue) != INFINITE || !queue.empty()) return 13;
+    for (auto event : {EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_CLOAKED}) {
+        OnShellXamlWindow(nullptr, EVENT_OBJECT_SHOW, keyboard, OBJID_WINDOW, CHILDID_SELF, 0, 0);
+        OnShellXamlWindow(nullptr, event, keyboard, OBJID_WINDOW, CHILDID_SELF, 0, 0);
+        if (!queue.empty()) return 14;
+    }
+    g_pendingPanels = nullptr;
+    PanelThread retired{};
+    winrt::handle transient{CreateThread(nullptr, 0, [](void* arg) -> DWORD {
+        *static_cast<PanelThread*>(arg) = CurrentPanelThread();
+        return 0;
+    }, &retired, 0, nullptr)};
+    if (!transient || WaitForSingleObject(transient.get(), 5000) != WAIT_OBJECT_0) return 15;
+    transient.close();
+    const auto current = CurrentPanelThread();
+    retired.id = current.id;  // Simulate reuse of the numeric thread ID.
+    g_shellSources.sources.emplace_back(retired, winrt::weak_ref<ShellSource>{});
+    g_keyboardLayoutElements.sources.emplace_back(retired, winrt::weak_ref<Xaml::FrameworkElement>{});
+    g_shellSources.sources.emplace_back(current, winrt::weak_ref<ShellSource>{});
+    PruneClosedIslands();
+    if (!g_keyboardLayoutElements.sources.empty() || g_shellSources.sources.size() != 1 ||
+        g_shellSources.sources[0].first != current) return 16;
     if (!DestroyWindow(keyboard) || !DestroyWindow(core) || !DestroyWindow(ordinary) ||
         CurrentThreadOwnsShellXamlWindow()) return 6;
 

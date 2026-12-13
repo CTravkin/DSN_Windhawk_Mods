@@ -30,6 +30,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 ### Limitations
 
 - Shell borders depend on the Windows build and Windows Web Experience Pack. After enabling or updating the mod, some panels may require restarting Windows Explorer or signing out and back in.
+- The mod looks for existing panels at startup, then reacts to window and content events. Some panels may need to be reopened to receive focus. Content added later without a new event may keep its original appearance until the next opening.
 - If the taskbar is already visible when the mod loads, its top edge may remain until Windows next lays out the taskbar, for example when a new app button appears.
 - When a panel override is cleared, the mod restores the saved XAML value. If a later theme change leaves a stale color or shadow, reopen the panel or restart its host to recreate the theme resource reference.
 - Hiding a panel border preserves its layout.
