@@ -8,8 +8,8 @@ DSN Windhawk Mods is a collection of Windhawk mods for Windows. Each mod can be 
 
 | Mod | Windhawk ID | Description |
 | --- | --- | --- |
-| [Explorer Item Pins](Explorer_Item_Pins/README.md) | `explorer-item-pins` | Pin files and folders within their parent folder in File Explorer |
-| [Windows Border Switch](Windows_Border_Switch/README.md) | `windows-border-switch` | Hide system-drawn borders on app windows and shell elements |
+| [Explorer Item Pins](Explorer_Item_Pins/README.md) | `explorer-item-pins` | Pin files and folders in File Explorer and dialog boxes |
+| [Windows Border Switch](Windows_Border_Switch/README.md) | `windows-border-switch` | Hide or recolor borders and adjust corner rounding for windows and system panels |
 | [Cursor Scheme Extension](Cursor_Scheme_Extension/README.md) | `cursor-scheme-extension` | Extends the Windows cursor scheme with missing pointers, action indicators and transparency settings |
 | [Quick Link Menu](Quick_Link_Menu/README.md) | `quick-link-menu` | Customize the Win+X menu and add more commands (right-click the Start button) |
 | [Refined Quick Settings and Sound](Refined_Quick_Settings_and_Sound/README.md) | `refined-quick-settings-and-sound` | More options for Quick Settings and direct access to sound settings |

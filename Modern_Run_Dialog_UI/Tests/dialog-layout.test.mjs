@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const source = readFileSync(new URL('../Mod/modern-run-dialog-ui.wh.cpp', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../Mod/modern-run-dialog-ui.wh.cpp', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const compiler = process.env.WINDHAWK_CLANG ||
     'C:/Program Files/Windhawk/Compiler/bin/clang++.exe';
 
@@ -35,7 +35,7 @@ test('all four buttons share the same opt-out behavior', () => {
 });
 
 test('layout settings store the three named layouts', () => {
-    const schema = source.match(/- dialogLayout: classic[\s\S]*?(?=\n  - contextMenuStyle:)/)?.[0];
+    const schema = source.match(/- dialogLayout: classic[\s\S]*?(?=\n  - dialogWidthPreset:)/)?.[0];
     assert.ok(schema);
     for (const [value, label] of [['classic', 'Classic'], ['pill', 'Compact Mini-Pill'], ['fluent', 'Fluent']]) {
         assert.match(schema, new RegExp(`^    - ${value}: ${label}$`, 'm'));
@@ -58,28 +58,18 @@ test('layout settings store the three named layouts', () => {
     `);
 });
 
-test('the context menu retains its previous style by default', () => {
-    const style = source.match(/- contextMenuStyle: standard[\s\S]*?(?=\n  - dialogWidthPreset:)/)?.[0];
-    assert.match(style, /\$name: "?Context Menu Style"?/);
-    assert.match(style, /- standard: Standard/);
-    assert.match(style, /- standard: Обычный/);
-    assert.match(style, /- windows_fluent: Windows \(Fluent\)/);
-    assert.match(style, /\$description:ru-RU: "?Оформление меню при нажатии правой кнопки мыши"?/);
+test('Windows Fluent menus are tried first and retain a popup fallback', () => {
+    assert.match(source, /nativeCommand = RunWindowsFluentMenu\([\s\S]*?if \(!nativeCommand && CanContinueRunDialog\(state\)\) \{\s*cmd = RunFluentPopupMenu/);
 });
 
-test('both menu styles use the separately selected icon set', () => {
-    const schema = source.match(/  - colorMode:[\s\S]*?\n  - iconSet: default([\s\S]*?)\n  - customBgColor:/)?.[1];
-    assert.ok(schema, 'The icon list follows Color Mode in Personalization');
-    assert.match(schema, /\$name:ru-RU: "?Иконки"?/);
-    assert.match(schema, /- default: По умолчанию/);
-    assert.equal((schema.match(/\$options(?::[\w-]+)?:/g) ?? []).length, 21);
-    assert.match(source, /DrawRunUiIcon\(pRT, pBrIcon, pRoundStroke, s->dlgState->settings\.iconSet/);
-    assert.match(source, /MakeWindowsMenuIcon\(request\.iconSet, item\.icon\)/);
-    assert.match(source, /id == kIconSetControl/);
-    assert.match(source, /GetUserOverrideKey\(L"iconSet"\)/);
+test('Run UI uses Windows glyphs without exposing removed style settings', () => {
+    const schema = source.split('// ==WindhawkModSettings==')[1].split('// ==/WindhawkModSettings==')[0];
+    assert.doesNotMatch(schema, /^  - (?:contextMenuStyle|iconSet|menuBorderMode):/m);
+    assert.match(source, /void DrawRunUiIcon\([\s\S]*?if \(format && \*SystemMenuGlyph\(icon\)\)/);
+    assert.match(source, /result\.FontFamily\(WindowsMenu::Media::FontFamily\(GetWindowsIconFontFamily\(\)\)\)/);
 });
 
-test('the settings window uses Fluent glyphs for either icon set', () => {
+test('the settings window uses Fluent glyphs', () => {
     const painter = source.match(/void PaintWin11SettingsWindow\([\s\S]*?(?=\nstruct WinUI3ComboFlyoutSession)/)?.[0];
     assert.ok(painter);
     assert.match(painter, /const wchar_t\* iconFont = GetWindowsIconFontFamily\(\)/);
@@ -88,7 +78,7 @@ test('the settings window uses Fluent glyphs for either icon set', () => {
     assert.match(painter, /DrawLayeredRunIcon\(pRT, imaging\.get\(\), st->hAppIcon/);
 });
 
-test('the 20 DIP Run emblem uses the same asset in both icon modes and on the taskbar', () => {
+test('the 20 DIP Run emblem uses the same asset in the dialog and on the taskbar', () => {
     assert.match(source, /constexpr int kRunEmblemSize\s*=\s*20;/);
     const refresh = source.match(/void RefreshDialogRunIcons\(RunDialogState\* state\) \{[\s\S]*?\n\}/)?.[0];
     assert.ok(refresh);
@@ -100,7 +90,6 @@ test('the 20 DIP Run emblem uses the same asset in both icon modes and on the ta
 });
 
 test('approved settings glyphs keep the selected shapes and orientation', () => {
-    assert.match(source, /2111, L"\\uEDE3"/);
     assert.match(source, /2506, L"\\uE90E"/);
     assert.match(source, /2210, 2211, 2212, L"\\uE744",\s*cornerStrings\.outerTitle,\s*ls\.radiusSub,\s*crStr, true/);
     assert.match(source, /2213, 2214, 2215, L"\\uE744",\s*cornerStrings\.innerTitle, cornerStrings\.innerHint, innerRadius\);/);
@@ -142,11 +131,11 @@ test('the menu icon slot starts inside the hover and group dividers stay compact
     assert.match(source, /leaf\.MinHeight\(kWindowsMenuRowHeight\)/);
 });
 
-test('layout settings keep position and menu style directly below their related controls', () => {
+test('layout settings keep position, dimensions, and scale together', () => {
     const layout = source.match(/^- layoutGroup:[\s\S]*?(?=^- actionButtonsGroup:)/m)?.[0];
     assert.ok(layout, 'The layout settings group is present');
     const keys = Array.from(layout.matchAll(/^  - (\w+):/gm), match => match[1]);
-    assert.deepEqual(keys, ['dialogPosition', 'rememberPosition', 'dialogLayout', 'contextMenuStyle',
+    assert.deepEqual(keys, ['dialogPosition', 'rememberPosition', 'dialogLayout',
         'dialogWidthPreset', 'customDialogWidth', 'customBarHeight', 'customFontSize', 'uiScalePercent']);
     assert.ok(!keys.includes('menuBorderMode'));
     assert.match(layout, /\$name:ru-RU: "?Макет окна"?/);
@@ -526,11 +515,11 @@ test('Fluent surface and flyout outlines take the accent only for active windows
     `, true);
 });
 
-test('the border settings are grouped in color, window, and context menu order', () => {
+test('the border settings group contains window color and mode', () => {
     const group = source.match(/^\- windowBordersGroup:[\s\S]*?(?=^\- layoutGroup:)/m)?.[0];
     assert.ok(group, 'The window borders group is present');
     const keys = Array.from(group.matchAll(/^  - (\w+):/gm), match => match[1]);
-    assert.deepEqual(keys, ['customBorderColor', 'windowBorderMode', 'menuBorderMode']);
+    assert.deepEqual(keys, ['customBorderColor', 'windowBorderMode']);
 });
 
 test('all three taskbar choices use the existing setting key and keep the existing values valid', () => {
@@ -563,40 +552,18 @@ test('history stores and displays up to 50 items while retaining its default lim
     assert.match(source, /Wh_SetIntValue\(GetUserOverrideKey\(L"maxHistoryItems"\)\.c_str\(\), \(st->settings\.maxHistoryItems > 0\) \? 0 : 20\);/);
 });
 
-test('all localized border lists omit the explicit accent and preserve the option order', () => {
-    const group = source.match(/^\- windowBordersGroup:[\s\S]*?(?=^\- layoutGroup:)/m)?.[0];
-    const windowOptions = group.slice(group.indexOf('  - windowBorderMode:'), group.indexOf('  - menuBorderMode:'));
-    const menuOptions = group.slice(group.indexOf('  - menuBorderMode:'));
-    for (const [entry, keys] of [
-        [windowOptions, ['default', 'windows', 'off']],
-        [menuOptions, ['default', 'window', 'windows', 'off']],
-    ]) {
-        const localizedLists = entry.split(/^    \$options[^\n]*\n/m).slice(1);
-        assert.equal(localizedLists.length, 21);
-        for (const list of localizedLists) {
-            assert.deepEqual(Array.from(list.matchAll(/^    - (\w+):/gm), match => match[1]), keys);
-        }
+test('localized window border lists offer the same three options', () => {
+    const group = source.match(/^[-] windowBordersGroup:[\s\S]*?(?=^- layoutGroup:)/m)?.[0];
+    assert.ok(group);
+    const windowOptions = group.slice(group.indexOf('  - windowBorderMode:'));
+    const localizedLists = windowOptions.split(/^    \$options[^\n]*\n/m).slice(1);
+    assert.equal(localizedLists.length, 21);
+    for (const list of localizedLists) {
+        assert.deepEqual(Array.from(list.matchAll(/^    - (\w+):/gm), match => match[1]),
+            ['default', 'windows', 'off']);
     }
 });
 
-test('context menus can keep their own border or override the window border policy', () => {
-    const modes = source.match(/enum class WindowBorderMode[^\n]*;\s*enum class ContextMenuBorderMode[^\n]*;/)?.[0];
-    const resolve = source.match(/constexpr std::optional<WindowBorderMode> ResolveContextMenuWindowBorderMode\([\s\S]*?\n\}/)?.[0];
-    assert.ok(modes && resolve);
-    assert.match(source, /- menuBorderMode: default/);
-    compileChecks(`
-        #include <optional>
-        ${modes}
-        ${resolve}
-        using Menu = ContextMenuBorderMode;
-        using Window = WindowBorderMode;
-        static_assert(!ResolveContextMenuWindowBorderMode(Menu::Default, Window::Off));
-        static_assert(ResolveContextMenuWindowBorderMode(Menu::Window, Window::Default) == Window::Default);
-        static_assert(ResolveContextMenuWindowBorderMode(Menu::Window, Window::Off) == Window::Off);
-        static_assert(ResolveContextMenuWindowBorderMode(Menu::Windows, Window::Off) == Window::Windows);
-        static_assert(ResolveContextMenuWindowBorderMode(Menu::Off, Window::Windows) == Window::Off);
-    `);
-});
 
 test('centered rows split spare space and keep dropdown input within its rows', () => {
     const inset = source.match(/constexpr float GetCenteredInset\([\s\S]*?\n\}/)?.[0];
@@ -631,8 +598,12 @@ test('Auto contrast follows solid theme backgrounds in both Windows color modes'
         #include <string>
         enum class SurfaceTheme { Glass, Blur, Solid };
         enum class ColorMode { Auto, Dark, Light };
+        enum class DialogLayout { Classic, Pill, Fluent };
         struct ModSettings {
             std::wstring themePreset, customBgColor, customBorderColor;
+            std::wstring macOsTheme = L"macos_default";
+            bool macOsUi = false;
+            DialogLayout dialogLayout = DialogLayout::Classic;
             int customCornerRadius = -1;
             ColorMode colorMode = ColorMode::Auto;
         };
@@ -914,24 +885,17 @@ test('layered icon rendering preserves transparent and translucent pixels', () =
     `, true, ['-ld2d1', '-lwindowscodecs', '-lgdi32', '-luser32', '-lole32']);
 });
 
-test('only the dedicated settings invocation starts the settings host', () => {
-    const isTool = source.match(/constexpr bool IsSettingsToolInvocation\([\s\S]*?\n\}/)?.[0];
-    assert.ok(isTool, 'Use the production check for the settings process invocation');
-    compileChecks(`
-        #include <string_view>
-        #define WH_MOD_ID L"modern-run-dialog-ui"
-        ${isTool}
-        constexpr const wchar_t* launcher[] = {L"windhawk.exe"};
-        constexpr const wchar_t* service[] = {L"windhawk.exe", L"-service"};
-        constexpr const wchar_t* otherTool[] = {L"windhawk.exe", L"-tool-mod", L"another-mod"};
-        constexpr const wchar_t* settings[] = {L"windhawk.exe", L"-tool-mod", WH_MOD_ID};
-        constexpr const wchar_t* mixed[] = {L"windhawk.exe", L"-service", L"-tool-mod", WH_MOD_ID};
-        static_assert(!IsSettingsToolInvocation(1, launcher));
-        static_assert(!IsSettingsToolInvocation(2, service));
-        static_assert(!IsSettingsToolInvocation(3, otherTool));
-        static_assert(IsSettingsToolInvocation(3, settings));
-        static_assert(!IsSettingsToolInvocation(4, mixed));
-    `);
+test('Windhawk starts the dedicated settings host and Run only posts to it', () => {
+    const init = source.match(/^BOOL Wh_ModInit\(\) \{[\s\S]*?^\}/m)?.[0];
+    const launcher = source.match(/^void Wh_ModAfterInit\(\) \{[\s\S]*?^\}/m)?.[0];
+    const open = source.match(/^void OpenModernSettingsApp\([^;\n]+\) \{[\s\S]*?^\}/m)?.[0];
+    assert.ok(init && launcher && open);
+    assert.match(init, /sessionId == 0\) \{\s*return FALSE;/);
+    assert.match(init, /if \(isCurrentToolModProcess\) \{[\s\S]*?WhTool_ModInit\(\)/);
+    assert.match(launcher, /if \(g_isExplorerOrTaskmgr\) \{\s*RunDialogModAfterInit\(\);\s*return;/);
+    assert.match(launcher, /-tool-mod.*WH_MOD_ID/);
+    assert.match(open, /if \(!hHost\) \{[\s\S]*?return;[\s\S]*?\n    if \(PostMessageW\(hHost, g_msgOpenSettings, 0, 0\)\) \{\s*CloseRunDialog/);
+    assert.doesNotMatch(open, /CreateProcess|ShellExecute/);
 });
 
 test('the settings window is shown on the first request from a hidden tool process', () => {
@@ -1213,7 +1177,7 @@ test('the Windows shell receives complete long arguments and expanded locations 
     `, true, ['-municode', '-lshlwapi', '-lshell32', '-lole32']);
 });
 
-test('all declared languages have settings and runtime translations', () => {
+test('all declared languages have core settings and runtime translations', () => {
     const languages = {
         en: '', ru: 'ru-RU', vi: 'vi-VN', zh_cn: 'zh-CN', zh_tw: 'zh-TW', ja: 'ja-JP',
         ko: 'ko-KR', th: 'th-TH', id: 'id-ID', ms: 'ms-MY', fr: 'fr-FR', de: 'de-DE',
@@ -1221,15 +1185,16 @@ test('all declared languages have settings and runtime translations', () => {
         tr: 'tr-TR', hi: 'hi-IN', ar: 'ar',
     };
     const schema = source.split('// ==WindhawkModSettings==')[1].split('// ==/WindhawkModSettings==')[0];
+    const coreSchema = schema.replace(/^- experimentalGroup:[\s\S]*?(?=^- \w+:|^\*\/)/m, '');
     const runtimeLookups = ['GetLocalizedStringsForLanguage', 'GetSettingsLocalizedStrings',
         'GetActionButtonStrings', 'GetAliasSettingsStrings', 'GetTaskbarIconStrings'];
-    assert.match(source, /^\/\/ @name Modern Run Dialog UI$/m);
-    assert.doesNotMatch(source, /^\/\/ @name:/m);
+    assert.match(source, /^\/\/ @name\s+Modern Run Dialog UI For Windows 10 & 11$/m);
+    assert.match(source, /^\/\/ @name:vi-VN\s+\S/m);
     for (const [language, tag] of Object.entries(languages)) {
         if (!tag) continue;
         assert.match(source, new RegExp(`^// @description:${tag} .+`, 'm'));
         for (const field of ['name', 'description', 'options']) {
-            const count = suffix => [...schema.matchAll(new RegExp(`^ +\\$${field}${suffix}:(?=\\s|$)`, 'gm'))].length;
+            const count = suffix => [...coreSchema.matchAll(new RegExp(`^ +\\$${field}${suffix}:(?=\\s|$)`, 'gm'))].length;
             assert.equal(count(`:${tag}`), count(''), `${tag} coverage for ${field}`);
         }
         for (const lookup of runtimeLookups) {
