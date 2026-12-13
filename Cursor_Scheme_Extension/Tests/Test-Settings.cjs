@@ -32,7 +32,7 @@ catch (error) { console.error(error.message); process.exit(1); }
 const parser = new context.parserClass('C:/ProgramData/Windhawk');
 const locales = ['en', 'ru-ru', 'es-es', 'de-de', 'pt-br', 'zh-cn'];
 const expectedTargets = ['windows', 'office', 'chromium', 'gecko', 'qt', 'excludedApplications'];
-const expectedCursors = ['link', 'resize', 'move', 'autoscrollOrigin', 'autoscrollArrows', 'selectionArrows', 'cell', 'marginSelection', 'verticalText'];
+const expectedCursors = ['link', 'resize', 'move', 'autoscrollOrigin', 'autoscrollArrows', 'selectionArrows', 'cell', 'marginSelection', 'verticalText', 'unavailable'];
 const expectedSmoothing = ['autoscrollOrigin', 'autoscrollArrows', 'selectionArrows'];
 const expectedParameters = ['activePercent', 'idlePercent', 'idleDelaySeconds', 'idleTransitionMs', 'restoreDurationMs'];
 const expectedPointerTypes = ['normal', 'inputAndSelection', 'linksAndButtons', 'moveAndResize', 'autoscroll', 'busyAndUnavailable'];
@@ -48,10 +48,15 @@ const extrasNotes = new Set();
 for (const locale of locales) {
   const settings = parser.extractInitialSettings(source, locale);
   assert.equal(JSON.stringify(settings.map(x => x.key)),
-    JSON.stringify(['targets', 'cursors', 'smoothing', 'transparencyEnabled', 'transparency', 'extras']));
-  const master = settings[3];
-  const transparency = settings[4];
-  const extras = settings[5];
+    JSON.stringify(['targets', 'cursors', 'indicators', 'smoothing', 'transparencyEnabled', 'transparency', 'extras']));
+  const [, , indicators, smoothing, master, transparency, extras] = settings;
+  assert.equal(indicators.value.map(x => x.key).join(), 'move,copy,link,parameters');
+  assert(indicators.value.slice(0, 3).every(x => x.value === true && x.description));
+  const [shape, color] = indicators.value[3].value;
+  assert.equal(shape.value, 'none');
+  assert.equal(shape.options.length, 3);
+  assert(color.description && color.value.every(x => !x.description && x.value === 'auto'));
+  assert.equal(color.value.map(x => x.key).join(), 'icon,background');
   assert.equal(extras.value.length, 1);
   assert.equal(extras.value[0].key, 'fixLocationAndPerson');
   assert.equal(extras.value[0].value, true);
@@ -60,7 +65,7 @@ for (const locale of locales) {
   extrasNotes.add(extras.description);
   assert.equal(master.value, false);
   assert(master.name && master.description);
-  for (const [group, expected] of [[settings[0], expectedTargets], [settings[1], expectedCursors], [settings[2], expectedSmoothing],
+  for (const [group, expected] of [[settings[0], expectedTargets], [settings[1], expectedCursors], [smoothing, expectedSmoothing],
     [transparency, [...expectedParameters, 'pointerTypes']], [transparency.value[5], expectedPointerTypes]]) {
     assert.equal(JSON.stringify(group.value.map(x => x.key)), JSON.stringify(expected));
   }
@@ -106,7 +111,12 @@ function check(items) {
 }
 check(raw);
 const engine = parser.extractInitialSettingsForEngine(source);
-assert.equal(Object.keys(engine).length, 31);
+assert.equal(Object.keys(engine).length, 38);
+assert.equal(engine['cursors.unavailable'], 1);
+for (const suffix of suffixes) {
+  const options = raw[2].indicators[3].parameters[0]['$options' + suffix];
+  assert.equal(options.map(x => Object.keys(x)[0]).join(), 'none,square,circle');
+}
 assert.equal(engine['extras.fixLocationAndPerson'], 1);
 assert(Object.hasOwn(engine, 'cursors.selectionArrows'));
 assert(!Object.hasOwn(engine, 'cursors.downSelection'));
@@ -128,6 +138,10 @@ for (const [key, value] of Object.entries(transparencyDefaults)) {
   assert.equal(engine[`transparency.${key}`], value, key);
 }
 for (const [key, value] of Object.entries(engine)) {
+  if (key.startsWith('indicators.parameters.')) {
+    assert.equal(value, key.endsWith('.shape') ? 'none' : 'auto');
+    continue;
+  }
   if (expectedParameters.some(parameter => key === `transparency.${parameter}`)) continue;
   assert(key.endsWith('[0]') ? typeof value === 'string' : value === 0 || value === 1, key);
 }

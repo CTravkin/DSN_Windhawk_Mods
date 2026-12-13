@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.3.5
+// @version         1.4.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 52
+// Build: 53
 
 // ==WindhawkModReadme==
 /*
@@ -46,11 +46,13 @@ Cursor artwork: Windows and Office by Microsoft, [W11 Concept](https://www.devia
 | Cell selection | The cross over cells and when selecting ranges |
 | Margin selection | Selecting text from the left page margin |
 | Vertical text input | The horizontal mouse pointer in areas with vertical text |
+| Unavailable | The scheme’s Unavailable pointer over a location that rejects a drop |
 
 At the start of autoscroll, the pointer indicates vertical, horizontal, or both axes. Direction arrows use **Alternate select** (`Up`) from the Windows scheme, rotated to match the scrolling direction. Selection arrows use the same role. Transforms account for the pointer hotspot, and animated pointers retain their frame order and timing.
 
 ### Additional features
 
+- **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during standard OLE drag and drop. Each action can be disabled separately. Thanks to [alkali210](https://github.com/ramensoftware/windhawk-mods/pull/8692) for the idea of replacing legacy OLE pointers.
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
 - **System cursor repair** restores the active scheme’s Location Select and Person Select pointers throughout the session when Windows falls back to Aero.
@@ -59,6 +61,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 
 ### Limitations
 
+- Action indicators use a static frame of the normal pointer. Applications that draw their own drag feedback keep it. Inverted pointers keep their XOR behavior with hard edges on the indicator.
 - System cursor repair uses files on local fixed drives. If Explorer exits before it can restore a repaired pointer, the pointer can stay in place until Windows reloads the scheme.
 - Replacement applies to recognized pointers displayed through Windows cursor APIs. The application controls whether autoscroll is available, its speed, and its direction.
 - Excel and Firefox draw their stationary autoscroll markers separately. These markers keep their original appearance.
@@ -312,6 +315,19 @@ Under **Application exclusions**, below the family switches, add one executable 
       $description:de-DE: "Waagerechter Mauszeiger in Bereichen mit vertikalem Text"
       $description:pt-BR: "Ponteiro horizontal do mouse em áreas com texto vertical"
       $description:zh-CN: "竖排文本区域中的水平鼠标指针"
+    - unavailable: true
+      $name: "Unavailable"
+      $name:ru-RU: "Недоступно"
+      $name:es-ES: "No disponible"
+      $name:de-DE: "Nicht verfügbar"
+      $name:pt-BR: "Indisponível"
+      $name:zh-CN: "不可用"
+      $description: "Pointer when dragging an object to a location where it cannot be dropped"
+      $description:ru-RU: "Указатель при перетаскивании объекта в место, недоступное для размещения"
+      $description:es-ES: "Puntero al arrastrar un objeto a un lugar donde no se puede soltar"
+      $description:de-DE: "Zeiger beim Ziehen eines Objekts an eine Stelle, an der es nicht abgelegt werden kann"
+      $description:pt-BR: "Ponteiro ao arrastar um objeto para um local onde não é possível soltá-lo"
+      $description:zh-CN: "将对象拖到无法放置的位置时显示的指针"
   $name: "Pointer types"
   $name:ru-RU: "Виды курсоров"
   $name:es-ES: "Tipos de puntero"
@@ -324,6 +340,135 @@ Under **Application exclusions**, below the family switches, add one executable 
   $description:de-DE: "Ausgewählte Zeigertypen durch Zeiger des aktuellen Windows-Schemas ersetzen"
   $description:pt-BR: "Substituição dos tipos de ponteiro selecionados pelos do esquema atual do Windows"
   $description:zh-CN: "将选定类型的指针替换为当前 Windows 方案中的指针"
+- indicators:
+    - move: true
+      $name: "Move"
+      $name:ru-RU: "Перемещение"
+      $name:es-ES: "Mover"
+      $name:de-DE: "Verschieben"
+      $name:pt-BR: "Mover"
+      $name:zh-CN: "移动"
+      $description: "Arrow when changing the position of an object"
+      $description:ru-RU: "Стрелка при изменении положения объекта"
+      $description:es-ES: "Flecha al cambiar la posición de un objeto"
+      $description:de-DE: "Pfeil beim Verschieben eines Objekts"
+      $description:pt-BR: "Seta ao mudar a posição de um objeto"
+      $description:zh-CN: "移动对象时显示的箭头"
+    - copy: true
+      $name: "Copy"
+      $name:ru-RU: "Копирование"
+      $name:es-ES: "Copiar"
+      $name:de-DE: "Kopieren"
+      $name:pt-BR: "Copiar"
+      $name:zh-CN: "复制"
+      $description: "Plus sign when dragging creates a copy of an object"
+      $description:ru-RU: "Плюс, если при перетаскивании создается копия объекта"
+      $description:es-ES: "Signo más cuando se crea una copia al arrastrar un objeto"
+      $description:de-DE: "Pluszeichen, wenn beim Ziehen eine Kopie des Objekts erstellt wird"
+      $description:pt-BR: "Sinal de mais quando o objeto é copiado ao arrastá-lo"
+      $description:zh-CN: "拖动对象以创建副本时显示的加号"
+    - link: true
+      $name: "Create link"
+      $name:ru-RU: "Создание ссылки"
+      $name:es-ES: "Crear vínculo"
+      $name:de-DE: "Verknüpfung erstellen"
+      $name:pt-BR: "Criar vínculo"
+      $name:zh-CN: "创建链接"
+      $description: "Diagonal arrow when dragging creates a link to an object"
+      $description:ru-RU: "Диагональная стрелка, если при перетаскивании создается ссылка на объект"
+      $description:es-ES: "Flecha diagonal cuando se crea un vínculo al arrastrar un objeto"
+      $description:de-DE: "Diagonaler Pfeil, wenn beim Ziehen eine Verknüpfung zum Objekt erstellt wird"
+      $description:pt-BR: "Seta diagonal quando um vínculo para o objeto é criado ao arrastá-lo"
+      $description:zh-CN: "拖动对象以创建链接时显示的斜箭头"
+    - parameters:
+        - shape: none
+          $name: "Background shape"
+          $name:ru-RU: "Форма подложки"
+          $name:es-ES: "Forma del fondo"
+          $name:de-DE: "Hintergrundform"
+          $name:pt-BR: "Forma do fundo"
+          $name:zh-CN: "底板形状"
+          $description: "Shape of the background behind the icon"
+          $description:ru-RU: "Форма подложки, на которой отображается иконка"
+          $description:es-ES: "Forma del fondo sobre el que se muestra el icono"
+          $description:de-DE: "Form des Hintergrunds, auf dem das Symbol erscheint"
+          $description:pt-BR: "Forma do fundo em que o ícone aparece"
+          $description:zh-CN: "图标所在底板的形状"
+          $options:
+          - none: "No background"
+          - square: "Square"
+          - circle: "Circle"
+          $options:ru-RU:
+          - none: "Без подложки"
+          - square: "Квадрат"
+          - circle: "Круг"
+          $options:es-ES:
+          - none: "Sin fondo"
+          - square: "Cuadrado"
+          - circle: "Círculo"
+          $options:de-DE:
+          - none: "Ohne Hintergrund"
+          - square: "Quadrat"
+          - circle: "Kreis"
+          $options:pt-BR:
+          - none: "Sem fundo"
+          - square: "Quadrado"
+          - circle: "Círculo"
+          $options:zh-CN:
+          - none: "无底板"
+          - square: "方形"
+          - circle: "圆形"
+        - color:
+            - icon: auto
+              $name: "Icon"
+              $name:ru-RU: "Иконка"
+              $name:es-ES: "Icono"
+              $name:de-DE: "Symbol"
+              $name:pt-BR: "Ícone"
+              $name:zh-CN: "图标"
+            - background: auto
+              $name: "Background"
+              $name:ru-RU: "Подложка"
+              $name:es-ES: "Fondo"
+              $name:de-DE: "Hintergrund"
+              $name:pt-BR: "Fundo"
+              $name:zh-CN: "底板"
+          $name: "Color"
+          $name:ru-RU: "Цвет"
+          $name:es-ES: "Color"
+          $name:de-DE: "Farbe"
+          $name:pt-BR: "Cor"
+          $name:zh-CN: "颜色"
+          $description: "auto uses the cursor accent for the icon and the main pointer color for the background. Other values are accent (Windows accent), highlight (selection) and #RRGGBB. Low-contrast backgrounds are adjusted automatically"
+          $description:ru-RU: "auto — акцентный цвет курсора для иконки и основной цвет указателя для подложки, accent — акцентный цвет Windows, highlight — цвет выделения, #RRGGBB — свой цвет. При низком контрасте цвет подложки меняется автоматически"
+          $description:es-ES: "auto usa el color de énfasis del cursor para el icono y el principal para el fondo. Otras opciones son accent (énfasis de Windows), highlight (selección) y #RRGGBB. El fondo se ajusta si hay poco contraste"
+          $description:de-DE: "auto verwendet die Akzentfarbe des Zeigers für das Symbol und seine Hauptfarbe für den Hintergrund. Weitere Werte sind accent (Windows-Akzentfarbe), highlight (Auswahl) und #RRGGBB. Bei geringem Kontrast wird der Hintergrund angepasst"
+          $description:pt-BR: "auto usa a cor de destaque do cursor para o ícone e a cor principal para o fundo. Outras opções são accent (destaque do Windows), highlight (seleção) e #RRGGBB. O fundo é ajustado se o contraste for baixo"
+          $description:zh-CN: "auto 使用光标的强调色作为图标颜色，使用指针的主色作为底板颜色。也可输入 accent（Windows 强调色）、highlight（选中项颜色）或 #RRGGBB。对比度不足时自动调整底板颜色"
+      $name: "Parameters"
+      $name:ru-RU: "Параметры"
+      $name:es-ES: "Parámetros"
+      $name:de-DE: "Parameter"
+      $name:pt-BR: "Parâmetros"
+      $name:zh-CN: "参数"
+      $description: "Appearance settings shared by all action indicators"
+      $description:ru-RU: "Общие настройки внешнего вида индикаторов действий"
+      $description:es-ES: "Ajustes de apariencia comunes a todos los indicadores de acción"
+      $description:de-DE: "Gemeinsame Darstellung aller Aktionsanzeigen"
+      $description:pt-BR: "Ajustes de aparência comuns a todos os indicadores de ação"
+      $description:zh-CN: "所有操作指示器共用的外观设置"
+  $name: "Action indicators"
+  $name:ru-RU: "Индикаторы действий"
+  $name:es-ES: "Indicadores de acción"
+  $name:de-DE: "Aktionsanzeigen"
+  $name:pt-BR: "Indicadores de ação"
+  $name:zh-CN: "操作指示器"
+  $description: "Icons next to the current scheme’s normal pointer that show the action being performed"
+  $description:ru-RU: "Значки рядом со стандартным указателем текущей схемы, показывающие выполняемое действие"
+  $description:es-ES: "Iconos junto al puntero normal del esquema actual que indican la acción en curso"
+  $description:de-DE: "Symbole neben dem Standardzeiger des aktuellen Schemas, die die ausgeführte Aktion anzeigen"
+  $description:pt-BR: "Ícones ao lado do ponteiro padrão do esquema atual que indicam a ação em andamento"
+  $description:zh-CN: "在当前方案的常规指针旁显示表示当前操作的图标"
 - smoothing:
     - autoscrollOrigin: true
       $name: "Autoscroll activation"
@@ -574,7 +719,8 @@ Under **Application exclusions**, below the family switches, add one executable 
 namespace {
 
 enum class Role : size_t {
-    Vertical, Horizontal, Move, Up, Arrow, Link, Cross, Text, ResizeNwse, ResizeNesw, Count,
+    Vertical, Horizontal, Move, Up, Arrow, Link, Cross, Text, ResizeNwse, ResizeNesw,
+    Unavailable, Indicator, Count,
 };
 
 enum class CursorType {
@@ -587,6 +733,10 @@ enum class CursorType {
     Cell,
     VerticalText,
     Move,
+    Unavailable,
+    DragMove,
+    DragCopy,
+    DragLink,
 };
 
 constexpr uint32_t TypeBit(CursorType type) {
@@ -653,6 +803,10 @@ constexpr PointerGroup PointerGroupForSystemId(WORD id) {
 
 constexpr PointerGroup PointerGroupForType(CursorType type) {
     switch (type) {
+    case CursorType::Unavailable:
+        return PointerGroup::BusyAndUnavailable;
+    case CursorType::DragMove: case CursorType::DragCopy: case CursorType::DragLink:
+        return PointerGroup::MoveAndResize;
     case CursorType::AutoscrollOrigin: case CursorType::AutoscrollArrows:
         return PointerGroup::Autoscroll;
     case CursorType::Link:
@@ -776,7 +930,18 @@ constexpr std::array kMappings = {
     CursorMapping{0, Role::Up, CursorType::SelectionArrows, 5},
     CursorMapping{kCrossId, Role::Cross, CursorType::Cell},
     CursorMapping{kTextId, Role::Text, CursorType::VerticalText, 2},
+    CursorMapping{0, Role::Unavailable, CursorType::Unavailable},
+    CursorMapping{0, Role::Indicator, CursorType::DragMove},
+    CursorMapping{0, Role::Indicator, CursorType::DragCopy},
+    CursorMapping{0, Role::Indicator, CursorType::DragLink},
 };
+
+constexpr size_t OleSlot(WORD id) {
+    // OLE has two sets of move, copy and link pointers, plus a shared no-drop pointer.
+    constexpr size_t first = kMappings.size() - 4;
+    if (id == 1) return first;
+    return id >= 2 && id <= 7 ? first + 1 + (id - 2) % 3 : kMappings.size();
+}
 
 struct ResourceMapping {
     WORD id;
@@ -850,7 +1015,7 @@ constexpr std::array kOfficeResizeCursors = {
 
 const std::array kRoleIds = {
     IDC_SIZENS, IDC_SIZEWE, IDC_SIZEALL, IDC_UPARROW, IDC_ARROW, IDC_HAND, IDC_CROSS, IDC_IBEAM,
-    IDC_SIZENWSE, IDC_SIZENESW,
+    IDC_SIZENWSE, IDC_SIZENESW, IDC_NO, IDC_ARROW,
 };
 constexpr size_t kRoleCount = static_cast<size_t>(Role::Count);
 constexpr size_t kUnknownSlot = kMappings.size();
@@ -935,9 +1100,17 @@ CursorImage MakeTransparentImage(const CursorImage& original, unsigned step) {
     return image;
 }
 
+enum class IndicatorShape { None, Square, Circle };
+struct IndicatorStyle {
+    IndicatorShape shape = IndicatorShape::None;
+    uint32_t icon = 0, background = 0, border = 0;
+    bool operator==(const IndicatorStyle&) const = default;
+};
+
 struct CursorSource {
     std::vector<CursorFrame> frames;
     HCURSOR firstAnimationFrame = nullptr;
+    IndicatorStyle indicator;
 
     bool operator==(const CursorSource&) const = default;
 };
@@ -1577,6 +1750,9 @@ CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
             ? CursorMatch{SystemSlot(info.wResID), office ? Target::Office : Target::Windows}
             : CursorMatch{};
     }
+    if (HasModuleName(info.szModName, L"ole32.dll")) {
+        return {OleSlot(info.wResID), office ? Target::Office : Target::Windows};
+    }
     if (HasModuleName(info.szModName, L"comctl32.dll")) {
         return {ResourceSlot(info.wResID, kCommonControlsResources),
                 office ? Target::Office : Target::Windows};
@@ -1882,7 +2058,11 @@ public:
         }
     }
 
+#ifdef CSE_TEST_RIFF_ALLOCATOR
+    std::vector<BYTE, CSE_TEST_RIFF_ALLOCATOR> bytes;
+#else
     std::vector<BYTE> bytes;
+#endif
 };
 
 size_t MaskStride(int width) {
@@ -2005,7 +2185,321 @@ HCURSOR MakeCursorSequence(const CursorSource& source, Transform transform,
                                     FALSE, 0x00030000, 0, 0, 0);
 }
 
+enum class ColorMode { Auto, Accent, Highlight, Custom };
+struct IndicatorColor {
+    ColorMode mode = ColorMode::Auto;
+    uint32_t rgb = 0;
+};
+struct IndicatorSettings {
+    IndicatorShape shape = IndicatorShape::None;
+    IndicatorColor icon, background;
+};
+IndicatorSettings g_indicators;
+
+IndicatorColor ParseIndicatorColor(std::wstring_view text) {
+    const auto start = text.find_first_not_of(L" \t\r\n");
+    if (start == text.npos) return {};
+    text = text.substr(start, text.find_last_not_of(L" \t\r\n") - start + 1);
+    if (text.size() == 6 && !_wcsnicmp(text.data(), L"accent", 6)) return {ColorMode::Accent};
+    if (text.size() == 9 && !_wcsnicmp(text.data(), L"highlight", 9)) return {ColorMode::Highlight};
+    if (text.front() == L'#') text.remove_prefix(1);
+    if (text.size() != 6) return {};
+    uint32_t rgb = 0;
+    for (auto c : text) {
+        rgb <<= 4;
+        if (c >= L'0' && c <= L'9') rgb |= c - L'0';
+        else if (c >= L'a' && c <= L'f') rgb |= c - L'a' + 10;
+        else if (c >= L'A' && c <= L'F') rgb |= c - L'A' + 10;
+        else return {};
+    }
+    return {ColorMode::Custom, rgb};
+}
+
+IndicatorSettings ReadIndicatorSettings() {
+    auto shape = WindhawkUtils::StringSetting::make(L"indicators.parameters.shape");
+    auto icon = WindhawkUtils::StringSetting::make(L"indicators.parameters.color.icon");
+    auto background = WindhawkUtils::StringSetting::make(L"indicators.parameters.color.background");
+    const std::wstring_view value(shape.get());
+    return {value == L"square" ? IndicatorShape::Square :
+            value == L"circle" ? IndicatorShape::Circle : IndicatorShape::None,
+            ParseIndicatorColor(icon.get()), ParseIndicatorColor(background.get())};
+}
+
+double IndicatorLight(uint32_t rgb) {
+    auto channel = [](uint32_t value) {
+        const double x = (value & 255) / 255.0;
+        return x <= .04045 ? x / 12.92 : std::pow((x + .055) / 1.055, 2.4);
+    };
+    return .2126 * channel(rgb >> 16) + .7152 * channel(rgb >> 8) + .0722 * channel(rgb);
+}
+
+double IndicatorContrast(uint32_t a, uint32_t b) {
+    const double x = IndicatorLight(a) + .05, y = IndicatorLight(b) + .05;
+    return std::max(x, y) / std::min(x, y);
+}
+
+uint32_t ContrastPaper(uint32_t icon) {
+    return IndicatorContrast(icon, 0xFFFFFF) >= IndicatorContrast(icon, 0x181818)
+        ? 0xFFFFFF : 0x181818;
+}
+
+// Ignore translucent shadows and edges. Give flat areas more weight than the outline.
+std::optional<uint32_t> PointerColor(const CursorImage& image, bool accent) {
+    struct Bin { unsigned weight, r, g, b; };
+    std::array<Bin, 512> bins{};
+    const int w = image.width;
+    for (int y = 1; y < image.height - 1; ++y) {
+        for (int x = 1; x < w - 1; ++x) {
+            const int i = y * w + x;
+            const auto c = image.color[i];
+            if ((c >> 24) < 205) continue;
+            const int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+            if (accent && std::max({r,g,b}) - std::min({r,g,b}) < 44) continue;
+            unsigned same = 0, opaque = 0;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const auto v = image.color[i + dy*w + dx];
+                    if ((v >> 24) < 190) continue;
+                    ++opaque;
+                    if (std::abs(int(v >> 16 & 255) - r) <= 24 &&
+                        std::abs(int(v >> 8 & 255) - g) <= 24 &&
+                        std::abs(int(v & 255) - b) <= 24) ++same;
+                }
+            }
+            if (same < (accent ? 3u : 5u) || (!accent && opaque < 8)) continue;
+            const unsigned weight = accent ? same : (same - 4) * (same - 4);
+            auto& bin = bins[(r >> 5) * 64 + (g >> 5) * 8 + (b >> 5)];
+            bin.weight += weight;
+            bin.r += weight*r;
+            bin.g += weight*g;
+            bin.b += weight*b;
+        }
+    }
+    Bin best{}, second{};
+    for (auto bin : bins) {
+        if (bin.weight > best.weight) { second = best; best = bin; }
+        else if (bin.weight > second.weight) second = bin;
+    }
+    if (best.weight < 18 || (accent && second.weight > .84 * best.weight)) return std::nullopt;
+    auto average = [&](unsigned total) { return (total + best.weight/2) / best.weight; };
+    return (average(best.r) << 16) | (average(best.g) << 8) | average(best.b);
+}
+
+uint32_t WindowsAccent(uint32_t fallback) {
+    BYTE palette[64]{};
+    DWORD bytes = sizeof(palette);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent",
+                     L"AccentPalette", RRF_RT_REG_BINARY, nullptr, palette, &bytes) != ERROR_SUCCESS ||
+        bytes < 16) return fallback;
+    return (palette[12] << 16) | (palette[13] << 8) | palette[14];
+}
+
+std::optional<uint32_t> WorkingAccent() {
+    const auto cursor = LoadCursorW(nullptr, IDC_APPSTARTING);
+    if (!cursor) return std::nullopt;
+    const auto image = ReadCursor(cursor, false);
+    if (!image || !image->colorHasAlpha) return std::nullopt;
+    // Small spinners are mostly antialiased. Average the most colorful samples,
+    // rejecting multicolor spinners instead of choosing a different hue at each DPI.
+    auto chroma = [](int r, int g, int b) {
+        return std::max({r,g,b}) - std::min({r,g,b});
+    };
+    auto strength = [&](uint32_t p) {
+        return (p >> 24) < 150 ? 0 : chroma(p >> 16 & 255, p >> 8 & 255, p & 255);
+    };
+    int peak = 0;
+    for (auto p : image->color) peak = std::max(peak, strength(p));
+    if (peak < 44) return std::nullopt;
+    unsigned r = 0, g = 0, b = 0, count = 0;
+    unsigned allR = 0, allG = 0, allB = 0, totalStrength = 0;
+    for (auto p : image->color) {
+        const unsigned value = strength(p);
+        if (value*2 < unsigned(peak)) continue;
+        allR += p >> 16 & 255;
+        allG += p >> 8 & 255;
+        allB += p & 255;
+        totalStrength += value;
+        if (value*5 < unsigned(peak)*4) continue;
+        r += p >> 16 & 255;
+        g += p >> 8 & 255;
+        b += p & 255;
+        ++count;
+    }
+    if (count < 4 || chroma(allR, allG, allB) < .7 * totalStrength ||
+        chroma(r/count, g/count, b/count)*10 < peak*7) return std::nullopt;
+    return (r/count << 16) | (g/count << 8) | (b/count);
+}
+
+IndicatorStyle ResolveIndicator(const CursorImage& image, const IndicatorSettings& settings) {
+    const auto selected = GetSysColor(COLOR_HIGHLIGHT);
+    const uint32_t highlight = RGB(GetBValue(selected), GetGValue(selected), GetRValue(selected));
+    const auto resolve = [&](IndicatorColor color, bool background) -> uint32_t {
+        if (color.mode == ColorMode::Custom) return color.rgb;
+        if (color.mode == ColorMode::Highlight) return highlight;
+        if (color.mode == ColorMode::Auto) {
+            if (auto rgb = PointerColor(image, !background)) return *rgb;
+            if (background) return 0xFFFFFF;
+            if (auto rgb = WorkingAccent()) return *rgb;
+        }
+        return WindowsAccent(highlight);
+    };
+    IndicatorStyle style{settings.shape, resolve(settings.icon, false)};
+    if (settings.shape != IndicatorShape::None) {
+        const auto requested = resolve(settings.background, true);
+        style.border = IndicatorLight(requested) < .19 ? 0xE4E4E4 : 0x2D2E2F;
+        style.background = IndicatorContrast(style.icon, requested) < 3
+            ? ContrastPaper(style.icon) : requested;
+        if (IndicatorContrast(style.border, style.background) < 3) {
+            style.border = ContrastPaper(style.background);
+        }
+    }
+    return style;
+}
+
+// All three actions share one footprint so toggling Ctrl or Shift never moves the badge.
+struct IndicatorBox { int x, y, size; };
+IndicatorBox LocateIndicator(const CursorImage& image, IndicatorShape shape) {
+    const int w = image.width, h = image.height, n = std::min(w, h);
+    if (n < 16) return {};
+    const double scale = n / 32.;
+    int size = int(std::lround(n * .5));
+    // Keep straight stems aligned with the pixel grid, including 150% scaling.
+    if ((size ^ int(std::lround(n / 16.))) & 1) ++size;
+    const int margin = shape == IndicatorShape::None ? std::max(1, int(scale)) : 0;
+    int left = w, right = 0, top = h, bottom = 0;
+    std::vector<int> sum((w+1)*(h+1));
+    for (int y = 0; y < h; ++y) {
+        int row = 0;
+        for (int x = 0; x < w; ++x) {
+            const int index = y*w+x;
+            const bool visible = image.colorHasAlpha ? image.color[index] >> 24 >= 96
+                : !(image.mask[index] & 0xFFFFFF) || (image.color[index] & 0xFFFFFF);
+            if (visible) {
+                ++row;
+                left = std::min(left, x);
+                right = std::max(right, x+1);
+                top = std::min(top, y);
+                bottom = std::max(bottom, y+1);
+            }
+            sum[(y+1)*(w+1)+x+1] = sum[y*(w+1)+x+1] + row;
+        }
+    }
+    if (!right) return {};
+    const double cx = (left + right) * .5, cy = (top + bottom) * .5;
+    IndicatorBox best{};
+    double cost = 1e30;
+    for (int y = 0; y <= h-size; ++y) {
+        for (int x = 0; x <= w-size; ++x) {
+            if (image.hotX >= x && image.hotX < x+size &&
+                image.hotY >= y && image.hotY < y+size) continue;
+            const int a = (y+margin)*(w+1), b = (y+size-margin)*(w+1);
+            const int l = x+margin, r = x+size-margin;
+            const int overlap = sum[b+r] - sum[a+r] - sum[b+l] + sum[a+l];
+            const double dx = x-right+1.4*scale, dy = y-bottom+4.4*scale;
+            const double skew = (x-cx) - (y-cy);
+            const double score = overlap*1e6 + dx*dx + dy*dy + .35*skew*skew;
+            if (score < cost) {
+                best = {x, y, size};
+                cost = score;
+            }
+        }
+    }
+    return best;
+}
+
+double RoundBox(double x, double y, double w, double h, double radius) {
+    const double u = std::abs(x)-w+radius, v = std::abs(y)-h+radius;
+    if (u <= 0 || v <= 0) return std::max(u,v)-radius;
+    return std::sqrt(u*u+v*v)-radius;
+}
+
+double IndicatorGlyph(CursorType action, double x, double y, double stroke, bool circle) {
+    const auto line = [](double x, double y, double start, double end) {
+        const double p = std::clamp((x-y)*.5, start, end);
+        x -= p;
+        y += p;
+        return std::sqrt(x*x+y*y);
+    };
+    const double radius = std::min(.8, stroke);
+    if (action == CursorType::DragCopy) {
+        return RoundBox(std::max(std::abs(x),std::abs(y)),
+                        std::min(std::abs(x),std::abs(y)), 5, stroke, radius);
+    }
+    if (action == CursorType::DragLink) {
+        return std::min({line(x,y,circle ? -3.18 : -3.58,3)-stroke,
+                         RoundBox(x-.5,y+3,3.5,stroke,radius),
+                         RoundBox(x-3,y+.5,stroke,3.5,radius)});
+    }
+    return std::min(RoundBox(x+.48,y,4.52,stroke,radius),
+                    line(x,std::abs(y)-3.74,.06,3.74)-stroke);
+}
+
+std::optional<CursorImage> DrawIndicator(const CursorImage& base, CursorType action,
+                                         const IndicatorStyle& style) {
+    const auto box = LocateIndicator(base, style.shape);
+    if (!box.size) return std::nullopt;
+    auto result = base;
+    const bool circle = style.shape == IndicatorShape::Circle;
+    const uint32_t paper = ContrastPaper(style.icon);
+    const double scale = 16. / box.size;
+    const double stroke = std::round(box.size / 8.) * .5 * scale;
+    // Integrate coverage in straight BGRA. Only the badge is rasterized.
+    constexpr int samples = 4, total = samples*samples;
+    for (int v = 0; v < box.size; ++v) {
+        for (int u = 0; u < box.size; ++u) {
+            unsigned r = 0, g = 0, b = 0, coverage = 0;
+            for (int j = 0; j < samples; ++j) {
+                for (int i = 0; i < samples; ++i) {
+                    const double x = (u+(i+.5)/samples)*scale-8;
+                    const double y = (v+(j+.5)/samples)*scale-8;
+                    const double d = IndicatorGlyph(action,x,y,stroke,circle);
+                    uint32_t color = style.icon;
+                    if (d > 0) {
+                        if (style.shape == IndicatorShape::None) {
+                            if (d > 1.62) continue;
+                            color = d <= 1 ? paper : (paper == 0xFFFFFF ? 0x121212 : 0xFFFFFF);
+                        } else {
+                            const double edge = circle ? std::sqrt(x*x+y*y)-8 : RoundBox(x,y,8,8,4);
+                            if (edge > 0) continue;
+                            color = edge <= -.75 ? style.background : style.border;
+                        }
+                    }
+                    r += (color >> 16) & 255;
+                    g += (color >> 8) & 255;
+                    b += color & 255;
+                    ++coverage;
+                }
+            }
+            if (!coverage) continue;
+            const auto index = (box.y+v)*base.width + box.x+u;
+            const auto old = base.color[index];
+            if (!base.colorHasAlpha) {
+                // Preserve AND/XOR inversion outside the badge. Partial opacity
+                // cannot be mixed with XOR in a native Win32 cursor.
+                if (coverage*2 < total) continue;
+                result.color[index] = (r/coverage << 16) | (g/coverage << 8) | (b/coverage);
+                result.mask[index] = 0;
+                continue;
+            }
+            const auto remaining = (total-coverage)*(old >> 24);
+            const auto alpha = coverage*255 + remaining;
+            const auto channel = [&](unsigned value, int shift) {
+                return ((value*255 + remaining*((old >> shift)&255) + alpha/2) / alpha) << shift;
+            };
+            result.color[index] = ((alpha+total/2)/total << 24) |
+                                  channel(r,16) | channel(g,8) | channel(b,0);
+            result.mask[index] = 0;
+        }
+    }
+    return result;
+}
+
 HCURSOR MakeReplacement(const CursorSource& source, const CursorMapping& mapping, bool smooth) {
+    if (mapping.role == Role::Indicator) {
+        if (source.frames.empty()) return nullptr;
+        auto image = DrawIndicator(source.frames.front().image, mapping.type, source.indicator);
+        return image ? MakeCursor(*image) : nullptr;
+    }
     return MakeCursorSequence(source, [&](const CursorImage& image) {
         return TransformCursor(image, mapping, smooth);
     }, mapping.mirror ? 0 : mapping.eighthTurns, smooth && !mapping.mirror);
@@ -2095,14 +2589,34 @@ bool RefreshSource(Role role) {
     DWORD steps = 1;
     DWORD duration = 0;
     HCURSOR firstFrame = frameInfo ? frameInfo(cursor, 0, 0, &duration, &steps) : cursor;
-    const bool animated = firstFrame && steps > 1;
+    const bool animated = role != Role::Indicator && firstFrame && steps > 1;
     auto& previous = g_sources[index];
     if (!g_needsRefresh[index] && animated && previous &&
         previous->firstAnimationFrame == firstFrame) {
         g_nextSourceProbe[index] = GetTickCount64() + kCursorSourceProbeIntervalMs;
         return true;
     }
-    auto source = ReadCursorSource(cursor, prepareSmoothing, firstFrame, steps, frameInfo);
+    CursorSource source;
+    if (role == Role::Indicator) {
+        // Use only the first arrow frame. Never flatten an XOR cursor into opaque pixels.
+        auto image = ReadCursor(firstFrame ? firstFrame : cursor, false);
+        if (!image) return false;
+        if (!image->colorHasAlpha) {
+            auto pixels = MaskToAlphaPixels(*image);
+            if (!pixels.empty()) {
+                image->color = std::move(pixels);
+                image->colorHasAlpha = true;
+            } else if (image->color.empty()) {
+                image->color.assign(image->mask.begin() + image->mask.size()/2, image->mask.end());
+                for (auto& pixel : image->color) pixel &= 0xFFFFFF;
+            }
+            image->mask.resize(image->color.size());
+        }
+        source.indicator = ResolveIndicator(*image, g_indicators);
+        source.frames.push_back({std::move(*image), 0});
+    } else {
+        source = ReadCursorSource(cursor, prepareSmoothing, firstFrame, steps, frameInfo);
+    }
 
     if (!previous || source != *previous) {
         for (size_t i = 0; i < kMappings.size(); ++i) {
@@ -2757,7 +3271,8 @@ HCURSOR InstanceFor(Replacement& image, HCURSOR original,
     const size_t slot = static_cast<size_t>(&mapping - kMappings.data());
     for (auto& instance : g_instances) {
         if (instance.original == original && instance.slot == slot &&
-            instance.smooth == image.smooth && instance.source->frames == source.frames) {
+            instance.smooth == image.smooth && instance.source->indicator == source.indicator &&
+            instance.source->frames == source.frames) {
             // Reuse a previous appearance without invalidating any handle that
             // an attached or inherited input queue may still be displaying.
             instance.generation = image.generation;
@@ -3477,6 +3992,10 @@ void UpdateSettings() {
         std::pair{CursorType::SelectionArrows, L"cursors.selectionArrows"},
         std::pair{CursorType::Cell, L"cursors.cell"},
         std::pair{CursorType::VerticalText, L"cursors.verticalText"},
+        std::pair{CursorType::Unavailable, L"cursors.unavailable"},
+        std::pair{CursorType::DragMove, L"indicators.move"},
+        std::pair{CursorType::DragCopy, L"indicators.copy"},
+        std::pair{CursorType::DragLink, L"indicators.link"},
     };
     uint32_t enabledTypes = 0;
     for (const auto& [type, name] : cursorSettings) {
@@ -3495,7 +4014,10 @@ void UpdateSettings() {
     const bool processExcluded = !exclusions.empty() &&
         IsExcluded(ProcessImagePath(GetCurrentProcess()), exclusions);
     const auto pointerTransparency = ReadPointerTransparencySettings();
+    const auto indicators = ReadIndicatorSettings();
     std::lock_guard lock(g_mutex);
+    g_indicators = indicators;
+    g_needsRefresh[static_cast<size_t>(Role::Indicator)] = true;
     const uint32_t changedSmoothing = g_smoothingTypes ^ smoothingTypes;
     if (changedSmoothing) {
         for (const auto& mapping : kMappings) {

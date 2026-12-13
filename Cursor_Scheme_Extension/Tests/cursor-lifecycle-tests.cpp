@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 #include <future>
+#include <memory>
 #include <new>
 #include <string>
 
@@ -248,10 +249,34 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
                            parent, menu, module, parameter);
 }
 
-DWORD animationBytesWritten;
+struct AnimationStats {
+    size_t allocations;
+    size_t allocated;
+    DWORD written;
+};
+thread_local AnimationStats animation;
+
+template <typename T>
+struct AnimationAllocator {
+    using value_type = T;
+    AnimationAllocator() = default;
+    template <typename U>
+    AnimationAllocator(const AnimationAllocator<U>&) noexcept {}
+
+    T* allocate(size_t count) {
+        ++animation.allocations;
+        animation.allocated += count * sizeof(T);
+        return std::allocator<T>{}.allocate(count);
+    }
+    void deallocate(T* data, size_t count) noexcept {
+        std::allocator<T>{}.deallocate(data, count);
+    }
+    bool operator==(const AnimationAllocator&) const = default;
+};
+
 HICON WINAPI TestCreateIconFromResourceEx(PBYTE data, DWORD size, BOOL icon, DWORD version,
                                          int width, int height, UINT flags) {
-    animationBytesWritten = size;
+    animation.written = size;
     return CreateIconFromResourceEx(data, size, icon, version, width, height, flags);
 }
 
@@ -282,7 +307,9 @@ HICON WINAPI TestCreateIconFromResourceEx(PBYTE data, DWORD size, BOOL icon, DWO
 #define Wh_GetStringSetting TestStringSetting
 #define Wh_FreeStringSetting TestFreeStringSetting
 #define Wh_SetFunctionHook TestSetFunctionHook
+#define CSE_TEST_RIFF_ALLOCATOR AnimationAllocator<BYTE>
 #include "../Mod/cursor-scheme-extension.wh.cpp"
+#undef CSE_TEST_RIFF_ALLOCATOR
 #undef CreateIconFromResourceEx
 #undef Wh_SetFunctionHook
 #undef Wh_FreeStringSetting
@@ -350,16 +377,30 @@ void AnimationBuffer() {
     image.smoothPixels = image.color;
     CursorSource source{.frames = {{image, 3}, {image, 7}}};
     source.frames[1].image.color[0] = 0xFF223344;
+    auto checkBuffer = [&](auto create, size_t expected, const char* scenario) {
+        animation = {};
+        const HCURSOR cursor = create();
+        Check(cursor && animation.written == expected, scenario);
+        Check(animation.allocations == 1 && animation.allocated == animation.written,
+              "allocate the entire ANI buffer exactly once");
+        if (cursor) DestroyCursor(cursor);
+    };
     for (unsigned turns = 0; turns < 8; ++turns) {
         for (bool smooth : {false, true}) {
             const CursorMapping mapping{0, Role::Up, CursorType::SelectionArrows, turns};
-            animationBytesWritten = 0;
-            const HCURSOR cursor = MakeReplacement(source, mapping, smooth);
-            Check(cursor && animationBytesWritten == AnimationBytes(source, turns, smooth),
-                  "ANI reservation matches rotated frames and DWORD-aligned masks");
-            if (cursor) DestroyCursor(cursor);
+            checkBuffer([&] { return MakeReplacement(source, mapping, smooth); },
+                        AnimationBytes(source, turns, smooth),
+                        "ANI reservation matches rotated frames and DWORD-aligned masks");
         }
     }
+    const CursorMapping mirror{0, Role::Up, CursorType::SelectionArrows, 1, true};
+    checkBuffer([&] { return MakeReplacement(source, mirror, true); },
+                AnimationBytes(source, 0, false), "mirrored ANI keeps original dimensions");
+    checkBuffer([&] {
+        return MakeCursorSequence(source, [](const CursorImage& frame) {
+            return MakeTransparentImage(frame, TransparencyStepForPercent(50));
+        });
+    }, AnimationBytes(source, 0, false), "transparent ANI keeps original dimensions");
     source.frames[1].image.smoothPixels.clear();
     const CursorMapping mapping{0, Role::Up, CursorType::SelectionArrows, 1};
     RiffBuffer frames;
@@ -371,6 +412,11 @@ void AnimationBuffer() {
     source.frames[0].image.width = 256;
     source.frames[0].image.height = 256;
     Check(!AnimationBytes(source, 1, false), "reject oversize rotated frames before allocation");
+    animation = {};
+    const HCURSOR rejected = MakeReplacement(source, mapping, false);
+    Check(!rejected && !animation.allocations && !animation.written,
+          "oversize animation never allocates a RIFF buffer");
+    if (rejected) DestroyCursor(rejected);
 }
 
 void SystemSelectorRepair() {
@@ -1543,6 +1589,79 @@ void ChromiumCommandLines() {
     Finish();
 }
 
+void ActionIndicators() {
+    Check(!ParseIndicatorColor(L"wrong").rgb && ParseIndicatorColor(L"").mode == ColorMode::Auto &&
+          ParseIndicatorColor(L" #fF7900 ").rgb == 0xff7900 &&
+          ParseIndicatorColor(L"ACCENT").mode == ColorMode::Accent &&
+          ParseIndicatorColor(L"highlight").mode == ColorMode::Highlight, "indicator color syntax");
+    Check(OleSlot(0) == kUnknownSlot && OleSlot(8) == kUnknownSlot &&
+          kMappings[OleSlot(1)].role == Role::Unavailable &&
+          kMappings[OleSlot(2)].type == CursorType::DragMove &&
+          kMappings[OleSlot(3)].type == CursorType::DragCopy &&
+          kMappings[OleSlot(4)].type == CursorType::DragLink, "OLE action identities");
+    for (int n : {32, 48, 64, 96, 128}) {
+        CursorImage base;
+        base.width = base.height = n;
+        base.colorHasAlpha = true;
+        base.color.assign(n*n, 0xff00bada);
+        base.mask.resize(n*n);
+        for (auto shape : {IndicatorShape::None, IndicatorShape::Square, IndicatorShape::Circle}) {
+            const auto placement = LocateIndicator(base, shape);
+            Check(placement.size >= n/2 && placement.x + placement.size <= n &&
+                  placement.y + placement.size <= n && (placement.x || placement.y),
+                  "large arrows may overlap without shrinking or covering the hotspot");
+            const IndicatorSettings settings{shape, {ColorMode::Custom, 0x00bada},
+                                              {ColorMode::Custom, 0x00bada}};
+            const auto style = ResolveIndicator(base, settings);
+            Check(style.icon == 0x00bada && (shape == IndicatorShape::None ||
+                  IndicatorContrast(style.icon, style.background) >= 3),
+                  "only the low-contrast background changes");
+            for (int id = 2; id <= 4; ++id) {
+                auto out = DrawIndicator(base, kMappings[OleSlot(id)].type, style);
+                Check(out && out->color != base.color && out->hotX == base.hotX &&
+                      out->hotY == base.hotY && out->color.front() == base.color.front(),
+                      "overlay preserves the arrow hotspot");
+            }
+        }
+    }
+    HMODULE ole = LoadLibraryW(L"ole32.dll");
+    Check(ole != nullptr, "load native drag resources");
+    if (ole) {
+        const auto before = GetCursor();
+        g_isOffice = false;
+        for (int id = 1; id <= 7; ++id) {
+            HCURSOR h = LoadCursorW(ole, MAKEINTRESOURCEW(id));
+            Check(h && ReadResourceSlot(h, false).slot == OleSlot(id) &&
+                  ReadResourceSlot(h, true).target == Target::Office, "recognize OLE pointer");
+            if (!h) continue;
+            const auto bit = TypeBit(kMappings[OleSlot(id)].type);
+            g_enabledTypes &= ~bit;
+            SetCursorHook(h);
+            Check(GetCursor() == h, "individual switch disables OLE substitution");
+            g_enabledTypes |= bit;
+            SetCursorHook(h);
+            Check(GetCursorHook() == h, "logical OLE handle preserved");
+            const auto first = GetCursor();
+            Check(first && first != h, "OLE pointer is actually replaced");
+            if (id == 3) {
+                const auto index = static_cast<size_t>(Role::Indicator);
+                g_indicators.shape = IndicatorShape::Square;
+                g_needsRefresh[index] = true;
+                SetCursorHook(h);
+                Check(GetCursor() != first && GetCursor() != h,
+                      "a new shape invalidates the cached indicator");
+                g_indicators = {};
+                g_needsRefresh[index] = true;
+                SetCursorHook(h);
+                Check(GetCursor() == first, "restore the previous indicator instance");
+            }
+        }
+        SetCursor(before);
+        FreeLibrary(ole);
+    }
+    Finish();
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -1639,6 +1758,7 @@ int main(int argc, char** argv) {
     else if (test == "refresh") SourceRefresh();
     else if (test == "command-line") ChromiumCommandLines();
     else if (test == "selection-setting") SelectionSetting();
+    else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);
     else if (test == "host-throttle") HostLookup(false);
     else if (test == "animation-buffer") AnimationBuffer();

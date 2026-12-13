@@ -23,11 +23,13 @@ Cursor artwork: Windows and Office by Microsoft, [W11 Concept](https://www.devia
 | Cell selection | The cross over cells and when selecting ranges |
 | Margin selection | Selecting text from the left page margin |
 | Vertical text input | The horizontal mouse pointer in areas with vertical text |
+| Unavailable | The scheme’s Unavailable pointer over a location that rejects a drop |
 
 At the start of autoscroll, the pointer indicates vertical, horizontal, or both axes. Direction arrows use **Alternate select** (`Up`) from the Windows scheme, rotated to match the scrolling direction. Selection arrows use the same role. Transforms account for the pointer hotspot, and animated pointers retain their frame order and timing.
 
 ### Additional features
 
+- **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during standard OLE drag and drop. Each action can be disabled separately. Thanks to [alkali210](https://github.com/ramensoftware/windhawk-mods/pull/8692) for the idea of replacing legacy OLE pointers.
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
 - **System cursor repair** restores the active scheme’s Location Select and Person Select pointers throughout the session when Windows falls back to Aero.
@@ -36,6 +38,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 
 ### Limitations
 
+- Action indicators use a static frame of the normal pointer. Applications that draw their own drag feedback keep it. Inverted pointers keep their XOR behavior with hard edges on the indicator.
 - System cursor repair uses files on local fixed drives. If Explorer exits before it can restore a repaired pointer, the pointer can stay in place until Windows reloads the scheme.
 - Replacement applies to recognized pointers displayed through Windows cursor APIs. The application controls whether autoscroll is available, its speed, and its direction.
 - Excel and Firefox draw their stationary autoscroll markers separately. These markers keep their original appearance.
@@ -96,6 +99,12 @@ Select a pointer scheme in Windows, then open the mod's **Settings** in Windhawk
 Under **Application exclusions**, below the family switches, add one executable name or full path per row. A name matches any installation of that executable; a full path matches one location.
 
 **Smoothing** has separate switches for **Autoscroll activation**, **Autoscroll arrows**, and **Selection arrows**. Autoscroll smoothing covers all eight directions.
+
+### Action indicators
+
+Indicators scale with the cursor and share a position away from the hotspot. Large pointers may overlap the indicator. **Background shape** defaults to **No background**. **Square** and **Circle** enable the background color.
+
+**Icon** and **Background** accept `auto`, `accent`, `highlight`, or `#RRGGBB`. An empty or invalid value uses `auto`. The icon uses the pointer accent, then the Working in Background accent, the Windows accent and finally the selection color. The background uses the main pointer color or white. If contrast falls below 3∶1, the displayed background becomes white or dark without changing the saved value.
 
 ### Transparency
 
