@@ -1687,7 +1687,13 @@ void ActionIndicators() {
           kMappings[OleSlot(1)].role == Role::Unavailable &&
           kMappings[OleSlot(2)].type == CursorType::DragMove &&
           kMappings[OleSlot(3)].type == CursorType::DragCopy &&
-          kMappings[OleSlot(4)].type == CursorType::DragLink, "OLE action identities");
+          kMappings[OleSlot(4)].type == CursorType::DragLink &&
+          OleSlot(5) == OleSlot(2) && OleSlot(6) == OleSlot(3) && OleSlot(7) == OleSlot(4),
+          "OLE action identities including scroll variants");
+    for (WORD id = 2; id <= 7; ++id) {
+        Check(PointerGroupForType(kMappings[OleSlot(id)].type) == PointerGroup::MoveAndResize,
+              "drag actions use move and resize transparency");
+    }
     for (int n : {32, 40, 48, 64, 96, 128}) {
         CursorImage base;
         base.width = base.height = n;

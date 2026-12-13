@@ -114,7 +114,7 @@ The mod adjusts the background if its contrast with the icon falls below 3∶1. 
 
 Enable **Transparency** to set separate levels for recognized system and application pointers **While active** and **While idle**. At 0% the pointer is fully visible. At 100% it is hidden. Use the same value for constant transparency. The delay and transition duration control the change after a pause. Mouse movement, clicks, and scrolling return the pointer to the active level over the restore duration.
 
-**Pointer categories** selects which types use both levels. The **Move and resize** and **Autoscroll** switches are off by default. **Application exclusions** also applies to both levels, including when the pointer is over an excluded window. This feature is off by default.
+**Pointer categories** selects which types use both levels. The **Move and resize** and **Autoscroll** switches are off by default. **Move and resize** also controls transparency during drag and drop, including copying and creating links. **Application exclusions** also applies to both levels, including when the pointer is over an excluded window. This feature is off by default.
 
 Animated pointers can restart their animation as visibility changes. Transparency requires the mod in the process that owns the pointer and access to its window message queue.
 
