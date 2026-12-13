@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.4.1
+// @version         1.5.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 54
+// Build: 55
 
 // ==WindhawkModReadme==
 /*
@@ -53,6 +53,7 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 ### Additional features
 
 - **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during standard OLE drag and drop. Each action can be disabled separately. Thanks to [alkali210](https://github.com/ramensoftware/windhawk-mods/pull/8692) for the idea of replacing legacy OLE pointers.
+- **Indicator colors** use the pointer’s accent, main color and outline by default. Enter `outline` in any color field to sample the pointer outline. A low-contrast standalone outline is adjusted even for custom colors. An explicit frame color on a square or circle is preserved.
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
 - **System cursor repair** restores the active scheme’s Location Select and Person Select pointers throughout the session when Windows falls back to Aero.
@@ -433,18 +434,67 @@ Under **Application exclusions**, below the family switches, add one executable 
               $name:de-DE: "Hintergrund"
               $name:pt-BR: "Fundo"
               $name:zh-CN: "底板"
+            - outline: auto
+              $name: "Outline"
+              $name:ru-RU: "Контур"
+              $name:es-ES: "Contorno"
+              $name:de-DE: "Kontur"
+              $name:pt-BR: "Contorno"
+              $name:zh-CN: "轮廓"
           $name: "Color"
           $name:ru-RU: "Цвет"
           $name:es-ES: "Color"
           $name:de-DE: "Farbe"
           $name:pt-BR: "Cor"
           $name:zh-CN: "颜色"
-          $description: "auto uses the cursor accent for the icon and the main pointer color for the background. Other values are accent (Windows accent), highlight (selection) and #RRGGBB. Low-contrast backgrounds are adjusted automatically"
-          $description:ru-RU: "auto — акцентный цвет курсора для иконки и основной цвет указателя для подложки, accent — акцентный цвет Windows, highlight — цвет выделения, #RRGGBB — свой цвет. При низком контрасте цвет подложки меняется автоматически"
-          $description:es-ES: "auto usa el color de énfasis del cursor para el icono y el principal para el fondo. Otras opciones son accent (énfasis de Windows), highlight (selección) y #RRGGBB. El fondo se ajusta si hay poco contraste"
-          $description:de-DE: "auto verwendet die Akzentfarbe des Zeigers für das Symbol und seine Hauptfarbe für den Hintergrund. Weitere Werte sind accent (Windows-Akzentfarbe), highlight (Auswahl) und #RRGGBB. Bei geringem Kontrast wird der Hintergrund angepasst"
-          $description:pt-BR: "auto usa a cor de destaque do cursor para o ícone e a cor principal para o fundo. Outras opções são accent (destaque do Windows), highlight (seleção) e #RRGGBB. O fundo é ajustado se o contraste for baixo"
-          $description:zh-CN: "auto 使用光标的强调色作为图标颜色，使用指针的主色作为底板颜色。也可输入 accent（Windows 强调色）、highlight（选中项颜色）或 #RRGGBB。对比度不足时自动调整底板颜色"
+          $description: |-
+            auto — Pointer accent for the icon, main color for the background and outline color for the frame
+            outline — Pointer outline color, or auto if unavailable
+            accent — Windows accent color
+            highlight — Selection color
+            #RRGGBB — Custom color
+
+            If contrast is low, the mod adjusts the background and any frame set to auto. Without a background, it adjusts any outline color
+          $description:ru-RU: |-
+            auto — для иконки берется акцентный цвет курсора, для подложки — основной, для контура — цвет обводки курсора
+            outline — цвет контура курсора или auto, если цвет не определен
+            accent — акцентный цвет Windows
+            highlight — цвет выделения
+            #RRGGBB — собственный цвет
+
+            При низком контрасте подложка корректируется всегда, рамка — только в режиме auto. Без подложки корректируется любой цвет контура
+          $description:es-ES: |-
+            auto — Color de énfasis del puntero para el icono, color principal para el fondo y color del contorno para el borde
+            outline — Color del contorno del puntero o auto si no se detecta
+            accent — Color de énfasis de Windows
+            highlight — Color de selección
+            #RRGGBB — Color personalizado
+
+            Si hay poco contraste, se ajustan el fondo y el borde automático. Sin fondo, se ajusta cualquier color de contorno
+          $description:de-DE: |-
+            auto — Akzentfarbe des Zeigers für das Symbol, Hauptfarbe für den Hintergrund und Konturfarbe für den Rand
+            outline — Konturfarbe des Zeigers oder auto, falls nicht erkennbar
+            accent — Windows-Akzentfarbe
+            highlight — Auswahlfarbe
+            #RRGGBB — Eigene Farbe
+
+            Bei geringem Kontrast werden der Hintergrund und der automatische Rand angepasst. Ohne Hintergrund gilt das für jede Konturfarbe
+          $description:pt-BR: |-
+            auto — Cor de destaque do ponteiro para o ícone, cor principal para o fundo e cor do contorno para a borda
+            outline — Cor do contorno do ponteiro ou auto se não for detectada
+            accent — Cor de destaque do Windows
+            highlight — Cor de seleção
+            #RRGGBB — Cor personalizada
+
+            Com pouco contraste, o fundo e a borda automática são ajustados. Sem fundo, o ajuste vale para qualquer cor de contorno
+          $description:zh-CN: |-
+            auto — 图标使用指针强调色，底板使用指针主色，边框使用指针轮廓色
+            outline — 指针轮廓色，无法识别时使用 auto
+            accent — Windows 主题色
+            highlight — 选中项颜色
+            #RRGGBB — 自定义颜色
+
+            对比度不足时，自动调整底板颜色和设为 auto 的边框颜色。无底板时，任何轮廓颜色都可能被调整
       $name: "Parameters"
       $name:ru-RU: "Параметры"
       $name:es-ES: "Parámetros"
@@ -2185,14 +2235,14 @@ HCURSOR MakeCursorSequence(const CursorSource& source, Transform transform,
                                     FALSE, 0x00030000, 0, 0, 0);
 }
 
-enum class ColorMode { Auto, Accent, Highlight, Custom };
+enum class ColorMode { Auto, Accent, Highlight, Outline, Custom };
 struct IndicatorColor {
     ColorMode mode = ColorMode::Auto;
     uint32_t rgb = 0;
 };
 struct IndicatorSettings {
     IndicatorShape shape = IndicatorShape::None;
-    IndicatorColor icon, background;
+    IndicatorColor icon, background, outline;
 };
 IndicatorSettings g_indicators;
 
@@ -2201,6 +2251,7 @@ IndicatorColor ParseIndicatorColor(std::wstring_view text) {
     if (start == text.npos) return {};
     text = text.substr(start, text.find_last_not_of(L" \t\r\n") - start + 1);
     if (text.size() == 6 && !_wcsnicmp(text.data(), L"accent", 6)) return {ColorMode::Accent};
+    if (text.size() == 7 && !_wcsnicmp(text.data(), L"outline", 7)) return {ColorMode::Outline};
     if (text.size() == 9 && !_wcsnicmp(text.data(), L"highlight", 9)) return {ColorMode::Highlight};
     if (text.front() == L'#') text.remove_prefix(1);
     if (text.size() != 6) return {};
@@ -2219,10 +2270,12 @@ IndicatorSettings ReadIndicatorSettings() {
     auto shape = WindhawkUtils::StringSetting::make(L"indicators.parameters.shape");
     auto icon = WindhawkUtils::StringSetting::make(L"indicators.parameters.color.icon");
     auto background = WindhawkUtils::StringSetting::make(L"indicators.parameters.color.background");
+    auto outline = WindhawkUtils::StringSetting::make(L"indicators.parameters.color.outline");
     const std::wstring_view value(shape.get());
     return {value == L"square" ? IndicatorShape::Square :
             value == L"circle" ? IndicatorShape::Circle : IndicatorShape::None,
-            ParseIndicatorColor(icon.get()), ParseIndicatorColor(background.get())};
+            ParseIndicatorColor(icon.get()), ParseIndicatorColor(background.get()),
+            ParseIndicatorColor(outline.get())};
 }
 
 double IndicatorLight(uint32_t rgb) {
@@ -2285,6 +2338,52 @@ std::optional<uint32_t> PointerColor(const CursorImage& image, bool accent) {
     return (average(best.r) << 16) | (average(best.g) << 8) | average(best.b);
 }
 
+// Sample only the visible silhouette. Strongly translucent pixels are usually
+// shadows, and edges close to the body color are often just antialiasing.
+std::optional<uint32_t> PointerOutline(const CursorImage& image, uint32_t body) {
+    if (!image.colorHasAlpha) return std::nullopt;
+    struct Bin { unsigned count, r, g, b; };
+    std::array<Bin, 512> bins{};
+    const int w = image.width, h = image.height;
+    const auto& pixels = image.color;
+    const auto opaque = [&](int i) { return (pixels[i] >> 24) >= 192; };
+    const double light = IndicatorLight(body) + .05;
+    unsigned edges = 0;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const int i = y*w + x;
+            if (!opaque(i)) continue;
+            if (x && y && x+1 < w && y+1 < h && opaque(i-1) && opaque(i+1) &&
+                opaque(i-w) && opaque(i+w)) continue;
+            ++edges;
+            const auto pixel = pixels[i];
+            const double sample = IndicatorLight(pixel) + .05;
+            if (std::max(light, sample) < 1.6 * std::min(light, sample)) continue;
+            const auto r = pixel >> 16 & 255, g = pixel >> 8 & 255, b = pixel & 255;
+            auto& bin = bins[(r >> 5)*64 + (g >> 5)*8 + (b >> 5)];
+            ++bin.count;
+            bin.r += r;
+            bin.g += g;
+            bin.b += b;
+        }
+    }
+    Bin best{};
+    unsigned second = 0;
+    for (const auto& bin : bins) {
+        if (bin.count > best.count) {
+            second = best.count;
+            best = bin;
+        } else {
+            second = std::max(second, bin.count);
+        }
+    }
+    // Reject weak and ambiguous samples, including multicolored outlines.
+    if (best.count < 6 || best.count*100 < edges*28 || second*100 >= best.count*85)
+        return std::nullopt;
+    const auto mean = [&](unsigned sum) { return (sum + best.count/2) / best.count; };
+    return (mean(best.r) << 16) | (mean(best.g) << 8) | mean(best.b);
+}
+
 uint32_t WindowsAccent(uint32_t fallback) {
     BYTE palette[64]{};
     DWORD bytes = sizeof(palette);
@@ -2331,28 +2430,50 @@ std::optional<uint32_t> WorkingAccent() {
 }
 
 IndicatorStyle ResolveIndicator(const CursorImage& image, const IndicatorSettings& settings) {
+    const bool backed = settings.shape != IndicatorShape::None;
+    const bool needOutline = settings.outline.mode == ColorMode::Auto ||
+        settings.outline.mode == ColorMode::Outline || settings.icon.mode == ColorMode::Outline ||
+        (backed && settings.background.mode == ColorMode::Outline);
+    std::optional<uint32_t> body, outline, accent;
+    if (needOutline || (backed && settings.background.mode == ColorMode::Auto)) {
+        body = PointerColor(image, false);
+        if (needOutline && body) outline = PointerOutline(image, *body);
+    }
     const auto selected = GetSysColor(COLOR_HIGHLIGHT);
     const uint32_t highlight = RGB(GetBValue(selected), GetGValue(selected), GetRValue(selected));
-    const auto resolve = [&](IndicatorColor color, bool background) -> uint32_t {
-        if (color.mode == ColorMode::Custom) return color.rgb;
-        if (color.mode == ColorMode::Highlight) return highlight;
-        if (color.mode == ColorMode::Auto) {
-            if (auto rgb = PointerColor(image, !background)) return *rgb;
-            if (background) return 0xFFFFFF;
-            if (auto rgb = WorkingAccent()) return *rgb;
-        }
-        return WindowsAccent(highlight);
+    const auto windowsAccent = [&] {
+        if (!accent) accent = WindowsAccent(highlight);
+        return *accent;
     };
-    IndicatorStyle style{settings.shape, resolve(settings.icon, false)};
-    if (settings.shape != IndicatorShape::None) {
-        const auto requested = resolve(settings.background, true);
-        style.border = IndicatorLight(requested) < .19 ? 0xE4E4E4 : 0x2D2E2F;
+    const auto explicitColor = [&](IndicatorColor color) -> std::optional<uint32_t> {
+        switch (color.mode) {
+        case ColorMode::Custom: return color.rgb;
+        case ColorMode::Highlight: return highlight;
+        case ColorMode::Accent: return windowsAccent();
+        case ColorMode::Outline: return outline;
+        default: return std::nullopt;
+        }
+    };
+
+    // An unavailable outline preset falls back to the default for that field.
+    auto icon = explicitColor(settings.icon);
+    if (!icon) icon = PointerColor(image, true);
+    if (!icon) icon = WorkingAccent();
+    IndicatorStyle style{settings.shape, icon ? *icon : windowsAccent()};
+    if (backed) {
+        const auto requested = explicitColor(settings.background).value_or(body.value_or(0xFFFFFF));
         style.background = IndicatorContrast(style.icon, requested) < 3
             ? ContrastPaper(style.icon) : requested;
-        if (IndicatorContrast(style.border, style.background) < 3) {
-            style.border = ContrastPaper(style.background);
-        }
     }
+
+    // A standalone outline touches the glyph. A frame touches the final fill,
+    // where an explicit choice is preserved even when both colors coincide.
+    const auto adjacent = backed ? style.background : style.icon;
+    const auto border = settings.outline.mode == ColorMode::Auto
+        ? outline : explicitColor(settings.outline);
+    const bool protect = !backed || settings.outline.mode == ColorMode::Auto;
+    style.border = !border || (protect && IndicatorContrast(*border, adjacent) < 3)
+        ? ContrastPaper(adjacent) : *border;
     return style;
 }
 
@@ -2440,7 +2561,6 @@ std::optional<CursorImage> DrawIndicator(const CursorImage& base, CursorType act
     if (!box.size) return std::nullopt;
     auto result = base;
     const bool circle = style.shape == IndicatorShape::Circle;
-    const uint32_t paper = ContrastPaper(style.icon);
     const double scale = 16. / box.size;
     const double stroke = std::round(box.size / 8.) * .5 * scale;
     // Integrate coverage in straight BGRA. Only the badge is rasterized.
@@ -2457,7 +2577,7 @@ std::optional<CursorImage> DrawIndicator(const CursorImage& base, CursorType act
                     if (d > 0) {
                         if (style.shape == IndicatorShape::None) {
                             if (d > .8) continue;
-                            color = paper;
+                            color = style.border;
                         } else {
                             const double edge = circle ? std::sqrt(x*x+y*y)-8 : RoundBox(x,y,8,8,4);
                             if (edge > 0) continue;

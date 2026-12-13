@@ -56,7 +56,12 @@ for (const locale of locales) {
   assert.equal(shape.value, 'none');
   assert.equal(shape.options.length, 3);
   assert(color.description && color.value.every(x => !x.description && x.value === 'auto'));
-  assert.equal(color.value.map(x => x.key).join(), 'icon,background');
+  assert.equal(color.value.map(x => x.key).join(), 'icon,background,outline');
+  const legend = color.description.split(/\r?\n/);
+  for (const token of ['auto', 'outline', 'accent', 'highlight', '#RRGGBB']) {
+    assert.equal(legend.filter(line => line.startsWith(token + ' — ')).length, 1, locale + ' ' + token);
+  }
+  if (locale === 'ru-ru') assert.equal(color.value[2].name, 'Контур');
   assert.equal(extras.value.length, 1);
   assert.equal(extras.value[0].key, 'fixLocationAndPerson');
   assert.equal(extras.value[0].value, true);
@@ -111,7 +116,8 @@ function check(items) {
 }
 check(raw);
 const engine = parser.extractInitialSettingsForEngine(source);
-assert.equal(Object.keys(engine).length, 38);
+assert.equal(Object.keys(engine).length, 39);
+assert.equal(engine['indicators.parameters.color.outline'], 'auto');
 assert.equal(engine['cursors.unavailable'], 1);
 for (const suffix of suffixes) {
   const options = raw[2].indicators[3].parameters[0]['$options' + suffix];

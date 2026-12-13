@@ -1589,7 +1589,67 @@ void ChromiumCommandLines() {
     Finish();
 }
 
+void IndicatorColors() {
+    CursorImage image;
+    image.width = image.height = 32;
+    image.colorHasAlpha = true;
+    image.color.assign(32*32, 0);
+    image.mask.assign(32*32, 0xffffff);
+    constexpr uint32_t body = 0xf8f8f8, edge = 0x0c1e35;
+    for (int y = 3; y <= 22; ++y) {
+        for (int x = 3; x <= 22; ++x) {
+            const int offset = std::min({x-3, 22-x, y-3, 22-y});
+            image.color[y*32+x] = offset == 0 ? 0x55ff0000 :
+                (0xff000000 | (offset == 1 ? edge : body));
+        }
+    }
+    Check(PointerOutline(image, body) == edge, "ignore translucent shadows when sampling edges");
+    const auto sample = ParseIndicatorColor(L" OuTLine ");
+    const IndicatorColor light{ColorMode::Custom, body}, dark{ColorMode::Custom, edge};
+    Check(sample.mode == ColorMode::Outline && ParseIndicatorColor(L"outlines").mode == ColorMode::Auto,
+          "recognize outline as a complete preset");
+    for (auto shape : {IndicatorShape::None, IndicatorShape::Circle, IndicatorShape::Square}) {
+        const bool backed = shape != IndicatorShape::None;
+        const auto automatic = ResolveIndicator(image, {shape, light, dark, {}});
+        Check(automatic.border == (backed ? 0xffffff : edge),
+              "auto compares the edge with the visible adjacent color");
+        const auto sampled = ResolveIndicator(image, {shape, sample, light, {}});
+        Check(sampled.icon == edge && sampled.border == (backed ? edge : 0xffffff),
+              "outline preset for the icon and automatic contrast");
+        const auto explicitEdge = ResolveIndicator(image, {shape, dark, sample, sample});
+        Check(explicitEdge.icon == edge && (!backed || explicitEdge.background == 0xffffff) &&
+              explicitEdge.border == (backed ? edge : 0xffffff),
+              "preserve the icon and correct low-contrast backgrounds");
+        const auto fixed = ResolveIndicator(image, {shape, light, sample, sample});
+        Check((!backed || fixed.background == edge) && fixed.border == edge,
+              "preserve explicitly sampled frame on an identical background");
+        const auto manual = ResolveIndicator(image, {shape, dark, light, backed ? light : dark});
+        Check(manual.border == (backed ? body : 0xffffff),
+              "custom frame is preserved, standalone outline is protected");
+        const auto corrected = ResolveIndicator(image, {shape, dark, dark, {}});
+        Check(corrected.border == (backed ? edge : 0xffffff),
+              "check automatic frame against the corrected background");
+        if (backed) {
+            for (const auto preset : {ColorMode::Accent, ColorMode::Highlight}) {
+                const IndicatorColor color{preset};
+                const auto frame = ResolveIndicator(image, {shape, dark, light, color});
+                const auto icon = ResolveIndicator(image, {shape, color, light, {}});
+                Check(frame.border == icon.icon, "system color presets also work for the frame");
+            }
+        }
+    }
+    auto flat = image;
+    std::fill(flat.color.begin(), flat.color.end(), 0xff000000 | body);
+    Check(!PointerOutline(flat, body), "solid fill is not an outline");
+    const auto fallback = ResolveIndicator(flat, {IndicatorShape::Square, dark, sample, sample});
+    Check(fallback.background == body && fallback.border == 0x181818,
+          "missing outline uses the field default and shared dark fallback");
+    image.colorHasAlpha = false;
+    Check(!PointerOutline(image, body), "an inverted pointer cannot supply a fixed outline");
+}
+
 void ActionIndicators() {
+    IndicatorColors();
     Check(!ParseIndicatorColor(L"wrong").rgb && ParseIndicatorColor(L"").mode == ColorMode::Auto &&
           ParseIndicatorColor(L" #fF7900 ").rgb == 0xff7900 &&
           ParseIndicatorColor(L"ACCENT").mode == ColorMode::Accent &&
@@ -1636,13 +1696,17 @@ void ActionIndicators() {
     const auto box = LocateIndicator(arrow, IndicatorShape::None);
     const int edge = (box.y + box.size/2)*128 + box.x + box.size/2 + 20;
     for (uint32_t rgb : {0xc9484eu, 0xffb900u}) {
-        const auto out = DrawIndicator(arrow, CursorType::DragCopy, {IndicatorShape::None, rgb});
+        const auto style = ResolveIndicator(arrow, {IndicatorShape::None, {ColorMode::Custom, rgb}});
+        const auto out = DrawIndicator(arrow, CursorType::DragCopy, style);
         const auto outline = ContrastPaper(rgb);
         Check(out && out->color[edge] == (0xff000000 | outline) &&
               (out->color[edge+3] & 0xffffff) == outline &&
               (out->color[edge+3] >> 24) > 0 && (out->color[edge+3] >> 24) < 255 &&
               !out->color[edge+4], "single thin outline on unbacked indicators");
     }
+    const auto custom = DrawIndicator(arrow, CursorType::DragCopy,
+                                      {IndicatorShape::None, 0xffffff, 0, 0x0c1e35});
+    Check(custom && custom->color[edge] == 0xff0c1e35, "render the selected outline color");
     HMODULE ole = LoadLibraryW(L"ole32.dll");
     Check(ole != nullptr, "load native drag resources");
     if (ole) {
@@ -1673,6 +1737,18 @@ void ActionIndicators() {
                 g_needsRefresh[index] = true;
                 SetCursorHook(h);
                 Check(GetCursor() == first, "restore the previous indicator instance");
+                const auto initial = g_sources[index]->indicator;
+                g_indicators.icon = {ColorMode::Custom, 0xffffff};
+                g_indicators.outline = {ColorMode::Custom, initial.border == 0x0c1e35 ? 0x343434u : 0x0c1e35u};
+                g_needsRefresh[index] = true;
+                SetCursorHook(h);
+                const auto colored = GetCursor();
+                g_indicators.outline.rgb ^= 1;
+                g_needsRefresh[index] = true;
+                SetCursorHook(h);
+                Check(GetCursor() != colored && GetCursor() != h, "outline-only changes invalidate cached instances");
+                g_indicators = {};
+                g_needsRefresh[index] = true;
             }
         }
         SetCursor(before);
