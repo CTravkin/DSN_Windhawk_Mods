@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.6.3
+// @version         1.6.4
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 59
+// Build: 60
 
 // ==WindhawkModReadme==
 /*
@@ -2540,6 +2540,7 @@ IndicatorStyle ResolveIndicator(const CursorImage& image, const IndicatorSetting
 
 // All three actions share one footprint so toggling Ctrl or Shift never moves the badge.
 struct IndicatorBox { int x, y, size; };
+constexpr double kIndicatorCorner = 4.;
 IndicatorBox LocateIndicator(const CursorImage& image) {
     const int w = image.width, h = image.height, n = std::min(w, h);
     if (n < 16) return {};
@@ -2548,14 +2549,19 @@ IndicatorBox LocateIndicator(const CursorImage& image) {
     // Keep straight stems aligned with the pixel grid, including 150% scaling.
     if ((size ^ int(std::lround(n / 16.))) & 1) ++size;
     int left = w, right = 0, top = h, bottom = 0;
+    const auto visible = [&](int index) {
+        return image.colorHasAlpha ? image.color[index] >> 24 >= 96
+            : !(image.mask[index] & 0xFFFFFF) || (image.color[index] & 0xFFFFFF);
+    };
+    const auto coversHotspot = [&](int x, int y) {
+        return image.hotX >= x && image.hotX < x+size &&
+               image.hotY >= y && image.hotY < y+size;
+    };
     std::vector<int> sum((w+1)*(h+1));
     for (int y = 0; y < h; ++y) {
         int row = 0;
         for (int x = 0; x < w; ++x) {
-            const int index = y*w+x;
-            const bool visible = image.colorHasAlpha ? image.color[index] >> 24 >= 96
-                : !(image.mask[index] & 0xFFFFFF) || (image.color[index] & 0xFFFFFF);
-            if (visible) {
+            if (visible(y*w+x)) {
                 ++row;
                 left = std::min(left, x);
                 right = std::max(right, x+1);
@@ -2571,8 +2577,7 @@ IndicatorBox LocateIndicator(const CursorImage& image) {
     double cost = 1e30;
     for (int y = 0; y <= h-size; ++y) {
         for (int x = 0; x <= w-size; ++x) {
-            if (image.hotX >= x && image.hotX < x+size &&
-                image.hotY >= y && image.hotY < y+size) continue;
+            if (coversHotspot(x, y)) continue;
             const int a = y*(w+1), b = (y+size)*(w+1);
             const int l = x, r = x+size;
             const int overlap = sum[b+r] - sum[a+r] - sum[b+l] + sum[a+l];
@@ -2582,6 +2587,58 @@ IndicatorBox LocateIndicator(const CursorImage& image) {
             if (score < cost) {
                 best = {x, y, size};
                 cost = score;
+            }
+        }
+    }
+    if (!best.size) return {};
+
+    // Share the largest silhouette (the rounded square) across all actions
+    // and shapes. Stay near the original anchor even on unusual pointers.
+    const int reach = int(std::lround(2 * scale));
+    const double radius = size * kIndicatorCorner / 16.;
+    const int padding = reach + int(std::ceil(3 * scale));
+    const int mid = best.x + size/2;
+    const int first = std::max(0, best.y - padding);
+    const int last = std::min(h, best.y + size + padding);
+
+    // Every candidate's straight middle spans mid. In each row only the
+    // nearest occupied pixel on either side of this column can set the gap.
+    struct Edges { int left, right; };
+    std::vector<Edges> rows(last-first, {-w, 2*w});
+    const int start = std::max(0, best.x - padding);
+    const int end = std::min(w, best.x + size + padding);
+    for (int y = first; y < last; ++y) {
+        auto& row = rows[y-first];
+        for (int x = start; x < end; ++x) {
+            if (!visible(y*w+x)) continue;
+            if (x < mid) row.left = x+1;
+            else { row.right = x; break; }
+        }
+    }
+
+    // Aim for one clear pixel at 32 px. Prefer small adjustments and
+    // keep the original minimum-overlap position if there is no free fit.
+    const auto anchor = best;
+    double error = 1e30;
+    for (int y = std::max(0, anchor.y-reach); y <= std::min(h-size, anchor.y+reach); ++y) {
+        for (int x = std::max(0, anchor.x-reach); x <= std::min(w-size, anchor.x+reach); ++x) {
+            if (coversHotspot(x, y)) continue;
+            double nearest = (radius+3*scale)*(radius+3*scale);
+            for (int j = first; j < last; ++j) {
+                // Distance from a pixel cell to the square's inner rectangle.
+                const auto& row = rows[j-first];
+                const double u = std::max(0., std::min(x-row.left, row.right-x-size)+radius);
+                const double v = std::max(0., std::max(y-j-1, j-y-size)+radius);
+                nearest = std::min(nearest, u*u + v*v);
+                if (nearest < radius*radius) break;
+            }
+            if (nearest < radius*radius) continue;
+            const double delta = std::sqrt(nearest) - radius - scale;
+            const int dx = x-anchor.x, dy = y-anchor.y;
+            const double score = delta*delta + .08*(dx*dx + dy*dy);
+            if (score < error) {
+                best = {x, y, size};
+                error = score;
             }
         }
     }
@@ -2639,7 +2696,8 @@ std::optional<CursorImage> DrawIndicator(const CursorImage& base, CursorType act
                             if (d > .8) continue;
                             color = style.border;
                         } else {
-                            const double edge = circle ? std::sqrt(x*x+y*y)-8 : RoundBox(x,y,8,8,4);
+                            const double edge = circle ? std::sqrt(x*x+y*y)-8
+                                                       : RoundBox(x,y,8,8,kIndicatorCorner);
                             if (edge > 0) continue;
                             color = edge <= -.75 ? style.background : style.border;
                         }

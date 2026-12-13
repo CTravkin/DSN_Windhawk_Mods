@@ -1694,6 +1694,23 @@ void ActionIndicators() {
         base.colorHasAlpha = true;
         base.color.resize(n*n);
         base.mask.resize(n*n);
+        // A straight edge leaves room for an exact gap at integral scales.
+        if (n % 32 == 0) {
+            const int edge = n*5/16;
+            for (int y = 0; y < n; ++y)
+                std::fill_n(base.color.begin()+y*n, edge, 0xff00bada);
+            const auto spaced = LocateIndicator(base);
+            Check(spaced.x == edge+n/32 && spaced.size == n/2,
+                  "leave one scaled pixel between a straight edge and the backplate");
+            base.hotX = spaced.x+spaced.size-1;
+            base.hotY = spaced.y+spaced.size/2;
+            const auto safe = LocateIndicator(base);
+            Check(safe.size == spaced.size && (base.hotX < safe.x || base.hotX >= safe.x+safe.size ||
+                  base.hotY < safe.y || base.hotY >= safe.y+safe.size),
+                  "the clearance adjustment must not move onto the hotspot");
+            base.hotX = base.hotY = 0;
+            std::fill(base.color.begin(), base.color.end(), 0);
+        }
         for (int y = 0; y < n/2; ++y)
             for (int x = 0; x <= y/2; ++x) base.color[y*n+x] = 0xff00bada;
         const auto anchor = LocateIndicator(base);
