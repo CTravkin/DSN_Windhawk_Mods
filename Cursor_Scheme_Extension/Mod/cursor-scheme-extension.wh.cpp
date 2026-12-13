@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.4.0
+// @version         1.4.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 53
+// Build: 54
 
 // ==WindhawkModReadme==
 /*
@@ -2456,8 +2456,8 @@ std::optional<CursorImage> DrawIndicator(const CursorImage& base, CursorType act
                     uint32_t color = style.icon;
                     if (d > 0) {
                         if (style.shape == IndicatorShape::None) {
-                            if (d > 1.62) continue;
-                            color = d <= 1 ? paper : (paper == 0xFFFFFF ? 0x121212 : 0xFFFFFF);
+                            if (d > .8) continue;
+                            color = paper;
                         } else {
                             const double edge = circle ? std::sqrt(x*x+y*y)-8 : RoundBox(x,y,8,8,4);
                             if (edge > 0) continue;

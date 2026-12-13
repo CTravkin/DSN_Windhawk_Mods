@@ -1624,6 +1624,25 @@ void ActionIndicators() {
             }
         }
     }
+    // At 128 px the plus extends 20 px from center, followed by a 3.2 px
+    // outline. The edge pixel has partial coverage of the outline color only.
+    CursorImage arrow;
+    arrow.width = arrow.height = 128;
+    arrow.colorHasAlpha = true;
+    arrow.color.resize(128*128);
+    arrow.mask.assign(128*128, 0xffffff);
+    arrow.color[0] = 0xffffffff;
+    arrow.mask[0] = 0;
+    const auto box = LocateIndicator(arrow, IndicatorShape::None);
+    const int edge = (box.y + box.size/2)*128 + box.x + box.size/2 + 20;
+    for (uint32_t rgb : {0xc9484eu, 0xffb900u}) {
+        const auto out = DrawIndicator(arrow, CursorType::DragCopy, {IndicatorShape::None, rgb});
+        const auto outline = ContrastPaper(rgb);
+        Check(out && out->color[edge] == (0xff000000 | outline) &&
+              (out->color[edge+3] & 0xffffff) == outline &&
+              (out->color[edge+3] >> 24) > 0 && (out->color[edge+3] >> 24) < 255 &&
+              !out->color[edge+4], "single thin outline on unbacked indicators");
+    }
     HMODULE ole = LoadLibraryW(L"ole32.dll");
     Check(ole != nullptr, "load native drag resources");
     if (ole) {
