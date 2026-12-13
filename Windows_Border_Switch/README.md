@@ -2,41 +2,33 @@
 
 **English** · [Русский](README.ru.md) · [DSN Windhawk Mods](../README.md)
 
-Windows Border Switch customizes border colors and corner rounding for windows and shell panels in Windows 11.
+Windows Border Switch changes border colors and corner rounding for active windows, inactive windows, and dialogs in Windows 11. It also controls borders on the taskbar, Task View, the Start menu, Search, notifications, Quick Settings, the keyboard layout switcher, and Widgets.
 
 ## Features
 
 | ![Dark theme comparison, with default borders on the left and hidden borders on the right](Assets/Screenshots/Dark_Border_Comparison.png) | ![Light theme comparison, with default borders on the left and hidden borders on the right](Assets/Screenshots/Light_Border_Comparison.png) |
 | :---: | :---: |
 
-| Setting | Controls |
-| --- | --- |
-| Active window | Border color and corner rounding for the focused window |
-| Inactive windows | Border color and corners of unfocused windows |
-| Dialogs | Border color and corners of classic Win32 dialogs, with or without focus |
-| Taskbar | Top edge color and visibility |
-| Task View | Virtual desktops strip |
-| Start menu | The Start menu and its Phone Link panel |
-| Search | The Windows Search panel |
-| Notifications | The notification center, calendar, and notification banners on the desktop |
-| Quick Settings | Quick Settings and the media controls above them |
-| Keyboard layout | The outer border of the keyboard layout selector |
-| Widgets | Border color and visibility of the Widgets board |
-| App settings | Separate colors for active windows, inactive windows and dialogs, plus one corner preference for the app |
-| Window title bars | Suppress the Windows accent color in the title bar area across apps |
+- **Window borders.** Borders can be hidden or recolored separately for each window category. Classic dialogs keep their own settings even when they lose focus.
+- **System panel borders.** The mod changes the top edge of the taskbar and the border around the virtual desktops strip in Task View. Start menu settings also apply to the Phone Link panel. Notification settings cover the calendar and banners. The media panel shares its border settings with Quick Settings.
+- **Border colors.** Use a custom RGB color or the Windows accent color. Borders that use the accent color update automatically when it changes.
+- **Corner rounding.** Each window category can use a different Windows corner style. Most system panels accept a radius in pixels.
+- **App settings.** Individual apps can have their own border colors and corner styles.
+- **Window title bars.** The accent color can be turned off for title bars independently of window borders.
+- **Interface languages.** English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
 
-The interface is available in English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
+The mod uses built-in Windows features to style app windows and changes the properties of existing UI elements on system panels.
+
+It responds to window and panel events without drawing extra borders over the interface or continuously polling windows.
 
 ### Limitations
 
-- Shell borders depend on the Windows build and Windows Web Experience Pack. After enabling or updating the mod, some panels may require restarting Windows Explorer or signing out and back in.
-- The mod looks for existing panels at startup, then reacts to window and content events. Some panels may need to be reopened to receive focus. Content added later without a new event may keep its original appearance until the next opening.
-- If the taskbar is already visible when the mod loads, its top edge may remain until Windows next lays out the taskbar, for example when a new app button appears.
-- When a panel override is cleared, the mod restores the saved XAML value. If a later theme change leaves a stale color or shadow, reopen the panel or restart its host to recreate the theme resource reference.
-- With **Disable accent color** enabled, apps that extend their content to the top edge keep a transparent system caption when they lose focus. Standard inactive title bars keep their Windows appearance.
-- Hiding a panel border preserves its layout.
-- Hiding a window border leaves its client area unchanged. Some apps may show a one-pixel step at the title bar.
-- Apps running as administrator, including Windhawk, may retain their borders. Apps that draw their own frames control their appearance.
+- Apps that draw their own window frames may ignore some or all border and title bar settings.
+- Border and title bar settings may have no effect on apps running as administrator, including Windhawk.
+- Windows may ignore corner preferences for maximized or snapped windows and windows with custom frames.
+- Hiding a border leaves the size of the window and its content unchanged. Some apps may still show a one-pixel line or step along the edge.
+- The available styling options for system panels depend on the Windows build and the version of the Windows Web Experience Pack.
+- Some changes may require reopening a panel or restarting an app or Windows Explorer. In some cases, you may need to sign out and back in.
 
 ## Platforms
 
@@ -44,20 +36,23 @@ Requires Windows 11 x64 or ARM64 and [Windhawk](https://windhawk.net/).
 
 ### Compatibility
 
-The following mods overlap with Windows Border Switch for application window borders:
+These mods also control window borders.
 
-- [Invisible Window Borders](https://windhawk.net/mods/invisible-borders) — also hides system-drawn window borders.
-- [Windows 11 Accent Window Border](https://windhawk.net/mods/win11-accent-border) — sets window border colors, which can conflict with hiding those borders.
+- [Invisible Window Borders](https://windhawk.net/mods/invisible-borders) hides borders drawn by Windows.
+- [Windows 11 Accent Window Border](https://windhawk.net/mods/win11-accent-border) changes window border colors.
+- [Hyprland Windows](https://windhawk.net/mods/hyprland-windows) changes the color and visibility of window borders.
 
-Use one mod per border or title bar. To control only shell panels, clear all three window colors, set their corners to **Windows-defined**, remove app rules and leave **Disable accent color** unchecked.
+To avoid conflicts, use only one mod for each border or title bar.
 
-The following Styler mods customize shell panels. Their themes and custom rules may also change borders:
+To use Windows Border Switch for system panels only, leave the border color blank and set corner rounding to **Windows-defined** for all three window categories. Remove any app rules and leave **Disable accent color** off.
+
+Themes and custom rules for the following mods can also change system panel borders.
 
 - [Windows 11 Start Menu Styler](https://windhawk.net/mods/windows-11-start-menu-styler) — styles the Start menu and Search panel ([styling guide](https://github.com/ramensoftware/windows-11-start-menu-styling-guide)).
 - [Windows 11 Taskbar Styler](https://windhawk.net/mods/windows-11-taskbar-styler) — styles the taskbar, including its edge ([styling guide](https://github.com/ramensoftware/windows-11-taskbar-styling-guide)).
 - [Windows 11 Notification Center Styler](https://windhawk.net/mods/windows-11-notification-center-styler) — styles notifications, the calendar, Quick Settings, and media controls ([styling guide](https://github.com/ramensoftware/windows-11-notification-center-styling-guide)).
 
-Clear the corresponding panel color or radius if a Styler theme already manages it.
+If a Styler theme already sets the border color or corner radius of a panel, leave the corresponding field blank.
 
 ## Operations
 
@@ -81,11 +76,48 @@ To update a local installation, open its editor, replace the source, and compile
 
 ### Usage
 
-Version 2.0 uses a new settings layout. Previous settings and exceptions are not imported. By default, the mod leaves the active border alone, disables title bar accents and hides inactive, dialog and panel borders. Corner preferences are unchanged.
+#### Default settings
 
-- **Border color** accepts an empty field for Windows styling, `hide`, `accent` for the current Windows accent, or a color such as `#0078D4`. The leading `#` is optional.
-- **Corner rounding** offers Windows defaults, square corners, a small radius or the standard rounded style. Windows can ignore rounding for snapped, maximized and custom windows.
-- **System panels** accept a nonnegative integer radius in logical pixels, except for the taskbar and Widgets. Leave it empty for the original shape or enter `0` for square corners. Layers and shadows vary between Windows builds.
-- **App settings** match an executable name such as `steam.exe`. Empty colors inherit their category. Use `default` to keep Windows styling. Dialogs have their own color regardless of focus. A corner override applies to all windows of the app. The title bar setting is global.
+By default, the mod keeps the active window’s original border, hides borders on inactive windows, dialogs, and system panels, and turns off the accent color on title bars. Corner rounding stays unchanged.
 
-Clearing an override restores DWM defaults. Apps with custom styling may need to reopen their windows to restore it.
+#### Border color
+
+| Value | Result |
+| --- | --- |
+| Blank | Keep the original appearance |
+| `hide` | Hide the border |
+| `accent` | Use the Windows accent color |
+| `#RRGGBB` | Use a custom color, for example `#0078D4` |
+
+The leading `#` is optional.
+
+#### Window corner rounding
+
+| Setting | Result |
+| --- | --- |
+| Windows-defined | Windows chooses the corner style for each window |
+| Off | Square corners |
+| Small radius | Less rounding than on a standard Windows 11 window |
+| Standard radius | The usual rounded corners of a Windows 11 window |
+
+#### System panel corner rounding
+
+The radius is a nonnegative integer in logical pixels. Leave it blank to keep the original corners or enter `0` for square corners. Example radii are `4` for small, `8` for standard, and `16` for large.
+
+Only border color and visibility can be changed for the taskbar and Widgets.
+
+#### App settings
+
+Enter the executable name in **Process**, for example `steam.exe`. Each app can have separate border colors for active windows, inactive windows, and dialogs.
+
+A blank color field inherits the general setting for that window category. Use `default` to keep the Windows border even if the general setting hides it or specifies a different color.
+
+The selected corner style applies to all windows of the app. Choose **General settings** to use the corner style set for each window category.
+
+#### Window title bars
+
+**Disable accent color** keeps the usual title bar color even when the accent color for title bars is enabled in Windows personalization settings. This setting applies to all apps.
+
+#### Upgrading from earlier versions
+
+Version 2.0 introduced a new settings layout. Settings and exceptions from version 1.x do not carry over.
