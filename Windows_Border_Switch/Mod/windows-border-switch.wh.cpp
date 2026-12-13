@@ -7,7 +7,7 @@
 // @description:de-DE Rahmenfarben und Ecken von Fenstern und Systembereichen anpassen
 // @description:pt-BR Personalize as cores das bordas e os cantos de janelas e painéis do sistema
 // @description:zh-CN 自定义窗口和系统面板的边框颜色与圆角
-// @version         2.1.0
+// @version         2.1.3
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -22,7 +22,7 @@
 // @architecture    x86-64
 // @compilerOptions -ldwmapi -lole32 -loleaut32 -lruntimeobject -luuid -ladvapi32
 // ==/WindhawkMod==
-// Build: 76
+// Build: 79
 
 // ==WindhawkModReadme==
 /*
@@ -966,6 +966,8 @@ constexpr bool IsKeyboardLayoutBorder(std::wstring_view type, std::wstring_view 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -1028,6 +1030,7 @@ std::vector<AppRule> g_requestedAppRules;
 struct WindowOwner {
     DWORD pid;
     AppStyle style;
+    ULONGLONG retryAfter = 0;
 };
 
 std::unordered_map<HWND, WindowOwner> g_windowOwners;
@@ -1242,7 +1245,7 @@ COLORREF NeutralCaptionColor(HWND window) {
     return GetSysColor(COLOR_BTNFACE);
 }
 
-AppStyle FindAppRule(DWORD pid) {
+std::optional<AppStyle> FindAppRule(DWORD pid) {
     winrt::handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
     if (!process) {
         return {};
@@ -1271,10 +1274,10 @@ AppStyle FindAppRule(DWORD pid) {
             return entry.style;
         }
     }
-    return {};
+    return AppStyle{};  // A successful lookup with no matching rule is cacheable.
 }
 
-AppStyle StyleForOwner(HWND window) {
+AppStyle StyleForOwner(HWND window, bool* retry = nullptr) {
     if (g_appRules.empty()) {
         return {};
     }
@@ -1284,13 +1287,21 @@ AppStyle StyleForOwner(HWND window) {
         return {};
     }
     auto entry = g_windowOwners.find(window);
-    if (entry == g_windowOwners.end() || entry->second.pid != pid) {
-        entry = g_windowOwners.insert_or_assign(window, WindowOwner{pid, FindAppRule(pid)}).first;
+    const bool first = entry == g_windowOwners.end() || entry->second.pid != pid;
+    if (first || (entry->second.retryAfter && GetTickCount64() >= entry->second.retryAfter)) {
+        const auto style = FindAppRule(pid);
+        // Retry once with the activation pass. Persistent failures are retried
+        // only on a later window event, at most once per five seconds.
+        const bool immediate = !style && first && retry;
+        if (immediate) *retry = true;
+        const ULONGLONG next = style ? 0 : immediate ? 1 : GetTickCount64() + 5000;
+        entry = g_windowOwners.insert_or_assign(window, WindowOwner{pid, style.value_or(AppStyle{}), next}).first;
     }
     return entry->second.style;
 }
 
-AppliedFrame DesiredFrame(HWND window, std::optional<bool> captionAccent = std::nullopt) {
+AppliedFrame DesiredFrame(HWND window, std::optional<bool> captionAccent = std::nullopt,
+                          bool* retry = nullptr) {
     if (!IsWindowVisible(window) || IsIconic(window)) {
         return {};
     }
@@ -1301,7 +1312,7 @@ AppliedFrame DesiredFrame(HWND window, std::optional<bool> captionAccent = std::
         return {};
     }
     bool active = window == g_foreground;
-    const auto styleForWindow = ResolveStyle(g_windowSettings, StyleForOwner(window), active, dialog);
+    const auto styleForWindow = ResolveStyle(g_windowSettings, StyleForOwner(window, retry), active, dialog);
     AppliedFrame desired;
     desired.border = styleForWindow.color.Resolve(g_windowAccent);
     desired.corners = styleForWindow.corners;
@@ -1316,12 +1327,13 @@ AppliedFrame DesiredFrame(HWND window, std::optional<bool> captionAccent = std::
     return desired;
 }
 
-void ApplyWindowBorder(HWND window, bool reapply = false,
+bool ApplyWindowBorder(HWND window, bool reapply = false,
                        std::optional<bool> captionAccent = std::nullopt) {
     if (!window || GetAncestor(window, GA_ROOT) != window) {
-        return;
+        return false;
     }
-    AppliedFrame desired = DesiredFrame(window, captionAccent);
+    bool retry = false;
+    AppliedFrame desired = DesiredFrame(window, captionAccent, &retry);
     auto changed = g_changedWindows.find(window);
     AppliedFrame applied = changed == g_changedWindows.end() ? AppliedFrame{} : changed->second;
     if ((applied.border != desired.border || (reapply && desired.border != DWMWA_COLOR_DEFAULT)) &&
@@ -1343,23 +1355,23 @@ void ApplyWindowBorder(HWND window, bool reapply = false,
     } else {
         g_changedWindows.insert_or_assign(window, applied);
     }
+    return retry || applied != desired;
+}
+
+void ScheduleFrameRetry(HWND window) {
+    g_pendingWindows.insert(window);
+    if (!g_frameTimer) {
+        g_frameTimer = SetTimer(nullptr, 0, 80, nullptr);
+        if (!g_frameTimer) g_pendingWindows.clear();
+    }
 }
 
 void UpdateWindowFrame(HWND window) {
-    if (!window || GetAncestor(window, GA_ROOT) != window) {
-        return;
-    }
-    ApplyWindowBorder(window, true);
-    if (g_changedWindows.contains(window)) {
-        g_pendingWindows.insert(window);
-        if (!g_frameTimer) {
-            // Some applications update their DWM colors during activation.
-            // Reapply once after that message sequence has settled.
-            g_frameTimer = SetTimer(nullptr, 0, 80, nullptr);
-            if (!g_frameTimer) {
-                g_pendingWindows.clear();
-            }
-        }
+    // Retry a failed first write even when nothing has been recorded yet.
+    // Also reapply successful overrides after the app's activation sequence.
+    if (!window || GetAncestor(window, GA_ROOT) != window) return;
+    if (ApplyWindowBorder(window, true) || g_changedWindows.contains(window)) {
+        ScheduleFrameRetry(window);
     }
 }
 
@@ -1373,7 +1385,7 @@ void RefreshWindows(bool reapply = false) {
     } refresh{reapply, g_windowSettings.disableAccent && CaptionAccentEnabled()};
     EnumWindows([](HWND window, LPARAM param) -> BOOL {
         const auto& state = *reinterpret_cast<const Refresh*>(param);
-        ApplyWindowBorder(window, state.reapply, state.captionAccent);
+        if (ApplyWindowBorder(window, state.reapply, state.captionAccent)) ScheduleFrameRetry(window);
         return TRUE;
     }, reinterpret_cast<LPARAM>(&refresh));
 }
@@ -1554,9 +1566,13 @@ struct PanelThread {
 std::mutex g_ownerMutex;
 std::unordered_map<uint64_t, winrt::handle> g_panelOwners;
 
+void PruneClosedIslands();
+
 PanelThread CurrentPanelThread() {
     static std::atomic<uint64_t> next{};
     thread_local const PanelThread owner = [] {
+        // Only on the first use of a new UI thread, outside the source and edit locks.
+        PruneClosedIslands();
         PanelThread result{GetCurrentThreadId(), ++next};
         winrt::handle handle{OpenThread(SYNCHRONIZE, FALSE, result.id)};
         if (handle) {
@@ -1582,9 +1598,20 @@ using XamlBorder = PanelEdit<Xaml::FrameworkElement, Xaml::DependencyProperty>;
 using WidgetEdit = PanelEdit<WinUI::FrameworkElement, WinUI::DependencyProperty>;
 
 // Release the edited properties on their UI threads, never at process detach.
-[[clang::no_destroy]] std::optional<std::vector<XamlBorder>> g_shellXamlEdits{std::in_place};
+[[clang::no_destroy]] std::vector<XamlBorder> g_shellXamlEdits;
+std::atomic<uint64_t> g_panelRevision;
 std::atomic<unsigned> g_shellXamlMask;
 std::atomic<bool> g_shellXamlStopping;
+
+// A retained DLL does not keep Windhawk's logging context alive. Serialize
+// access with shutdown. Do not evaluate XAML calls under this lock.
+std::mutex g_shellLogMutex;
+#define WBS_SHELL_LOG(...)                                  \
+    do {                                                    \
+        std::lock_guard logGuard(g_shellLogMutex);           \
+        if (!g_shellXamlStopping) Wh_Log(__VA_ARGS__);       \
+    } while (0)
+
 Worker g_shellXamlWorker;
 winrt::handle g_shellContentChanged;
 Worker g_shellSymbolWorker;
@@ -1602,9 +1629,10 @@ void WakeShellSymbolWorker() {
 
 std::mutex g_contentMutex;
 std::unordered_set<DWORD> g_contentThreads;
+std::atomic<bool> g_cleanupPending;
 
 void NotifyShellContentChanged() {
-    if (g_shellXamlStopping || !g_shellXamlMask) {
+    if (g_shellXamlStopping || (!g_shellXamlMask && !g_cleanupPending)) {
         return;
     }
     if (g_shellContentChanged) {
@@ -1617,12 +1645,16 @@ void NotifyShellContentChanged() {
     WakeShellSymbolWorker();
 }
 
+std::mutex g_sourcesMutex;
+
 template<class Source>
 struct XamlSources {
     std::vector<std::pair<PanelThread, winrt::weak_ref<Source>>> sources;
 
     bool Add(Source const& source) {
         const auto thread = CurrentPanelThread();
+        std::lock_guard guard(g_sourcesMutex);
+        if (g_shellXamlStopping) return false;
         bool known = false;
         std::erase_if(sources, [&](auto const& entry) {
             if (entry.first != thread) {
@@ -1641,6 +1673,7 @@ struct XamlSources {
 
     std::vector<Source> OnCurrentThread() {
         const auto thread = CurrentPanelThread();
+        std::lock_guard guard(g_sourcesMutex);
         std::vector<Source> current;
         std::erase_if(sources, [&](auto const& entry) {
             if (entry.first != thread) {
@@ -1662,7 +1695,6 @@ XamlSources<WidgetSource> g_widgetSources;
 XamlSources<ShellSource> g_shellSources;
 XamlSources<Xaml::FrameworkElement> g_taskViewRoots;
 XamlSources<Xaml::FrameworkElement> g_controlCenterElements;
-std::mutex g_sourcesMutex;
 
 struct MeasuredTaskbar {
     PanelThread thread;
@@ -1731,15 +1763,12 @@ HRESULT WINAPI CaptureShellContent(IUnknown* self, void* content) {
                     notify = CurrentThreadOwnsShellXamlWindow();
                 }
             }
-            {
-                std::lock_guard guard(g_sourcesMutex);
-                g_shellSources.Add(source);
-            }
+            g_shellSources.Add(source);
             if (notify) {
                 NotifyShellContentChanged();
             }
         } catch (...) {
-            Wh_Log(L"Unable to track XAML island content: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Unable to track XAML island content: %08X", winrt::to_hresult());
         }
     }
     return hr;
@@ -1753,19 +1782,15 @@ HRESULT WINAPI CaptureXamlSource(void* factory, void* outer, void** inner, void*
             Source source{nullptr};
             winrt::copy_from_abi(source, *result);
             if constexpr (std::is_same_v<Source, WidgetSource>) {
-                {
-                    std::lock_guard guard(g_sourcesMutex);
-                    g_widgetSources.Add(source);
-                }
+                g_widgetSources.Add(source);
                 NotifyShellContentChanged();
             } else {
                 // IDesktopWindowXamlSource::put_Content follows get_Content.
                 HookFactoryMethod(source, 7, CaptureShellContent, g_setXamlContent);
-                std::lock_guard guard(g_sourcesMutex);
                 g_shellSources.Add(source);
             }
         } catch (...) {
-            Wh_Log(L"Unable to track XAML source: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Unable to track XAML source: %08X", winrt::to_hresult());
         }
     }
     return hr;
@@ -1792,16 +1817,13 @@ HRESULT WINAPI CaptureKeyboardLayout(void* factory, void** result) {
             winrt::copy_from_abi(value, *result);
             if (winrt::get_class_name(value) == kKeyboardLayoutType) {
                 if (auto element = value.try_as<Xaml::FrameworkElement>()) {
-                    {
-                        std::lock_guard guard(g_sourcesMutex);
-                        g_keyboardLayoutElements.Add(element);
-                    }
+                    g_keyboardLayoutElements.Add(element);
                     NotifyShellContentChanged();
-                    Wh_Log(L"Discovered keyboard layout selector on thread %lu", GetCurrentThreadId());
+                    WBS_SHELL_LOG(L"Discovered keyboard layout selector on thread %lu", GetCurrentThreadId());
                 }
             }
         } catch (...) {
-            Wh_Log(L"Unable to track the keyboard layout selector: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Unable to track the keyboard layout selector: %08X", winrt::to_hresult());
         }
     }
     return hr;
@@ -1816,7 +1838,7 @@ HRESULT WINAPI FindKeyboardLayoutType(void* provider, HSTRING name, void** resul
             winrt::copy_from_abi(type, *result);
             HookFactoryMethod(type, 18, CaptureKeyboardLayout, g_activateKeyboardLayout);
         } catch (...) {
-            Wh_Log(L"Unable to hook keyboard layout activation: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Unable to hook keyboard layout activation: %08X", winrt::to_hresult());
         }
     }
     return hr;
@@ -1832,7 +1854,7 @@ HRESULT WINAPI CaptureTextInputMetadata(void* factory, void** result) {
                 HookFactoryMethod(provider, 7, FindKeyboardLayoutType, g_getTextInputXamlType);
             }
         } catch (...) {
-            Wh_Log(L"Unable to hook text input metadata: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Unable to hook text input metadata: %08X", winrt::to_hresult());
         }
     }
     return hr;
@@ -1846,15 +1868,12 @@ HRESULT WINAPI CaptureTaskView(void* factory, void** result) {
             winrt::copy_from_abi(value, *result);
             if (winrt::get_class_name(value) == kVirtualDesktopBar) {
                 if (auto root = value.try_as<Xaml::FrameworkElement>()) {
-                    {
-                        std::lock_guard guard(g_sourcesMutex);
-                        g_taskViewRoots.Add(root);
-                    }
+                    g_taskViewRoots.Add(root);
                     NotifyShellContentChanged();
                 }
             }
         } catch (...) {
-            Wh_Log(L"Unable to track Task View content: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Unable to track Task View content: %08X", winrt::to_hresult());
         }
     }
     return hr;
@@ -1870,7 +1889,7 @@ HRESULT WINAPI FindTaskViewType(void* provider, HSTRING name, void** result) {
             // IXamlType::ActivateInstance follows the twelve type properties.
             HookFactoryMethod(type, 18, CaptureTaskView, g_activateXamlType);
         } catch (...) {
-            Wh_Log(L"Unable to hook Task View activation: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Unable to hook Task View activation: %08X", winrt::to_hresult());
         }
     }
     return hr;
@@ -1887,7 +1906,7 @@ HRESULT WINAPI CaptureSwitcherMetadata(void* factory, void** result) {
                 HookFactoryMethod(provider, 7, FindTaskViewType, g_getXamlType);
             }
         } catch (...) {
-            Wh_Log(L"Unable to hook Task View metadata: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Unable to hook Task View metadata: %08X", winrt::to_hresult());
         }
     }
     return hr;
@@ -1928,12 +1947,12 @@ HRESULT WINAPI FindShellFactory(HSTRING classId, REFIID iid, void** result) {
             }
         }
     } catch (...) {
-        Wh_Log(L"Unable to hook shell XAML factory: %08X", winrt::to_hresult());
+        WBS_SHELL_LOG(L"Unable to hook shell XAML factory: %08X", winrt::to_hresult());
     }
     return hr;
 }
 
-[[clang::no_destroy]] std::optional<std::vector<WidgetEdit>> g_widgetEdits{std::in_place};
+[[clang::no_destroy]] std::vector<WidgetEdit> g_widgetEdits;
 
 // ReadLocalValue can re-box structs. Compare their values and use identity
 // for brushes so a later replacement by the shell or another mod wins on unload.
@@ -1958,6 +1977,30 @@ bool StillApplied(const Edit& edit, const Foundation::IInspectable& local) {
     return false;
 }
 
+template<class Edit, class Property>
+void RestorePanelProperties(std::vector<Edit>& edits, Property const& unset);
+
+// Do not hold the journal lock across SetValue: it can reenter layout.
+unsigned g_panelWriters;
+std::condition_variable g_panelIdle;
+struct PanelWrite {
+    bool admitted = false;
+
+    PanelWrite() {
+        std::lock_guard guard(g_shellXamlMutex);
+        if (!g_shellXamlStopping) {
+            ++g_panelWriters;
+            admitted = true;
+        }
+    }
+
+    ~PanelWrite() {
+        if (!admitted) return;
+        std::lock_guard guard(g_shellXamlMutex);
+        if (!--g_panelWriters && g_shellXamlStopping) g_panelIdle.notify_all();
+    }
+};
+
 template<class Edit, class Element, class Property, class Create>
 void SetPanelProperty(std::vector<Edit>& edits, Element const& element, Property const& property,
                       ShellBorder border, EditValue value, Create create) {
@@ -1979,17 +2022,26 @@ void SetPanelProperty(std::vector<Edit>& edits, Element const& element, Property
     }
     if (!applied) applied = create();
     // Setting a property can synchronously trigger layout on this UI thread.
-    if (g_shellXamlStopping) return;
+    PanelWrite write;
+    if (!write.admitted) return;
     element.SetValue(property, applied);
-    std::lock_guard guard(g_shellXamlMutex);
-    std::erase_if(edits, [&](auto const& edit) {
-        if (edit.thread != thread) return false;
-        auto live = edit.element.get();
-        return !live || (live == element && edit.property == property);
-    });
-    edits.push_back({winrt::make_weak(element), property, previous, applied, value, border, thread});
-    Wh_Log(L"Panel %u property %u = %08lX on %s", static_cast<unsigned>(border),
-           static_cast<unsigned>(value.kind), value.value, element.Name().c_str());
+    {
+        std::lock_guard guard(g_shellXamlMutex);
+        std::erase_if(edits, [&](auto const& edit) {
+            if (edit.thread != thread) return false;
+            auto live = edit.element.get();
+            return !live || (live == element && edit.property == property);
+        });
+        edits.push_back({winrt::make_weak(element), property, previous, applied, value, border, thread});
+    }
+    // Even a write that outlives the bounded shutdown wait can undo itself
+    // on its own UI thread, without another message to the blocked owner.
+    if (g_shellXamlStopping) {
+        RestorePanelProperties(edits, Property::UnsetValue());
+        return;
+    }
+    WBS_SHELL_LOG(L"Panel %u property %u = %08lX", static_cast<unsigned>(border),
+           static_cast<unsigned>(value.kind), value.value);
 }
 
 constexpr bool KeepProperty(PanelStyle style, EditKind kind, ShellBorder border) {
@@ -2007,9 +2059,9 @@ constexpr bool KeepProperty(PanelStyle style, EditKind kind, ShellBorder border)
 template<class Edit, class Property>
 void RestorePanelProperties(std::vector<Edit>& edits, Property const& unset) {
     std::vector<Edit> restore;
+    const auto thread = CurrentPanelThread();
     {
         std::lock_guard guard(g_shellXamlMutex);
-        const auto thread = CurrentPanelThread();
         for (auto it = edits.begin(); it != edits.end();) {
             const auto& style = g_panelStyles[static_cast<size_t>(it->border)];
             if (it->thread == thread &&
@@ -2031,7 +2083,7 @@ void RestorePanelProperties(std::vector<Edit>& edits, Property const& unset) {
                 element.SetValue(edit.property, edit.previous);
             }
         } catch (...) {
-            Wh_Log(L"Unable to restore a panel property: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Unable to restore a panel property: %08X", winrt::to_hresult());
         }
     }
 }
@@ -2067,7 +2119,7 @@ constexpr bool IsRadiusLayer(ShellHost host, std::wstring_view name) {
 void ApplyXamlBorder(Xaml::FrameworkElement const& element, ShellBorder border, bool layer = false) {
     using namespace Xaml::Controls;
     const auto style = CurrentPanelStyle(border);
-    auto& edits = *g_shellXamlEdits;
+    auto& edits = g_shellXamlEdits;
     if (border == ShellBorder::Taskbar) {
         if (style.color.mode == ColorMode::Hide) {
             SetPanelProperty(edits, element, Xaml::UIElement::OpacityProperty(), border,
@@ -2126,7 +2178,7 @@ bool FinishedSubscription(const std::pair<const DWORD, FocusSubscription>& entry
 template<class Manager, class Element>
 void WatchIslandFocus(XamlSources<Element>& roots) noexcept try {
     const auto thread = GetCurrentThreadId();
-    FocusSubscription* subscription;
+    auto lifetime = std::make_shared<std::atomic<bool>>(true);
     {
         std::lock_guard guard(g_sourcesMutex);
         std::erase_if(g_focusTokens, FinishedSubscription);
@@ -2134,12 +2186,11 @@ void WatchIslandFocus(XamlSources<Element>& roots) noexcept try {
         winrt::handle owner{OpenThread(SYNCHRONIZE, FALSE, thread)};
         if (!owner) return;
         // Reserve the record before registering a delegate with XAML.
-        subscription = &g_focusTokens[thread];
-        subscription->owner = std::move(owner);
+        auto& subscription = g_focusTokens[thread];
+        subscription.owner = std::move(owner);
+        subscription.lifetime = lifetime;
     }
-    auto lifetime = std::make_shared<std::atomic<bool>>(true);
-    subscription->lifetime = lifetime;
-    subscription->token = Manager::GotFocus([&roots, lifetime](auto const&, auto const& args) noexcept {
+    const auto token = Manager::GotFocus([&roots, lifetime](auto const&, auto const& args) noexcept {
         if (!*lifetime || !g_shellXamlMask || g_shellXamlStopping) return;
         try {
             auto element = args.NewFocusedElement().template try_as<Element>();
@@ -2148,22 +2199,21 @@ void WatchIslandFocus(XamlSources<Element>& roots) noexcept try {
             if (!root) return;
             auto content = root.Content();
             if (!content) return;
-            {
-                std::lock_guard guard(g_sourcesMutex);
-                if (!roots.Add(content)) return;
-            }
-            Wh_Log(L"Discovered focused island on thread %lu", GetCurrentThreadId());
+            if (!roots.Add(content)) return;
+            WBS_SHELL_LOG(L"Discovered focused island on thread %lu", GetCurrentThreadId());
             NotifyShellContentChanged();
         } catch (...) {
-            Wh_Log(L"Cannot read focused island: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Cannot read focused island: %08X", winrt::to_hresult());
         }
     });
+    std::lock_guard guard(g_sourcesMutex);
+    g_focusTokens.at(thread).token = token;
 } catch (...) {
     {
         std::lock_guard guard(g_sourcesMutex);
         g_focusTokens.erase(GetCurrentThreadId());
     }
-    Wh_Log(L"Cannot watch focus: %08X", winrt::to_hresult());
+    WBS_SHELL_LOG(L"Cannot watch focus: %08X", winrt::to_hresult());
 }
 
 void StopWatchingFocus() noexcept try {
@@ -2172,6 +2222,7 @@ void StopWatchingFocus() noexcept try {
         std::lock_guard guard(g_sourcesMutex);
         auto node = g_focusTokens.find(GetCurrentThreadId());
         if (node == g_focusTokens.end()) return;
+        if (!node->second.token.value) return;  // A reentrant registration is still in progress.
         auto alive = node->second.lifetime.lock();
         if (!alive) {
             g_focusTokens.erase(node);
@@ -2189,7 +2240,7 @@ void StopWatchingFocus() noexcept try {
     const auto node = g_focusTokens.find(GetCurrentThreadId());
     if (node != g_focusTokens.end() && node->second.lifetime.expired()) g_focusTokens.erase(node);
 } catch (...) {
-    Wh_Log(L"Cannot remove focus subscription: %08X", winrt::to_hresult());
+    WBS_SHELL_LOG(L"Cannot remove focus subscription: %08X", winrt::to_hresult());
 }
 
 unsigned ScanWidgetTree(WinUI::DependencyObject const& node, unsigned depth = 0) {
@@ -2210,7 +2261,7 @@ unsigned ScanWidgetTree(WinUI::DependencyObject const& node, unsigned depth = 0)
             if (brush) {
                 found |= BorderBit(border);
                 ApplyPanelBrush<WinUI::Media::SolidColorBrush>(
-                    *g_widgetEdits, element, border, brush, CurrentPanelStyle(border).color);
+                    g_widgetEdits, element, border, brush, CurrentPanelStyle(border).color);
             }
         }
     }
@@ -2222,13 +2273,8 @@ unsigned ScanWidgetTree(WinUI::DependencyObject const& node, unsigned depth = 0)
 }
 
 unsigned RefreshWidgets() {
-    std::vector<WidgetSource> sources;
-    std::vector<WinUI::UIElement> roots;
-    {
-        std::lock_guard guard(g_sourcesMutex);
-        sources = g_widgetSources.OnCurrentThread();
-        roots = g_widgetRoots.OnCurrentThread();
-    }
+    auto sources = g_widgetSources.OnCurrentThread();
+    auto roots = g_widgetRoots.OnCurrentThread();
     unsigned found = 0;
     for (auto const& source : sources) found |= ScanWidgetTree(source.Content());
     if (!found) {
@@ -2287,19 +2333,14 @@ unsigned ScanShellTree(Xaml::DependencyObject const& node, unsigned mask, unsign
 Xaml::UIElement ShellSourceContent(ShellSource const& source) noexcept try {
     return source.Content();
 } catch (...) {
-    Wh_Log(L"Unable to read XAML island content: %08X", winrt::to_hresult());
+    WBS_SHELL_LOG(L"Unable to read XAML island content: %08X", winrt::to_hresult());
     return nullptr;
 }
 
 template<class Visit>
 void VisitControlCenter(Visit const& visit) {
-    std::vector<ShellSource> sources;
-    std::vector<Xaml::FrameworkElement> elements;
-    {
-        std::lock_guard guard(g_sourcesMutex);
-        sources = g_shellSources.OnCurrentThread();
-        elements = g_controlCenterElements.OnCurrentThread();
-    }
+    auto sources = g_shellSources.OnCurrentThread();
+    auto elements = g_controlCenterElements.OnCurrentThread();
     std::vector<Xaml::XamlRoot> scanned;
     auto scan = [&](Xaml::UIElement const& element) {
         if (!element) {
@@ -2316,7 +2357,7 @@ void VisitControlCenter(Visit const& visit) {
                 }
             }
         } catch (...) {
-            Wh_Log(L"Unable to scan Quick Settings XAML root: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Unable to scan Quick Settings XAML root: %08X", winrt::to_hresult());
         }
     };
     for (auto const& source : sources) {
@@ -2386,10 +2427,10 @@ void PruneClosedIslands() {
                 return true;
             });
         };
-        prune(*g_shellXamlEdits, expired);
-        prune(*g_widgetEdits, expiredWidgets);
+        prune(g_shellXamlEdits, expired);
+        prune(g_widgetEdits, expiredWidgets);
     }
-    Wh_Log(L"Retired %zu UI threads and %zu panel properties", closed.size(), expired.size() + expiredWidgets.size());
+    WBS_SHELL_LOG(L"Retired %zu UI threads and %zu panel properties", closed.size(), expired.size() + expiredWidgets.size());
 }
 
 bool IsKeyboardLayoutWindow(HWND window) {
@@ -2401,18 +2442,25 @@ bool ApplyMeasuredTaskbar(Xaml::FrameworkElement const& frame, unsigned mask);
 unsigned ScanShellOnUiThread(HWND hwnd, ShellScan scan) noexcept try {
     const unsigned mask = g_shellXamlStopping ? 0 : g_shellXamlMask.load();
     unsigned found = 0;
+    // A missed settings message must be recovered on the next discovery,
+    // even if this thread's last configured border was just disabled.
+    thread_local uint64_t restoredRevision;
+    const auto revision = g_panelRevision.load();
+    if (restoredRevision != revision) scan = ShellScan::Settings;
     if (scan == ShellScan::Settings) PruneClosedIslands();
     if (!mask || (g_shellHost == ShellHost::Explorer && !(mask & BorderBit(ShellBorder::TaskView)))) {
         StopWatchingFocus();
     }
     if (g_shellHost == ShellHost::Widgets) {
         if (scan == ShellScan::Settings) {
-            RestorePanelProperties(*g_widgetEdits, WinUI::DependencyProperty::UnsetValue());
+            RestorePanelProperties(g_widgetEdits, WinUI::DependencyProperty::UnsetValue());
+            restoredRevision = revision;
         }
         return mask ? RefreshWidgets() : 0;
     }
     if (scan == ShellScan::Settings) {
-        RestorePanelProperties(*g_shellXamlEdits, Xaml::DependencyProperty::UnsetValue());
+        RestorePanelProperties(g_shellXamlEdits, Xaml::DependencyProperty::UnsetValue());
+        restoredRevision = revision;
     }
     if (mask && g_shellHost == ShellHost::Explorer) {
         // Explorer may already have cached the factory before the mod loaded.
@@ -2428,19 +2476,16 @@ unsigned ScanShellOnUiThread(HWND hwnd, ShellScan scan) noexcept try {
         const unsigned shellMask = mask & ~keyboardMask;
         const bool keyboardWindow = keyboardMask && IsKeyboardLayoutWindow(hwnd);
         if (keyboardWindow && scan != ShellScan::Settings) PruneClosedIslands();
-        std::vector<ShellSource> sources;
-        std::vector<Xaml::FrameworkElement> taskViews, measuredTaskbars;
-        {
+        auto sources = g_shellSources.OnCurrentThread();
+        auto taskViews = g_taskViewRoots.OnCurrentThread();
+        std::vector<Xaml::FrameworkElement> measuredTaskbars;
+        if (mask & BorderBit(ShellBorder::Taskbar)) {
+            const auto thread = CurrentPanelThread();
             std::lock_guard guard(g_sourcesMutex);
-            sources = g_shellSources.OnCurrentThread();
-            taskViews = g_taskViewRoots.OnCurrentThread();
-            if (mask & BorderBit(ShellBorder::Taskbar)) {
-                const auto thread = CurrentPanelThread();
-                for (auto const& entry : g_measuredTaskbars) {
-                    if (entry.thread == thread) {
-                        if (auto frame = entry.frame.get()) {
-                            measuredTaskbars.push_back(std::move(frame));
-                        }
+            for (auto const& entry : g_measuredTaskbars) {
+                if (entry.thread == thread) {
+                    if (auto frame = entry.frame.get()) {
+                        measuredTaskbars.push_back(std::move(frame));
                     }
                 }
             }
@@ -2467,11 +2512,7 @@ unsigned ScanShellOnUiThread(HWND hwnd, ShellScan scan) noexcept try {
             }
         }
         if (keyboardMask) {
-            std::vector<Xaml::FrameworkElement> keyboardLayouts;
-            {
-                std::lock_guard guard(g_sourcesMutex);
-                keyboardLayouts = g_keyboardLayoutElements.OnCurrentThread();
-            }
+            auto keyboardLayouts = g_keyboardLayoutElements.OnCurrentThread();
             for (auto const& layout : keyboardLayouts) {
                 found |= ScanShellTree(layout, keyboardMask);
             }
@@ -2487,11 +2528,7 @@ unsigned ScanShellOnUiThread(HWND hwnd, ShellScan scan) noexcept try {
         const unsigned missing = shellMask & BorderBit(ShellBorder::TaskView) & ~found;
         if (missing && !keyboardWindow &&
             (ClassIs(hwnd, L"Windows.UI.Core.CoreWindow") || ClassIs(hwnd, L"XamlExplorerHostIslandWindow"))) {
-            std::vector<Xaml::UIElement> roots;
-            {
-                std::lock_guard guard(g_sourcesMutex);
-                roots = g_focusedRoots.OnCurrentThread();
-            }
+            auto roots = g_focusedRoots.OnCurrentThread();
             for (auto const& root : roots) found |= ScanShellTree(root, missing);
             if (!(found & missing)) WatchIslandFocus<Xaml::Input::FocusManager>(g_focusedRoots);
         }
@@ -2500,7 +2537,7 @@ unsigned ScanShellOnUiThread(HWND hwnd, ShellScan scan) noexcept try {
     }
     return found;
 } catch (...) {
-    Wh_Log(L"Shell XAML scan failed: %08X", winrt::to_hresult());
+    WBS_SHELL_LOG(L"Shell XAML scan failed: %08X", winrt::to_hresult());
     return 0;
 }
 
@@ -2517,16 +2554,11 @@ void RememberControlCenterElement(IUnknown* object) noexcept try {
     if (FAILED(object->QueryInterface(winrt::guid_of<Xaml::FrameworkElement>(), winrt::put_abi(element)))) {
         return;
     }
-    {
-        std::lock_guard guard(g_sourcesMutex);
-        if (g_shellXamlStopping || !g_controlCenterElements.Add(element)) {
-            return;
-        }
-    }
+    if (!g_controlCenterElements.Add(element)) return;
     NotifyShellContentChanged();
-    Wh_Log(L"Discovered Quick Settings content on thread %lu", GetCurrentThreadId());
+    WBS_SHELL_LOG(L"Discovered Quick Settings content on thread %lu", GetCurrentThreadId());
 } catch (...) {
-    Wh_Log(L"Unable to track Quick Settings content: %08X", winrt::to_hresult());
+    WBS_SHELL_LOG(L"Unable to track Quick Settings content: %08X", winrt::to_hresult());
 }
 
 HRESULT WINAPI ControlCenterFocusHook(IUnknown* self, void* args) {
@@ -2662,7 +2694,7 @@ HRESULT WINAPI MeasureTaskbarFrameHook(IUnknown* self, Foundation::Size availabl
                 ApplyMeasuredTaskbar(frame, mask);
             }
         } catch (...) {
-            Wh_Log(L"Unable to update the taskbar frame: %08X", winrt::to_hresult());
+            WBS_SHELL_LOG(L"Unable to update the taskbar frame: %08X", winrt::to_hresult());
         }
     }
     return hr;
@@ -2782,9 +2814,16 @@ UINT ShellScanMessage() {
 }
 
 std::mutex g_shellScanMutex;
-std::atomic<HHOOK> g_shellScanHook;
-std::atomic<unsigned> g_shellScanResult;
-const HHOOK kScanning = reinterpret_cast<HHOOK>(INVALID_HANDLE_VALUE);
+struct ShellDispatch {
+    WPARAM id;
+    HWND window;
+    DWORD thread;
+    HHOOK hook;
+    ShellScan scan;
+    std::optional<unsigned> result;
+};
+std::mutex g_dispatchMutex;
+ShellDispatch g_dispatch{};
 
 // A timed-out message or an unreachable focus owner gives no guarantee
 // that Windows has returned from the last callback. Retain the image once
@@ -2795,57 +2834,70 @@ void RetainShellImage() {
         return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                                    reinterpret_cast<PCWSTR>(&RetainShellImage), &image);
     }();
-    Wh_Log(L"Shell callback completion unconfirmed, image retained: %d", retained);
+    WBS_SHELL_LOG(L"Shell callback completion unconfirmed, image retained: %d", retained);
 }
+
+#undef WBS_SHELL_LOG
 
 LRESULT CALLBACK ShellScanHook(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION) {
         const auto& message = *reinterpret_cast<const CWPSTRUCT*>(lParam);
-        HHOOK hook = reinterpret_cast<HHOOK>(message.lParam);
-        if (message.message == ShellScanMessage() && hook && hook != kScanning &&
-            g_shellScanHook.compare_exchange_strong(hook, kScanning)) {
-            if (!UnhookWindowsHookEx(hook)) RetainShellImage();
-            g_shellScanResult = ScanShellOnUiThread(message.hwnd, static_cast<ShellScan>(message.wParam));
-            g_shellScanHook = nullptr;
-            g_shellScanHook.notify_one();
+        if (message.message == ShellScanMessage()) {
+            HHOOK hook = nullptr;
+            ShellScan scan{};
+            const auto id = message.wParam;
+            {
+                std::lock_guard lock(g_dispatchMutex);
+                if (id && id == g_dispatch.id && message.hwnd == g_dispatch.window &&
+                    GetCurrentThreadId() == g_dispatch.thread) {
+                    hook = std::exchange(g_dispatch.hook, nullptr);
+                    scan = g_dispatch.scan;
+                }
+            }
+            if (hook) {
+                if (!UnhookWindowsHookEx(hook)) RetainShellImage();
+                const auto result = ScanShellOnUiThread(message.hwnd, scan);
+                std::lock_guard lock(g_dispatchMutex);
+                if (id == g_dispatch.id) g_dispatch.result = result;
+            }
         }
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
-unsigned RequestShellScan(HWND window, ShellScan scan) {
+unsigned RequestShellScan(HWND window, ShellScan scan, bool* delivered = nullptr) {
+    if (delivered) *delivered = false;
     DWORD pid = 0;
     const DWORD thread = GetWindowThreadProcessId(window, &pid);
     const UINT message = ShellScanMessage();
-    if (!thread || pid != GetCurrentProcessId() || !message) {
-        return 0;
-    }
+    if (!thread || pid != GetCurrentProcessId() || !message) return 0;
     if (thread == GetCurrentThreadId()) {
+        if (delivered) *delivered = true;
         return ScanShellOnUiThread(window, scan);
     }
     std::lock_guard guard(g_shellScanMutex);
-    if (HHOOK hook = SetWindowsHookExW(WH_CALLWNDPROC, ShellScanHook, nullptr, thread)) {
-        g_shellScanResult = 0;
-        g_shellScanHook = hook;
-        if (!SendMessageTimeoutW(window, message, static_cast<WPARAM>(scan), reinterpret_cast<LPARAM>(hook),
-                                 SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 1000, nullptr)) {
-            RetainShellImage();
-        }
-        // Cancel an undelivered request. A callback already executing in this
-        // image must finish before another dispatch or module unload.
-        if (g_shellScanHook.compare_exchange_strong(hook, nullptr)) {
-            // A previous hook can swallow our notification. Unhooking from
-            // another thread is not a barrier for an in-flight callback.
-            UnhookWindowsHookEx(hook);
-            RetainShellImage();
-        } else if (hook == kScanning) {
-            g_shellScanHook.wait(kScanning);
-        }
-        return g_shellScanResult.load();
+    const auto hook = SetWindowsHookExW(WH_CALLWNDPROC, ShellScanHook, nullptr, thread);
+    if (!hook) return 0;
+    static WPARAM nextId;
+    const auto id = ++nextId;
+    {
+        std::lock_guard lock(g_dispatchMutex);
+        g_dispatch = {id, window, thread, hook, scan, std::nullopt};
     }
-    return 0;
+    const bool sent = SendMessageTimeoutW(window, message, id, 0,
+        SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 1000, nullptr);
+    ShellDispatch completed;
+    {
+        // Revoke even a claimed request. A stalled or dead owner cannot block
+        // other threads, and a late result cannot complete their requests.
+        std::lock_guard lock(g_dispatchMutex);
+        completed = std::exchange(g_dispatch, ShellDispatch{});
+    }
+    if (completed.hook) UnhookWindowsHookEx(completed.hook);
+    if (!sent || !completed.result) RetainShellImage();
+    if (delivered) *delivered = completed.result.has_value();
+    return completed.result.value_or(0);
 }
-
 constexpr PCWSTR kCoreWindow = L"Windows.UI.Core.CoreWindow";
 
 template<class Visit>
@@ -2903,8 +2955,54 @@ std::unordered_map<DWORD, HWND> ShellWindows(bool visibleOnly) {
     return windows;
 }
 
-void RefreshShellXamlWindows(ShellScan scan) {
-    for (const auto& [thread, window] : ShellWindows(false)) RequestShellScan(window, scan);
+// At most one deferred pass for owners that missed both direct attempts.
+// The existing shell worker sleeps until the deadline or the next event.
+struct MissedSettings {
+    DWORD thread;
+    HWND window;
+};
+std::vector<MissedSettings> g_missedSettings;
+ULONGLONG g_settingsDeadline;
+
+DWORD RetryMissedSettings() {
+    std::vector<MissedSettings> missed;
+    {
+        std::lock_guard guard(g_contentMutex);
+        if (g_missedSettings.empty()) return INFINITE;
+        const auto now = GetTickCount64();
+        if (now < g_settingsDeadline) return static_cast<DWORD>(g_settingsDeadline - now);
+        missed.swap(g_missedSettings);
+    }
+    for (auto [thread, window] : missed) {
+        if (g_shellXamlStopping) break;
+        if (GetWindowThreadProcessId(window, nullptr) == thread && IsShellXamlWindow(window)) {
+            RequestShellScan(window, ShellScan::Settings);
+        }
+    }
+    return INFINITE;
+}
+
+bool RefreshShellXamlWindows(ShellScan scan) {
+    std::vector<MissedSettings> missed;
+    for (const auto& [thread, window] : ShellWindows(false)) {
+        bool delivered;
+        RequestShellScan(window, scan, &delivered);
+        // A zero mask is a valid result when clearing the last property.
+        // Give only a missed owner a second chance, never rescan all panels.
+        if (!delivered && scan == ShellScan::Settings &&
+            GetWindowThreadProcessId(window, nullptr) == thread) {
+            RequestShellScan(window, scan, &delivered);
+            if (!delivered) missed.push_back({thread, window});
+        }
+    }
+    const bool complete = missed.empty();
+    if (scan == ShellScan::Settings) {
+        std::lock_guard guard(g_contentMutex);
+        g_missedSettings = std::move(missed);
+        g_settingsDeadline = GetTickCount64() + 1500;
+        if (!complete && g_shellContentChanged) SetEvent(g_shellContentChanged.get());
+    }
+    return complete;
 }
 
 // One bounded burst per window. Delayed XAML can arrive after SHOW, but
@@ -3022,7 +3120,8 @@ DWORD WINAPI RunShellXamlWorker(void* parameter) {
         DWORD wakeCount = 1;
         if (g_shellContentChanged) wakeHandles[wakeCount++] = g_shellContentChanged.get();
         if (dwm.key) wakeHandles[wakeCount++] = dwm.changed.get();
-        const DWORD timeout = ScanDuePanels(queue, stop);
+        const DWORD panelTimeout = ScanDuePanels(queue, stop);
+        const DWORD timeout = std::min(panelTimeout, RetryMissedSettings());
         const DWORD result = MsgWaitForMultipleObjects(wakeCount, wakeHandles, FALSE, timeout, QS_ALLINPUT);
         if (result > WAIT_OBJECT_0 && result < WAIT_OBJECT_0 + wakeCount) {
             if (wakeHandles[result - WAIT_OBJECT_0] == dwm.changed.get()) {
@@ -3074,10 +3173,18 @@ void ApplyShellXamlSettings(unsigned mask, PanelStyles const& styles) {
     // Once running, the worker is the only publisher of accent updates.
     if (!g_shellXamlWorker.thread) g_panelAccent = ReadAccent();
     const auto previous = g_shellXamlMask.exchange(mask);
-    if (previous && (previous != mask || changed)) {
-        RefreshShellXamlWindows(ShellScan::Settings);
+    bool pending = false;
+    if (g_shellXamlWorker.thread && (previous != mask || changed || !mask)) {
+        ++g_panelRevision;
+        pending = !RefreshShellXamlWindows(ShellScan::Settings);
     }
-    if (mask) {
+    if (!mask && g_shellXamlWorker.thread) {
+        std::lock_guard guard(g_shellXamlMutex);
+        pending |= !g_shellXamlEdits.empty() || !g_widgetEdits.empty();
+    }
+    // After the last bounded retry, only a new event can wake a missed owner.
+    g_cleanupPending = !mask && pending;
+    if (mask || pending) {
         g_shellXamlWorker.Start(RunShellXamlWorker);
     } else {
         g_shellXamlWorker.Stop();
@@ -3161,6 +3268,12 @@ void ApplySettings() {
 }  // namespace
 
 BOOL Wh_ModInit() {
+    // LoadLibrary can return the same image if a callback outlived unload.
+    // Its hooks and thread-local state cannot be reused safely.
+    if (g_shellXamlStopping) {
+        Wh_Log(L"Previous callbacks retained this module. Restart the host to reload it.");
+        return FALSE;
+    }
     WCHAR executable[MAX_PATH];
     DWORD length = GetModuleFileNameW(nullptr, executable, ARRAYSIZE(executable));
     if (!length || length == ARRAYSIZE(executable)) {
@@ -3183,10 +3296,7 @@ BOOL Wh_ModInit() {
     } else if (_wcsicmp(name, L"WidgetBoard.exe") == 0) {
         g_shellHost = ShellHost::Widgets;
     }
-    if (g_shellHost == ShellHost::Explorer || g_shellHost == ShellHost::Flyouts ||
-        g_shellHost == ShellHost::Widgets) {
-        g_shellContentChanged.attach(CreateEventW(nullptr, FALSE, FALSE, nullptr));
-    }
+    g_shellContentChanged.attach(CreateEventW(nullptr, FALSE, FALSE, nullptr));
     if (g_shellHost == ShellHost::Explorer || g_shellHost == ShellHost::Flyouts) {
         g_shellSymbolWake.attach(CreateEventW(nullptr, FALSE, FALSE, nullptr));
     }
@@ -3214,18 +3324,24 @@ void Wh_ModSettingsChanged() {
 void Wh_ModBeforeUninit() {
     {
         // Close hook registration after any operation already holding the lock.
-        std::lock_guard guard(g_factoryMutex);
+        std::scoped_lock guard(g_factoryMutex, g_shellLogMutex);
         g_shellXamlStopping = true;
     }
     g_shellXamlWorker.Stop();
+    {
+        std::unique_lock lock(g_shellXamlMutex);
+        if (!g_panelIdle.wait_for(lock, std::chrono::seconds(1), [] { return !g_panelWriters; })) {
+            RetainShellImage();
+        }
+    }
     PruneClosedIslands();
     std::unordered_set<DWORD> editedThreads;
     {
         std::lock_guard guard(g_shellXamlMutex);
-        for (auto const& edit : *g_shellXamlEdits) {
+        for (auto const& edit : g_shellXamlEdits) {
             editedThreads.insert(edit.thread.id);
         }
-        for (auto const& edit : *g_widgetEdits) {
+        for (auto const& edit : g_widgetEdits) {
             editedThreads.insert(edit.thread.id);
         }
     }
@@ -3260,11 +3376,9 @@ void Wh_ModBeforeUninit() {
 }
 
 void Wh_ModUninit() {
-    // An unreachable UI thread may still own the remaining references.
-    if (g_shellXamlEdits->empty()) {
-        g_shellXamlEdits.reset();
-    }
-    if (g_widgetEdits->empty()) {
-        g_widgetEdits.reset();
-    }
+    // Never end the journals' lifetime while a late callback may refer to
+    // them. Only release unused storage, never XAML objects on this thread.
+    std::lock_guard guard(g_shellXamlMutex);
+    if (g_shellXamlEdits.empty()) std::vector<XamlBorder>().swap(g_shellXamlEdits);
+    if (g_widgetEdits.empty()) std::vector<WidgetEdit>().swap(g_widgetEdits);
 }

@@ -218,6 +218,7 @@ int main() {
         if (!queue.empty()) return 14;
     }
     g_pendingPanels = nullptr;
+    const auto current = CurrentPanelThread();
     PanelThread retired{};
     winrt::handle transient{CreateThread(nullptr, 0, [](void* arg) -> DWORD {
         *static_cast<PanelThread*>(arg) = CurrentPanelThread();
@@ -225,7 +226,6 @@ int main() {
     }, &retired, 0, nullptr)};
     if (!transient || WaitForSingleObject(transient.get(), 5000) != WAIT_OBJECT_0) return 15;
     transient.close();
-    const auto current = CurrentPanelThread();
     retired.id = current.id;  // Simulate reuse of the numeric thread ID.
     g_shellSources.sources.emplace_back(retired, winrt::weak_ref<ShellSource>{});
     g_keyboardLayoutElements.sources.emplace_back(retired, winrt::weak_ref<Xaml::FrameworkElement>{});
@@ -236,7 +236,25 @@ int main() {
     if (!DestroyWindow(keyboard) || !DestroyWindow(core) || !DestroyWindow(ordinary) ||
         CurrentThreadOwnsShellXamlWindow()) return 6;
 
+    // A new owner must reap exited threads without a settings change.
+    for (int i = 0; i < 16; ++i) {
+        winrt::handle owner{CreateThread(nullptr, 0, [](void*) -> DWORD {
+            CurrentPanelThread();
+            return 0;
+        }, nullptr, 0, nullptr)};
+        if (!owner || WaitForSingleObject(owner.get(), 5000) != WAIT_OBJECT_0 ||
+            g_panelOwners.size() != 2) return 17;
+    }
+    if (FindAppRule(0).has_value() || FindAppRule(GetCurrentProcessId()) != AppStyle{}) return 18;
+    {
+        PanelWrite write;
+        if (!write.admitted || g_panelWriters != 1) return 19;
+    }
+    if (g_panelWriters) return 20;
+
     Wh_ModBeforeUninit();
+    Wh_ModUninit();
+    if (Wh_ModInit() || PanelWrite{}.admitted) return 21;
     Xaml::Hosting::IDesktopWindowXamlSourceFactory factory{nullptr};
     SetXamlContent original = nullptr;
     HookFactoryMethod(factory, 7, CaptureShellContent, original);
