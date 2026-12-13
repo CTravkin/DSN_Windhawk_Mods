@@ -1694,14 +1694,14 @@ void ActionIndicators() {
         base.colorHasAlpha = true;
         base.color.resize(n*n);
         base.mask.resize(n*n);
-        // A straight edge leaves room for an exact gap at integral scales.
+        // A straight edge isolates the rounding of the scaled gap.
         if (n % 32 == 0) {
             const int edge = n*5/16;
             for (int y = 0; y < n; ++y)
                 std::fill_n(base.color.begin()+y*n, edge, 0xff00bada);
             const auto spaced = LocateIndicator(base);
-            Check(spaced.x == edge+n/32 && spaced.size == n/2,
-                  "leave one scaled pixel between a straight edge and the backplate");
+            Check(spaced.x == edge+int(std::lround(1.5*n/32.)) && spaced.size == n/2,
+                  "target 1.5 scaled pixels between a straight edge and the backplate");
             base.hotX = spaced.x+spaced.size-1;
             base.hotY = spaced.y+spaced.size/2;
             const auto safe = LocateIndicator(base);
@@ -1756,6 +1756,52 @@ void ActionIndicators() {
             }
         }
     }
+    // A low arrow with transparent rows above it (including a faint shadow).
+    CursorImage low;
+    low.width = low.height = 32;
+    low.hotX = 3;
+    low.hotY = 9;
+    low.colorHasAlpha = true;
+    low.color.resize(32*32);
+    low.mask.assign(32*32, 0xffffff);
+    for (int y = 8; y < 24; ++y) {
+        for (int x = 2; x < 15-std::abs(16-y); ++x) {
+            low.color[y*32+x] = 0xff123456;
+            low.mask[y*32+x] = 0;
+        }
+    }
+    low.color[6*32+3] = 0x01010101;
+    const auto position = LocateIndicator(low);
+    Check(position.shiftUp > 0 && position.shiftUp <= 6 &&
+          position.y+position.size == 32 && position.x < 16 &&
+          std::abs(position.y+position.shiftUp-position.x-7.5) <= 1.5,
+          "use only empty rows to place a low arrow's badge diagonally");
+    const auto reflected = LocateIndicator(Mirror(low));
+    Check(reflected.x == 32-position.x-position.size && reflected.y == position.y &&
+          reflected.shiftUp == position.shiftUp, "mirror the position for left-handed arrows");
+    for (bool alpha : {true, false}) {
+        low.colorHasAlpha = alpha;
+        if (!alpha) low.color[6*32+3] = 0xffffff;  // XOR pixel
+        const auto out = DrawIndicator(low, CursorType::DragMove,
+                                       {IndicatorShape::Square, 0xff8800, 0xffffff, 0x181818});
+        Check(out && out->hotY < low.hotY && out->hotY >= low.hotY-6 &&
+              out->hotX == low.hotX, "move the hotspot with the arrow");
+        if (!out) continue;
+        const int shift = low.hotY-out->hotY;
+        bool intact = true;
+        for (int y = 6; y < 24; ++y) {
+            for (int x = 2; x < 15; ++x) {
+                const int i = y*32+x;
+                if (!low.color[i]) continue;
+                intact &= low.color[i] == out->color[i-shift*32] &&
+                          low.mask[i] == out->mask[i-shift*32];
+            }
+        }
+        Check(intact, "keep the original pointer and faint or inverted pixels relative to the click");
+    }
+    low.hotY = 0;
+    Check(!LocateIndicator(low).shiftUp, "do not shift a hotspot past the top edge");
+
     // At 128 px the plus extends 20 px from center, followed by a 3.2 px
     // outline. The edge pixel has partial coverage of the outline color only.
     CursorImage arrow;

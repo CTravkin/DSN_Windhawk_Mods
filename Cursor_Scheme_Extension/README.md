@@ -102,7 +102,7 @@ Under **Application exclusions**, below the family switches, add one executable 
 
 ### Action indicators
 
-Indicators scale with the cursor and share a position away from the hotspot. Placement follows the visible pointer outline and uses the rounded square as a reference for all three shapes. Large pointers may overlap the indicator. **Background shape** defaults to **No background**. **Square** and **Circle** enable the background color.
+Indicators scale with the cursor and share a position away from the hotspot. Indicators favor a diagonal position beside the pointer, on the side opposite the hotspot. All three shapes use the rounded square to measure spacing from the visible pointer outline. Large pointers may overlap the indicator. **Background shape** defaults to **No background**. **Square** and **Circle** enable the background color.
 
 **Icon**, **Background** and **Outline** accept `auto`, `cursor` (main pointer color), `cursorAccent` (pointer accent), `outline` (the normal pointer’s outline), `accent` (Windows accent), `highlight` (Windows selection color) and `#RRGGBB`. An empty or invalid value uses `auto`. If the pointer has no distinct outline, `outline` falls back to the default for that field.
 
