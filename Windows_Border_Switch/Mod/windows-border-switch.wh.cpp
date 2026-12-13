@@ -2,7 +2,7 @@
 // @id              windows-border-switch
 // @name            Windows Border Switch
 // @description     Customize border colors and corners on windows and shell panels
-// @description:ru-RU Настройка цвета рамок и скругления углов окон и системных панелей
+// @description:ru-RU Скрытие и изменение цвета рамок, настройка скругления углов окон и системных панелей
 // @description:es-ES Personaliza el color de los bordes y las esquinas de ventanas y paneles del sistema
 // @description:de-DE Rahmenfarben und Ecken von Fenstern und Systembereichen anpassen
 // @description:pt-BR Personalize as cores das bordas e os cantos de janelas e painéis do sistema
