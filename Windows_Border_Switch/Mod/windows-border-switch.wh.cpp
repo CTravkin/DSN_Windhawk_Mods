@@ -7,7 +7,7 @@
 // @description:de-DE Rahmenfarben und Ecken von Fenstern und Systembereichen anpassen
 // @description:pt-BR Personalize as cores das bordas e os cantos de janelas e painéis do sistema
 // @description:zh-CN 自定义窗口和系统面板的边框颜色与圆角
-// @version         2.0.0
+// @version         2.0.5
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -22,7 +22,7 @@
 // @architecture    x86-64
 // @compilerOptions -ldwmapi -lole32 -loleaut32 -lruntimeobject -luuid -ladvapi32
 // ==/WindhawkMod==
-// Build: 63
+// Build: 68
 
 // ==WindhawkModReadme==
 /*
@@ -49,7 +49,7 @@ Windows Border Switch customizes border colors and corner rounding for windows a
 | Notifications | The notification center, calendar, and notification banners on the desktop |
 | Quick Settings | Quick Settings and the media controls above them |
 | Keyboard layout | The outer border of the keyboard layout selector |
-| Widgets | The outer border of the Widgets board |
+| Widgets | Border color and visibility of the Widgets board |
 | App settings | Separate colors for active windows, inactive windows and dialogs, plus one corner preference for the app |
 | Window title bars | Suppress the accent color on active window title bars globally |
 
@@ -60,6 +60,8 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 - Shell borders depend on the Windows build and Windows Web Experience Pack. After enabling or updating the mod, some panels may require restarting Windows Explorer or signing out and back in.
 - If the taskbar is already visible when the mod loads, its top edge may remain until Windows next lays out the taskbar, for example when a new app button appears.
 - When a panel override is cleared, the mod restores the saved XAML value. If a later theme change leaves a stale color or shadow, reopen the panel or restart its host to recreate the theme resource reference.
+- Hiding a panel border preserves its layout.
+- Hiding a window border leaves its client area unchanged. Some apps may show a one-pixel step at the title bar.
 - Apps running as administrator, including Windhawk, may retain their borders. Apps that draw their own frames control their appearance.
 
 ## Platforms
@@ -89,7 +91,7 @@ Version 2.0 uses a new settings layout. Previous settings and exceptions are not
 
 - **Border color** accepts an empty field for Windows styling, `hide`, `accent` for the current Windows accent, or a color such as `#0078D4`. The leading `#` is optional.
 - **Corner rounding** offers Windows defaults, square corners, a small radius or the standard rounded style. Windows can ignore rounding for snapped, maximized and custom windows.
-- **System panels** accept a nonnegative integer radius in logical pixels, except for the taskbar edge. Leave it empty for the original shape or enter `0` for square corners. Layers and shadows vary between Windows builds.
+- **System panels** accept a nonnegative integer radius in logical pixels, except for the taskbar and Widgets. Leave it empty for the original shape or enter `0` for square corners. Layers and shadows vary between Windows builds.
 - **App settings** match an executable name such as `steam.exe`. Empty colors inherit their category. Use `default` to keep Windows styling. Dialogs have their own color regardless of focus. A corner override applies to all windows of the app. The title bar setting is global.
 
 Clearing an override restores DWM defaults. Apps with custom styling may need to reopen their windows to restore it.
@@ -477,13 +479,6 @@ Clearing an override restores DWM defaults. Apps with custom styling may need to
               $name:de-DE: "Rahmenfarbe"
               $name:pt-BR: "Cor da borda"
               $name:zh-CN: "边框颜色"
-            - radius: ""
-              $name: "Corner rounding"
-              $name:ru-RU: "Скругление углов"
-              $name:es-ES: "Redondeo de esquinas"
-              $name:de-DE: "Eckenrundung"
-              $name:pt-BR: "Arredondamento dos cantos"
-              $name:zh-CN: "圆角"
           $name: "Widgets"
           $name:ru-RU: "Мини-приложения"
           $name:es-ES: "Widgets"
@@ -1525,7 +1520,7 @@ bool UsesPanelAccent() {
     });
 }
 
-enum class EditKind { Brush, Opacity, Thickness, Radius };
+enum class EditKind { Brush, Opacity, BackgroundSizing, ShadowOrder, Radius };
 
 struct EditValue {
     EditKind kind;
@@ -1895,15 +1890,16 @@ bool StillApplied(const Edit& edit, const Foundation::IInspectable& local) {
     };
     switch (edit.value.kind) {
         case EditKind::Opacity: return same.template operator()<double>();
-        case EditKind::Thickness: return same.template operator()<Xaml::Thickness>();
+        case EditKind::BackgroundSizing:
+            return same.template operator()<Xaml::Controls::BackgroundSizing>();
+        case EditKind::ShadowOrder:
+            return same.template operator()<int32_t>();
         case EditKind::Radius:
-            if constexpr (std::is_same_v<Edit, WidgetEdit>) {
-                return same.template operator()<WinUI::CornerRadius>();
-            } else {
-                return same.template operator()<Xaml::CornerRadius>();
-            }
-        default: return false;
+            return same.template operator()<Xaml::CornerRadius>();
+        case EditKind::Brush:
+            return false;
     }
+    return false;
 }
 
 template<class Edit, class Element, class Property, class Create>
@@ -1940,11 +1936,16 @@ void SetPanelProperty(std::vector<Edit>& edits, Element const& element, Property
            static_cast<unsigned>(value.kind), value.value, element.Name().c_str());
 }
 
-constexpr bool KeepProperty(PanelStyle style, EditKind kind, bool widget) {
+constexpr bool KeepProperty(PanelStyle style, EditKind kind, ShellBorder border) {
+    if (border == ShellBorder::Taskbar) {
+        // Hiding the dedicated stroke must leave its theme-bound Fill alone.
+        if (style.color.mode == ColorMode::Hide) return kind == EditKind::Opacity;
+        return kind == EditKind::Brush && style.color.mode != ColorMode::Default;
+    }
+    if (kind == EditKind::Opacity) return false;
     if (kind == EditKind::Radius) return style.radius >= 0;
-    if (style.color.mode == ColorMode::Default) return false;
-    if (style.color.mode == ColorMode::Hide) return widget == (kind == EditKind::Brush);
-    return kind == EditKind::Brush;
+    if (kind == EditKind::BackgroundSizing) return style.color.mode == ColorMode::Hide;
+    return style.color.mode != ColorMode::Default;
 }
 
 template<class Edit, class Property>
@@ -1956,7 +1957,7 @@ void RestorePanelProperties(std::vector<Edit>& edits, Property const& unset) {
         for (auto it = edits.begin(); it != edits.end();) {
             const auto& style = g_panelStyles[static_cast<size_t>(it->border)];
             if (it->thread == thread &&
-                (g_shellXamlStopping || !KeepProperty(style, it->value.kind, std::is_same_v<Edit, WidgetEdit>))) {
+                (g_shellXamlStopping || !KeepProperty(style, it->value.kind, it->border))) {
                 restore.push_back(std::move(*it));
                 it = edits.erase(it);
             } else {
@@ -1979,47 +1980,29 @@ void RestorePanelProperties(std::vector<Edit>& edits, Property const& unset) {
     }
 }
 
-template<class Brush, class Radius, class Edit, class Element, class Property>
-void StylePanel(std::vector<Edit>& edits, Element const& element, ShellBorder border,
-                Property const& brush, Property const& radius, bool cornersOnly = false) {
-    auto style = CurrentPanelStyle(border);
-    if (!cornersOnly && style.color.mode != ColorMode::Default) {
-        const auto rgb = style.color.Resolve(g_panelAccent.load());
-        if constexpr (std::is_same_v<Edit, XamlBorder>) {
-            if (style.color.mode == ColorMode::Hide) {
-                if (border == ShellBorder::Taskbar) {
-                    SetPanelProperty(edits, element, Xaml::UIElement::OpacityProperty(), border,
-                                     {EditKind::Opacity, 0}, [] { return winrt::box_value(0.0); });
-                } else {
-                    auto thickness = element.template try_as<Xaml::Controls::Grid>()
-                        ? Xaml::Controls::Grid::BorderThicknessProperty()
-                        : Xaml::Controls::Border::BorderThicknessProperty();
-                    SetPanelProperty(edits, element, thickness, border, {EditKind::Thickness, 0},
-                                     [] { return winrt::box_value(Xaml::Thickness{}); });
-                }
-            }
-        }
-        // Widgets use the border width for layout. A transparent brush keeps the inset.
-        if (style.color.mode != ColorMode::Hide || std::is_same_v<Edit, WidgetEdit>) {
-            SetPanelProperty(edits, element, brush, border, {EditKind::Brush, rgb}, [&] {
-                winrt::Windows::UI::Color color{};
-                if (rgb != DWMWA_COLOR_NONE) color = {255, GetRValue(rgb), GetGValue(rgb), GetBValue(rgb)};
-                return Brush{color};
-            });
-        }
-    }
-    if (radius && style.radius >= 0) {
-        const double r = style.radius;
-        SetPanelProperty(edits, element, radius, border,
-                         {EditKind::Radius, static_cast<DWORD>(style.radius)},
-                         [&] { return winrt::box_value(Radius{r, r, r, r}); });
-    }
+template<class Brush, class Edit, class Element, class Property>
+void ApplyPanelBrush(std::vector<Edit>& edits, Element const& element, ShellBorder border,
+                     Property const& property, BorderColor color) {
+    if (color.mode == ColorMode::Default) return;
+    // Leave the original inset intact, even when hiding the border.
+    const auto rgb = color.Resolve(g_panelAccent.load());
+    SetPanelProperty(edits, element, property, border, {EditKind::Brush, rgb}, [&] {
+        winrt::Windows::UI::Color value{};
+        if (rgb != DWMWA_COLOR_NONE) value = {255, GetRValue(rgb), GetGValue(rgb), GetBValue(rgb)};
+        return Brush{value};
+    });
+}
+
+constexpr bool SupportsPanelRadius(ShellBorder border) {
+    return border != ShellBorder::Taskbar && border != ShellBorder::Widgets &&
+           border != ShellBorder::None && border != ShellBorder::Count;
 }
 
 constexpr bool IsRadiusLayer(ShellHost host, std::wstring_view name) {
     if (host == ShellHost::Start) {
         return name == L"AcrylicOverlay" || name == L"StartDropShadow" ||
-               name == L"RootGridDropShadow" || name == L"DropShadow";
+               name == L"RootGridDropShadow" || name == L"DropShadow" ||
+               name == L"RightCompanionDropShadow" || name == L"LeftCompanionDropShadow";
     }
     return host == ShellHost::Search &&
            (name == L"LayerBorder" || name == L"AccentLayerBorder" || name == L"dropshadow");
@@ -2027,18 +2010,45 @@ constexpr bool IsRadiusLayer(ShellHost host, std::wstring_view name) {
 
 void ApplyXamlBorder(Xaml::FrameworkElement const& element, ShellBorder border, bool layer = false) {
     using namespace Xaml::Controls;
-    Xaml::DependencyProperty brush{nullptr}, radius{nullptr};
+    const auto style = CurrentPanelStyle(border);
+    auto& edits = *g_shellXamlEdits;
     if (border == ShellBorder::Taskbar) {
-        brush = Xaml::Shapes::Shape::FillProperty();
-    } else if (element.try_as<Grid>()) {
-        brush = Grid::BorderBrushProperty();
-        radius = Grid::CornerRadiusProperty();
-    } else {
-        brush = Border::BorderBrushProperty();
-        radius = Border::CornerRadiusProperty();
+        if (style.color.mode == ColorMode::Hide) {
+            SetPanelProperty(edits, element, Xaml::UIElement::OpacityProperty(), border,
+                             {EditKind::Opacity, 0}, [] { return winrt::box_value(0.0); });
+        } else {
+            ApplyPanelBrush<Xaml::Media::SolidColorBrush>(
+                edits, element, border, Xaml::Shapes::Shape::FillProperty(), style.color);
+        }
+        return;
     }
-    StylePanel<Xaml::Media::SolidColorBrush, Xaml::CornerRadius>(
-        *g_shellXamlEdits, element, border, brush, radius, layer);
+
+    const bool grid = !layer && element.try_as<Grid>();
+    if (layer) {
+        // Search declares its shadow after the frame. Keep it behind the custom edge.
+        if (border == ShellBorder::Search && element.Name() == L"dropshadow" &&
+            KeepProperty(style, EditKind::ShadowOrder, border)) {
+            SetPanelProperty(edits, element, Canvas::ZIndexProperty(), border,
+                             {EditKind::ShadowOrder, 0}, [] { return winrt::box_value(int32_t{-1}); });
+        }
+    } else {
+        if (KeepProperty(style, EditKind::BackgroundSizing, border)) {
+            // Extend the panel's own background underneath the transparent brush.
+            auto sizing = grid ? Grid::BackgroundSizingProperty() : Border::BackgroundSizingProperty();
+            SetPanelProperty(edits, element, sizing, border, {EditKind::BackgroundSizing, 0}, [] {
+                return winrt::box_value(BackgroundSizing::OuterBorderEdge);
+            });
+        }
+        auto brush = grid ? Grid::BorderBrushProperty() : Border::BorderBrushProperty();
+        ApplyPanelBrush<Xaml::Media::SolidColorBrush>(edits, element, border, brush, style.color);
+    }
+    if (style.radius >= 0) {
+        const double r = style.radius;
+        auto radius = grid ? Grid::CornerRadiusProperty() : Border::CornerRadiusProperty();
+        SetPanelProperty(edits, element, radius, border,
+                         {EditKind::Radius, static_cast<DWORD>(style.radius)},
+                         [&] { return winrt::box_value(Xaml::CornerRadius{r, r, r, r}); });
+    }
 }
 
 void ScanWidgetTree(WinUI::DependencyObject const& node, unsigned depth = 0) {
@@ -2047,20 +2057,17 @@ void ScanWidgetTree(WinUI::DependencyObject const& node, unsigned depth = 0) {
     if (auto element = node.try_as<WinUI::FrameworkElement>()) {
         auto border = ShellBorderFor(ShellHost::Widgets, winrt::get_class_name(element), element.Name());
         if (border == ShellBorder::Widgets) {
-            WinUI::DependencyProperty brush{nullptr}, radius{nullptr};
+            WinUI::DependencyProperty brush{nullptr};
             if (element.try_as<Grid>()) {
                 brush = Grid::BorderBrushProperty();
-                radius = Grid::CornerRadiusProperty();
             } else if (element.try_as<Border>()) {
                 brush = Border::BorderBrushProperty();
-                radius = Border::CornerRadiusProperty();
             } else if (element.try_as<Control>()) {
                 brush = Control::BorderBrushProperty();
-                radius = Control::CornerRadiusProperty();
             }
             if (brush) {
-                StylePanel<WinUI::Media::SolidColorBrush, WinUI::CornerRadius>(
-                    *g_widgetEdits, element, border, brush, radius);
+                ApplyPanelBrush<WinUI::Media::SolidColorBrush>(
+                    *g_widgetEdits, element, border, brush, CurrentPanelStyle(border).color);
             }
         }
     }
@@ -2911,7 +2918,7 @@ void ApplySettings() {
         auto& style = styles[static_cast<size_t>(setting.border)];
         auto color = Setting::make(L"borders.panels.%s.color", setting.key);
         style.color = ParseColor(color.get());
-        if (setting.border != ShellBorder::Taskbar) {
+        if (SupportsPanelRadius(setting.border)) {
             auto radius = Setting::make(L"borders.panels.%s.radius", setting.key);
             style.radius = ParseRadius(radius.get());
         }

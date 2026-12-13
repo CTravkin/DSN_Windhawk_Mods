@@ -21,7 +21,7 @@ Windows Border Switch customizes border colors and corner rounding for windows a
 | Notifications | The notification center, calendar, and notification banners on the desktop |
 | Quick Settings | Quick Settings and the media controls above them |
 | Keyboard layout | The outer border of the keyboard layout selector |
-| Widgets | The outer border of the Widgets board |
+| Widgets | Border color and visibility of the Widgets board |
 | App settings | Separate colors for active windows, inactive windows and dialogs, plus one corner preference for the app |
 | Window title bars | Suppress the accent color on active window title bars globally |
 
@@ -32,6 +32,8 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 - Shell borders depend on the Windows build and Windows Web Experience Pack. After enabling or updating the mod, some panels may require restarting Windows Explorer or signing out and back in.
 - If the taskbar is already visible when the mod loads, its top edge may remain until Windows next lays out the taskbar, for example when a new app button appears.
 - When a panel override is cleared, the mod restores the saved XAML value. If a later theme change leaves a stale color or shadow, reopen the panel or restart its host to recreate the theme resource reference.
+- Hiding a panel border preserves its layout.
+- Hiding a window border leaves its client area unchanged. Some apps may show a one-pixel step at the title bar.
 - Apps running as administrator, including Windhawk, may retain their borders. Apps that draw their own frames control their appearance.
 
 ## Platforms
@@ -81,7 +83,7 @@ Version 2.0 uses a new settings layout. Previous settings and exceptions are not
 
 - **Border color** accepts an empty field for Windows styling, `hide`, `accent` for the current Windows accent, or a color such as `#0078D4`. The leading `#` is optional.
 - **Corner rounding** offers Windows defaults, square corners, a small radius or the standard rounded style. Windows can ignore rounding for snapped, maximized and custom windows.
-- **System panels** accept a nonnegative integer radius in logical pixels, except for the taskbar edge. Leave it empty for the original shape or enter `0` for square corners. Layers and shadows vary between Windows builds.
+- **System panels** accept a nonnegative integer radius in logical pixels, except for the taskbar and Widgets. Leave it empty for the original shape or enter `0` for square corners. Layers and shadows vary between Windows builds.
 - **App settings** match an executable name such as `steam.exe`. Empty colors inherit their category. Use `default` to keep Windows styling. Dialogs have their own color regardless of focus. A corner override applies to all windows of the app. The title bar setting is global.
 
 Clearing an override restores DWM defaults. Apps with custom styling may need to reopen their windows to restore it.
