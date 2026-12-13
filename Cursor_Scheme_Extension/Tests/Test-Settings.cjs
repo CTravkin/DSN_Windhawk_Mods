@@ -55,13 +55,18 @@ for (const locale of locales) {
   const [shape, color] = indicators.value[3].value;
   assert.equal(shape.value, 'none');
   assert.equal(shape.options.length, 3);
-  assert(color.description && color.value.every(x => !x.description && x.value === 'auto'));
+  assert(color.value.every(x => x.description?.startsWith('auto — ') && x.value === 'auto'));
+  assert.equal(new Set(color.value.map(x => x.description)).size, 3);
   assert.equal(color.value.map(x => x.key).join(), 'icon,background,outline');
   const legend = color.description.split(/\r?\n/);
-  for (const token of ['auto', 'outline', 'accent', 'highlight', '#RRGGBB']) {
-    assert.equal(legend.filter(line => line.startsWith(token + ' — ')).length, 1, locale + ' ' + token);
+  assert.equal(legend.map(line => line.split(' — ')[0]).join(),
+    'cursor,cursorAccent,outline,accent,highlight,#RRGGBB', locale);
+  assert(!color.description.includes('auto'));
+  if (locale === 'ru-ru') {
+    assert.equal(color.value[2].name, 'Контур');
+    assert.equal(legend[2], 'outline — цвет контура курсора');
+    assert.equal(legend[4], 'highlight — цвет выделения Windows');
   }
-  if (locale === 'ru-ru') assert.equal(color.value[2].name, 'Контур');
   assert.equal(extras.value.length, 1);
   assert.equal(extras.value[0].key, 'fixLocationAndPerson');
   assert.equal(extras.value[0].value, true);

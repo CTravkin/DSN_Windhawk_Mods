@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.5.0
+// @version         1.6.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 55
+// Build: 56
 
 // ==WindhawkModReadme==
 /*
@@ -53,7 +53,7 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 ### Additional features
 
 - **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during standard OLE drag and drop. Each action can be disabled separately. Thanks to [alkali210](https://github.com/ramensoftware/windhawk-mods/pull/8692) for the idea of replacing legacy OLE pointers.
-- **Indicator colors** use the pointer’s accent, main color and outline by default. Enter `outline` in any color field to sample the pointer outline. A low-contrast standalone outline is adjusted even for custom colors. An explicit frame color on a square or circle is preserved.
+- **Indicator colors** follow the pointer’s accent, main color and outline by default. Any color field accepts `cursor` (main color), `cursorAccent` (pointer accent) or `outline` (pointer outline). A low-contrast standalone outline is adjusted even for custom colors. An explicit frame color on a square or circle is preserved.
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
 - **System cursor repair** restores the active scheme’s Location Select and Person Select pointers throughout the session when Windows falls back to Aero.
@@ -427,6 +427,12 @@ Under **Application exclusions**, below the family switches, add one executable 
               $name:de-DE: "Symbol"
               $name:pt-BR: "Ícone"
               $name:zh-CN: "图标"
+              $description: "auto — Use the pointer accent, then the Working in Background accent, the Windows accent and finally the Windows selection color"
+              $description:ru-RU: "auto — акцентный цвет курсора. Если он не определен, по порядку используются акцент указателя «Фоновый режим», акцентный цвет Windows и цвет выделения Windows"
+              $description:es-ES: "auto — Se usa el color de énfasis del puntero y, si no se detecta, el del puntero «Trabajo en segundo plano», el color de énfasis de Windows o el de selección de Windows, en ese orden"
+              $description:de-DE: "auto — Akzentfarbe des Zeigers. Falls sie nicht erkennbar ist, folgen die Akzentfarbe des Zeigers „Hintergrundaktivität“, die Windows-Akzentfarbe und die Windows-Auswahlfarbe"
+              $description:pt-BR: "auto — Cor de destaque do ponteiro. Se não for detectada, são usadas, em ordem, a cor de destaque do ponteiro “Trabalho em segundo plano”, a cor de destaque do Windows e a cor de seleção do Windows"
+              $description:zh-CN: "auto — 使用指针强调色。无法识别时，依次尝试“后台运行”指针的强调色、Windows 主题色和 Windows 选中项颜色"
             - background: auto
               $name: "Background"
               $name:ru-RU: "Подложка"
@@ -434,6 +440,12 @@ Under **Application exclusions**, below the family switches, add one executable 
               $name:de-DE: "Hintergrund"
               $name:pt-BR: "Fundo"
               $name:zh-CN: "底板"
+              $description: "auto — Use the pointer’s main color or white if unavailable. Any background color is adjusted if contrast with the icon is low"
+              $description:ru-RU: "auto — основной цвет курсора или белый, если цвет определить не удалось. При низком контрасте с иконкой корректируется любой цвет подложки"
+              $description:es-ES: "auto — Color principal del puntero o blanco si no se detecta. Se ajusta cualquier color de fondo si hay poco contraste con el icono"
+              $description:de-DE: "auto — Hauptfarbe des Zeigers oder Weiß, wenn die Farbe nicht erkennbar ist. Bei geringem Kontrast zum Symbol wird jede Hintergrundfarbe angepasst"
+              $description:pt-BR: "auto — Cor principal do ponteiro ou branco se não for detectada. Qualquer cor de fundo é ajustada se houver pouco contraste com o ícone"
+              $description:zh-CN: "auto — 使用指针主色，无法识别时使用白色。任何底板颜色与图标对比度不足时都会自动调整"
             - outline: auto
               $name: "Outline"
               $name:ru-RU: "Контур"
@@ -441,6 +453,12 @@ Under **Application exclusions**, below the family switches, add one executable 
               $name:de-DE: "Kontur"
               $name:pt-BR: "Contorno"
               $name:zh-CN: "轮廓"
+              $description: "auto — Use the pointer outline or a contrasting color if needed. Without a background, contrast is checked for every outline color"
+              $description:ru-RU: "auto — цвет контура курсора. Если он не определен или контраст недостаточен, используется белый или темный цвет. Без подложки контраст с иконкой проверяется для любого цвета контура"
+              $description:es-ES: "auto — Color del contorno del puntero o un color de contraste si es necesario. Sin fondo, se comprueba el contraste de cualquier color de contorno"
+              $description:de-DE: "auto — Konturfarbe des Zeigers oder bei Bedarf eine Kontrastfarbe. Ohne Hintergrund wird der Kontrast jeder Konturfarbe zum Symbol geprüft"
+              $description:pt-BR: "auto — Cor do contorno do ponteiro ou uma cor contrastante, se necessário. Sem fundo, o contraste é verificado para qualquer cor de contorno"
+              $description:zh-CN: "auto — 使用指针轮廓色，必要时改用对比色。无底板时，所有轮廓颜色都会检查与图标的对比度"
           $name: "Color"
           $name:ru-RU: "Цвет"
           $name:es-ES: "Color"
@@ -448,53 +466,47 @@ Under **Application exclusions**, below the family switches, add one executable 
           $name:pt-BR: "Cor"
           $name:zh-CN: "颜色"
           $description: |-
-            auto — Pointer accent for the icon, main color for the background and outline color for the frame
-            outline — Pointer outline color, or auto if unavailable
+            cursor — Pointer main color
+            cursorAccent — Pointer accent color
+            outline — Pointer outline color
             accent — Windows accent color
-            highlight — Selection color
+            highlight — Windows selection color
             #RRGGBB — Custom color
-
-            If contrast is low, the mod adjusts the background and any frame set to auto. Without a background, it adjusts any outline color
           $description:ru-RU: |-
-            auto — для иконки берется акцентный цвет курсора, для подложки — основной, для контура — цвет обводки курсора
-            outline — цвет контура курсора или auto, если цвет не определен
+            cursor — основной цвет курсора
+            cursorAccent — акцентный цвет курсора
+            outline — цвет контура курсора
             accent — акцентный цвет Windows
-            highlight — цвет выделения
+            highlight — цвет выделения Windows
             #RRGGBB — собственный цвет
-
-            При низком контрасте подложка корректируется всегда, рамка — только в режиме auto. Без подложки корректируется любой цвет контура
           $description:es-ES: |-
-            auto — Color de énfasis del puntero para el icono, color principal para el fondo y color del contorno para el borde
-            outline — Color del contorno del puntero o auto si no se detecta
+            cursor — Color principal del puntero
+            cursorAccent — Color de énfasis del puntero
+            outline — Color del contorno del puntero
             accent — Color de énfasis de Windows
-            highlight — Color de selección
+            highlight — Color de selección de Windows
             #RRGGBB — Color personalizado
-
-            Si hay poco contraste, se ajustan el fondo y el borde automático. Sin fondo, se ajusta cualquier color de contorno
           $description:de-DE: |-
-            auto — Akzentfarbe des Zeigers für das Symbol, Hauptfarbe für den Hintergrund und Konturfarbe für den Rand
-            outline — Konturfarbe des Zeigers oder auto, falls nicht erkennbar
+            cursor — Hauptfarbe des Zeigers
+            cursorAccent — Akzentfarbe des Zeigers
+            outline — Konturfarbe des Zeigers
             accent — Windows-Akzentfarbe
-            highlight — Auswahlfarbe
+            highlight — Windows-Auswahlfarbe
             #RRGGBB — Eigene Farbe
-
-            Bei geringem Kontrast werden der Hintergrund und der automatische Rand angepasst. Ohne Hintergrund gilt das für jede Konturfarbe
           $description:pt-BR: |-
-            auto — Cor de destaque do ponteiro para o ícone, cor principal para o fundo e cor do contorno para a borda
-            outline — Cor do contorno do ponteiro ou auto se não for detectada
+            cursor — Cor principal do ponteiro
+            cursorAccent — Cor de destaque do ponteiro
+            outline — Cor do contorno do ponteiro
             accent — Cor de destaque do Windows
-            highlight — Cor de seleção
+            highlight — Cor de seleção do Windows
             #RRGGBB — Cor personalizada
-
-            Com pouco contraste, o fundo e a borda automática são ajustados. Sem fundo, o ajuste vale para qualquer cor de contorno
           $description:zh-CN: |-
-            auto — 图标使用指针强调色，底板使用指针主色，边框使用指针轮廓色
-            outline — 指针轮廓色，无法识别时使用 auto
+            cursor — 指针主色
+            cursorAccent — 指针强调色
+            outline — 指针轮廓色
             accent — Windows 主题色
-            highlight — 选中项颜色
+            highlight — Windows 选中项颜色
             #RRGGBB — 自定义颜色
-
-            对比度不足时，自动调整底板颜色和设为 auto 的边框颜色。无底板时，任何轮廓颜色都可能被调整
       $name: "Parameters"
       $name:ru-RU: "Параметры"
       $name:es-ES: "Parámetros"
@@ -2235,7 +2247,7 @@ HCURSOR MakeCursorSequence(const CursorSource& source, Transform transform,
                                     FALSE, 0x00030000, 0, 0, 0);
 }
 
-enum class ColorMode { Auto, Accent, Highlight, Outline, Custom };
+enum class ColorMode { Auto, Cursor, CursorAccent, Outline, Accent, Highlight, Custom };
 struct IndicatorColor {
     ColorMode mode = ColorMode::Auto;
     uint32_t rgb = 0;
@@ -2250,6 +2262,8 @@ IndicatorColor ParseIndicatorColor(std::wstring_view text) {
     const auto start = text.find_first_not_of(L" \t\r\n");
     if (start == text.npos) return {};
     text = text.substr(start, text.find_last_not_of(L" \t\r\n") - start + 1);
+    if (text.size() == 6 && !_wcsnicmp(text.data(), L"cursor", 6)) return {ColorMode::Cursor};
+    if (text.size() == 12 && !_wcsnicmp(text.data(), L"cursorAccent", 12)) return {ColorMode::CursorAccent};
     if (text.size() == 6 && !_wcsnicmp(text.data(), L"accent", 6)) return {ColorMode::Accent};
     if (text.size() == 7 && !_wcsnicmp(text.data(), L"outline", 7)) return {ColorMode::Outline};
     if (text.size() == 9 && !_wcsnicmp(text.data(), L"highlight", 9)) return {ColorMode::Highlight};
@@ -2434,8 +2448,12 @@ IndicatorStyle ResolveIndicator(const CursorImage& image, const IndicatorSetting
     const bool needOutline = settings.outline.mode == ColorMode::Auto ||
         settings.outline.mode == ColorMode::Outline || settings.icon.mode == ColorMode::Outline ||
         (backed && settings.background.mode == ColorMode::Outline);
-    std::optional<uint32_t> body, outline, accent;
-    if (needOutline || (backed && settings.background.mode == ColorMode::Auto)) {
+    const bool needBody = settings.icon.mode == ColorMode::Cursor ||
+        settings.outline.mode == ColorMode::Cursor ||
+        (backed && (settings.background.mode == ColorMode::Auto ||
+                    settings.background.mode == ColorMode::Cursor));
+    std::optional<uint32_t> body, outline, accent, pointerAccent;
+    if (needOutline || needBody) {
         body = PointerColor(image, false);
         if (needOutline && body) outline = PointerOutline(image, *body);
     }
@@ -2445,21 +2463,28 @@ IndicatorStyle ResolveIndicator(const CursorImage& image, const IndicatorSetting
         if (!accent) accent = WindowsAccent(highlight);
         return *accent;
     };
+    // Share the same sampled colors and fallback chain across all three fields.
+    const auto cursorAccent = [&] {
+        if (!pointerAccent) pointerAccent = PointerColor(image, true);
+        if (!pointerAccent) pointerAccent = WorkingAccent();
+        if (!pointerAccent) pointerAccent = windowsAccent();
+        return *pointerAccent;
+    };
     const auto explicitColor = [&](IndicatorColor color) -> std::optional<uint32_t> {
         switch (color.mode) {
         case ColorMode::Custom: return color.rgb;
         case ColorMode::Highlight: return highlight;
         case ColorMode::Accent: return windowsAccent();
+        case ColorMode::Cursor: return body.value_or(0xFFFFFF);
+        case ColorMode::CursorAccent: return cursorAccent();
         case ColorMode::Outline: return outline;
         default: return std::nullopt;
         }
     };
 
     // An unavailable outline preset falls back to the default for that field.
-    auto icon = explicitColor(settings.icon);
-    if (!icon) icon = PointerColor(image, true);
-    if (!icon) icon = WorkingAccent();
-    IndicatorStyle style{settings.shape, icon ? *icon : windowsAccent()};
+    const auto icon = explicitColor(settings.icon);
+    IndicatorStyle style{settings.shape, icon ? *icon : cursorAccent()};
     if (backed) {
         const auto requested = explicitColor(settings.background).value_or(body.value_or(0xFFFFFF));
         style.background = IndicatorContrast(style.icon, requested) < 3

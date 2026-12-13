@@ -104,9 +104,9 @@ Under **Application exclusions**, below the family switches, add one executable 
 
 Indicators scale with the cursor and share a position away from the hotspot. Large pointers may overlap the indicator. **Background shape** defaults to **No background**. **Square** and **Circle** enable the background color.
 
-**Icon**, **Background** and **Outline** accept `auto`, `outline` (the normal pointer’s outline), `accent` (Windows accent), `highlight` (selection color) and `#RRGGBB`. An empty or invalid value uses `auto`. If the pointer has no distinct outline, `outline` falls back to the default for that field.
+**Icon**, **Background** and **Outline** accept `auto`, `cursor` (main pointer color), `cursorAccent` (pointer accent), `outline` (the normal pointer’s outline), `accent` (Windows accent), `highlight` (Windows selection color) and `#RRGGBB`. An empty or invalid value uses `auto`. If the pointer has no distinct outline, `outline` falls back to the default for that field.
 
-With `auto`, the icon uses the pointer accent, then the Working in Background accent, the Windows accent and finally the selection color. The background uses the pointer’s main color or white. The outline uses the color sampled from the edge of the pointer.
+With `auto`, the icon uses the pointer accent, then the Working in Background accent, the Windows accent and finally the selection color. The background uses the pointer’s main color or white. The outline uses the color sampled from the edge of the pointer. The `cursor` and `cursorAccent` presets use the same sources and fallbacks as the automatic background and icon colors, respectively.
 
 The mod adjusts the background if its contrast with the icon falls below 3∶1. A square or circle keeps an explicit frame color. An automatic frame must contrast with the final background. Without a background, the outline must contrast with the icon even if a color was set explicitly. When an automatic outline is unavailable or contrast needs correction, the mod chooses the higher-contrast color from `#FFFFFF` and `#181818`. Saved values stay unchanged.
 

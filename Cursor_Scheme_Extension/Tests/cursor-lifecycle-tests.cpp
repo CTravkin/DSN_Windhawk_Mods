@@ -1608,6 +1608,35 @@ void IndicatorColors() {
     const IndicatorColor light{ColorMode::Custom, body}, dark{ColorMode::Custom, edge};
     Check(sample.mode == ColorMode::Outline && ParseIndicatorColor(L"outlines").mode == ColorMode::Auto,
           "recognize outline as a complete preset");
+    const auto mainColor = ParseIndicatorColor(L" CURSOR ");
+    const auto accent = ParseIndicatorColor(L" cursorAccent ");
+    Check(mainColor.mode == ColorMode::Cursor && accent.mode == ColorMode::CursorAccent &&
+          ParseIndicatorColor(L"cursoraccent").mode == ColorMode::CursorAccent &&
+          ParseIndicatorColor(L"cursorAccents").mode == ColorMode::Auto &&
+          ParseIndicatorColor(L"accent").mode == ColorMode::Accent, "distinct pointer and Windows presets");
+    auto colored = image;
+    constexpr uint32_t blue = 0x0064a0;
+    for (int y = 12; y < 18; ++y)
+        for (int x = 12; x < 18; ++x) colored.color[y*32+x] = 0xff000000 | blue;
+    for (auto shape : {IndicatorShape::Circle, IndicatorShape::Square}) {
+        const auto swapped = ResolveIndicator(colored, {shape, mainColor, accent, accent});
+        Check(swapped.icon == body && swapped.background == blue && swapped.border == blue,
+              "use main color for the icon and pointer accent for fill and fixed frame");
+        const auto regular = ResolveIndicator(colored, {shape, accent, mainColor, mainColor});
+        Check(regular.icon == blue && regular.background == body && regular.border == body,
+              "use pointer accent for the icon and main color for fill and fixed frame");
+        const auto low = ResolveIndicator(colored, {shape, mainColor, mainColor, accent});
+        Check(low.icon == body && low.background == 0x181818 && low.border == blue,
+              "only the low-contrast background changes for fixed presets");
+    }
+    const auto noFill = ResolveIndicator(colored, {IndicatorShape::None, mainColor, {}, accent});
+    Check(noFill.icon == body && noFill.border == blue, "pointer presets work without a background");
+    const auto same = ResolveIndicator(colored, {IndicatorShape::None, accent, {}, accent});
+    Check(same.icon == blue && same.border == ContrastPaper(blue),
+          "protect unbacked icons even with explicit pointer colors");
+    const auto plain = ResolveIndicator(image, {IndicatorShape::None, {}, {}, {}});
+    const auto fixedAccent = ResolveIndicator(image, {IndicatorShape::Square, light, {}, accent});
+    Check(plain.icon == fixedAccent.border, "fallback accent is shared by all fields");
     for (auto shape : {IndicatorShape::None, IndicatorShape::Circle, IndicatorShape::Square}) {
         const bool backed = shape != IndicatorShape::None;
         const auto automatic = ResolveIndicator(image, {shape, light, dark, {}});
