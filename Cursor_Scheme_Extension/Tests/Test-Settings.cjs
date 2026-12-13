@@ -36,12 +36,28 @@ const expectedCursors = ['link', 'resize', 'move', 'autoscrollOrigin', 'autoscro
 const expectedSmoothing = ['autoscrollOrigin', 'autoscrollArrows', 'selectionArrows'];
 const expectedParameters = ['activePercent', 'idlePercent', 'idleDelaySeconds', 'idleTransitionMs', 'restoreDurationMs'];
 const expectedPointerTypes = ['normal', 'inputAndSelection', 'linksAndButtons', 'moveAndResize', 'autoscroll', 'busyAndUnavailable'];
+const expectedSystemSelectorNames = {
+  en: ['Location Select', 'Person Select'],
+  'ru-ru': ['Выбор расположения', 'Выбор человека'],
+  'es-es': ['Seleccionar ubicación', 'Seleccionar persona'],
+  'de-de': ['Standortauswahl', 'Personenauswahl'],
+  'pt-br': ['Seleção de Localização', 'Seleção de Pessoa'],
+  'zh-cn': ['位置选择', '个人选择'],
+};
+const extrasNotes = new Set();
 for (const locale of locales) {
   const settings = parser.extractInitialSettings(source, locale);
   assert.equal(JSON.stringify(settings.map(x => x.key)),
-    JSON.stringify(['targets', 'cursors', 'smoothing', 'transparencyEnabled', 'transparency']));
+    JSON.stringify(['targets', 'cursors', 'smoothing', 'transparencyEnabled', 'transparency', 'extras']));
   const master = settings[3];
   const transparency = settings[4];
+  const extras = settings[5];
+  assert.equal(extras.value.length, 1);
+  assert.equal(extras.value[0].key, 'fixLocationAndPerson');
+  assert.equal(extras.value[0].value, true);
+  for (const name of expectedSystemSelectorNames[locale]) assert(extras.value[0].name.includes(name), name);
+  assert(extras.description);
+  extrasNotes.add(extras.description);
   assert.equal(master.value, false);
   assert(master.name && master.description);
   for (const [group, expected] of [[settings[0], expectedTargets], [settings[1], expectedCursors], [settings[2], expectedSmoothing],
@@ -70,6 +86,7 @@ for (const locale of locales) {
   assert.match(metadata.version, /^\d+\.\d+\.\d+$/);
   assert(metadata.description && metadata.description.length < 250);
 }
+assert.equal(extrasNotes.size, locales.length);
 const raw = parser.extractInitialSettingsRaw(source);
 const suffixes = ['', ':ru-RU', ':es-ES', ':de-DE', ':pt-BR', ':zh-CN'];
 let localizedItems = 0;
@@ -89,7 +106,8 @@ function check(items) {
 }
 check(raw);
 const engine = parser.extractInitialSettingsForEngine(source);
-assert.equal(Object.keys(engine).length, 30);
+assert.equal(Object.keys(engine).length, 31);
+assert.equal(engine['extras.fixLocationAndPerson'], 1);
 assert(Object.hasOwn(engine, 'cursors.selectionArrows'));
 assert(!Object.hasOwn(engine, 'cursors.downSelection'));
 const transparencyDefaults = {

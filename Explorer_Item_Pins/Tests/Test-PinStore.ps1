@@ -11,7 +11,8 @@ New-Item -ItemType Directory -Path $work | Out-Null
 $exe = Join-Path $work 'pin-store.exe'
 $source = Join-Path $PSScriptRoot 'pin-store.cpp'
 
-& $Compiler --target=x86_64-w64-mingw32 -std=c++23 -D_WIN32_WINNT=0x0A00 -DWH_MOD -DWH_EDITING -DEXPLORER_ITEM_PINS_TEST -municode -Wall -Wextra -Werror -static -o $exe $source -lruntimeobject -lole32 -loleaut32 -lshell32 -luuid -ladvapi32
+# The pin-store test includes the mod source, including helpers exercised by other tests.
+& $Compiler --target=x86_64-w64-mingw32 -std=c++23 -D_WIN32_WINNT=0x0A00 -DWH_MOD -DWH_EDITING -DEXPLORER_ITEM_PINS_TEST -municode -Wall -Wextra -Werror -Wno-unused-function -static -o $exe $source -lruntimeobject -lole32 -loleaut32 -lshell32 -luuid -ladvapi32
 if ($LASTEXITCODE -ne 0) { throw "Compilation failed with exit code $LASTEXITCODE" }
 
 & $exe self-test $work
