@@ -40,6 +40,7 @@ Windows Border Switch меняет цвет рамок и скругление �
 **Рамки и углы окон**
 
 - [Invisible Window Borders](https://windhawk.net/mods/invisible-borders) скрывает рамки, а [Windows 11 Accent Window Border](https://windhawk.net/mods/win11-accent-border) оставляет акцентный цвет только на рамке.
+- [Window Border Customizer](https://windhawk.net/mods/window-border-customizer) позволяет отдельно настроить цвет и прозрачность рамок обычных и развернутых окон, классических контекстных меню и всплывающих подсказок.
 - [Hyprland Windows](https://windhawk.net/mods/hyprland-windows) управляет рамками и углами вместе с расположением окон. [Round Everything Interface](https://windhawk.net/mods/round-everything) задает общий цвет рамки и радиус углов для окон, а также оформляет края экрана и панель задач.
 - [Custom Window Corner Radius](https://windhawk.net/mods/custom-corner-radius) задает произвольный радиус в DWM. Windows Border Switch использует стандартные варианты скругления Windows.
 

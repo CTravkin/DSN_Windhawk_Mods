@@ -68,6 +68,7 @@ Mods that change the same property can override each other. For example, one mod
 **Window borders and corners**
 
 - [Invisible Window Borders](https://windhawk.net/mods/invisible-borders) hides window borders. [Windows 11 Accent Window Border](https://windhawk.net/mods/win11-accent-border) keeps the accent color on the border only.
+- [Window Border Customizer](https://windhawk.net/mods/window-border-customizer) sets border color and opacity separately for normal windows, maximized windows, classic context menus, and tooltips.
 - [Hyprland Windows](https://windhawk.net/mods/hyprland-windows) combines border and corner settings with window management. [Round Everything Interface](https://windhawk.net/mods/round-everything) sets a common border color and corner radius for windows and also styles the screen edges and taskbar.
 - [Custom Window Corner Radius](https://windhawk.net/mods/custom-corner-radius) sets an arbitrary radius in DWM. Windows Border Switch uses the corner styles provided by Windows.
 
