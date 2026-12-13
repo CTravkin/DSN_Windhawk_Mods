@@ -41,7 +41,11 @@ static_assert(ResolveStyle({}, overrides, false, true).color.mode == ColorMode::
 static_assert(CaptionFor(true, true, true) == CaptionEffect::Transparent);
 static_assert(CaptionFor(true, true, false) == CaptionEffect::Neutral);
 static_assert(CaptionFor(false, true, true) == CaptionEffect::Default);
-static_assert(CaptionFor(true, false, true) == CaptionEffect::Default);
+static_assert(CaptionFor(true, false, true) == CaptionEffect::Transparent);
+static_assert(CaptionFor(true, false, false) == CaptionEffect::Default);
+static_assert(CaptionFor(false, false, true) == CaptionEffect::Default);
+static_assert(CaptionFor(false, false, false) == CaptionEffect::Default);
+static_assert(CaptionFor(false, true, false) == CaptionEffect::Default);
 static_assert(std::wstring_view{kShellSettings[1].key} == L"taskView");
 static_assert(KeepProperty({{}, 0}, EditKind::Radius, ShellBorder::Search));
 static_assert(!KeepProperty({{}, 0}, EditKind::Brush, ShellBorder::Search));

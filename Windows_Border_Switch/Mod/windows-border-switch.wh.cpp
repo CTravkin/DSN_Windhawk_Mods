@@ -7,7 +7,7 @@
 // @description:de-DE Rahmenfarben und Ecken von Fenstern und Systembereichen anpassen
 // @description:pt-BR Personalize as cores das bordas e os cantos de janelas e painéis do sistema
 // @description:zh-CN 自定义窗口和系统面板的边框颜色与圆角
-// @version         2.0.12
+// @version         2.1.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -22,7 +22,7 @@
 // @architecture    x86-64
 // @compilerOptions -ldwmapi -lole32 -loleaut32 -lruntimeobject -luuid -ladvapi32
 // ==/WindhawkMod==
-// Build: 75
+// Build: 76
 
 // ==WindhawkModReadme==
 /*
@@ -51,7 +51,7 @@ Windows Border Switch customizes border colors and corner rounding for windows a
 | Keyboard layout | The outer border of the keyboard layout selector |
 | Widgets | Border color and visibility of the Widgets board |
 | App settings | Separate colors for active windows, inactive windows and dialogs, plus one corner preference for the app |
-| Window title bars | Suppress the accent color on active window title bars globally |
+| Window title bars | Suppress the Windows accent color in the title bar area across apps |
 
 The interface is available in English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
 
@@ -61,6 +61,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 - The mod looks for existing panels at startup, then reacts to window and content events. Some panels may need to be reopened to receive focus. Content added later without a new event may keep its original appearance until the next opening.
 - If the taskbar is already visible when the mod loads, its top edge may remain until Windows next lays out the taskbar, for example when a new app button appears.
 - When a panel override is cleared, the mod restores the saved XAML value. If a later theme change leaves a stale color or shadow, reopen the panel or restart its host to recreate the theme resource reference.
+- With **Disable accent color** enabled, apps that extend their content to the top edge keep a transparent system caption when they lose focus. Standard inactive title bars keep their Windows appearance.
 - Hiding a panel border preserves its layout.
 - Hiding a window border leaves its client area unchanged. Some apps may show a one-pixel step at the title bar.
 - Apps running as administrator, including Windhawk, may retain their borders. Apps that draw their own frames control their appearance.
@@ -707,12 +708,12 @@ Clearing an override restores DWM defaults. Apps with custom styling may need to
       $name:de-DE: "Akzentfarbe deaktivieren"
       $name:pt-BR: "Desativar cor de destaque"
       $name:zh-CN: "禁用主题色"
-      $description: "Keep the usual color in the active window title bar"
-      $description:ru-RU: "Сохранить обычный цвет в области заголовка активного окна"
-      $description:es-ES: "Conservar el color habitual en la barra de título de la ventana activa"
-      $description:de-DE: "Die übliche Farbe der Titelleiste des aktiven Fensters beibehalten"
-      $description:pt-BR: "Manter a cor habitual da barra de título da janela ativa"
-      $description:zh-CN: "保留活动窗口标题栏的原有颜色"
+      $description: "Keep the usual color in the title bar area"
+      $description:ru-RU: "Сохранить обычный цвет в области заголовка окна"
+      $description:es-ES: "Conservar el color habitual en la barra de título de la ventana"
+      $description:de-DE: "Die übliche Farbe der Titelleiste beibehalten"
+      $description:pt-BR: "Manter a cor habitual da barra de título da janela"
+      $description:zh-CN: "保留窗口标题栏的原有颜色"
   $name: "Window title bars"
   $name:ru-RU: "Заголовки окон"
   $name:es-ES: "Barras de título de las ventanas"
@@ -844,8 +845,10 @@ constexpr WindowStyle ResolveStyle(const WindowSettings& settings, const AppStyl
 enum class CaptionEffect { Default, Transparent, Neutral };
 
 constexpr CaptionEffect CaptionFor(bool disableAccent, bool active, bool clientAtTop) {
-    if (!disableAccent || !active) return CaptionEffect::Default;
-    return clientAtTop ? CaptionEffect::Transparent : CaptionEffect::Neutral;
+    if (!disableAccent) return CaptionEffect::Default;
+    // A translucent client can reveal the DWM caption even after deactivation.
+    if (clientAtTop) return CaptionEffect::Transparent;
+    return active ? CaptionEffect::Neutral : CaptionEffect::Default;
 }
 
 enum class ShellHost { Unknown, Explorer, Start, Search, Flyouts, Widgets };
@@ -1287,7 +1290,7 @@ AppStyle StyleForOwner(HWND window) {
     return entry->second.style;
 }
 
-AppliedFrame DesiredFrame(HWND window) {
+AppliedFrame DesiredFrame(HWND window, std::optional<bool> captionAccent = std::nullopt) {
     if (!IsWindowVisible(window) || IsIconic(window)) {
         return {};
     }
@@ -1302,8 +1305,9 @@ AppliedFrame DesiredFrame(HWND window) {
     AppliedFrame desired;
     desired.border = styleForWindow.color.Resolve(g_windowAccent);
     desired.corners = styleForWindow.corners;
-    if (hasCaption && active && g_windowSettings.disableAccent && CaptionAccentEnabled()) {
-        switch (CaptionFor(g_windowSettings.disableAccent, active, ClientReachesTop(window))) {
+    if (hasCaption && g_windowSettings.disableAccent) {
+        const bool enabled = captionAccent ? *captionAccent : CaptionAccentEnabled();
+        switch (CaptionFor(enabled, active, enabled && ClientReachesTop(window))) {
             case CaptionEffect::Transparent: desired.caption = DWMWA_COLOR_NONE; break;
             case CaptionEffect::Neutral: desired.caption = NeutralCaptionColor(window); break;
             default: break;
@@ -1312,11 +1316,12 @@ AppliedFrame DesiredFrame(HWND window) {
     return desired;
 }
 
-void ApplyWindowBorder(HWND window, bool reapply = false) {
+void ApplyWindowBorder(HWND window, bool reapply = false,
+                       std::optional<bool> captionAccent = std::nullopt) {
     if (!window || GetAncestor(window, GA_ROOT) != window) {
         return;
     }
-    AppliedFrame desired = DesiredFrame(window);
+    AppliedFrame desired = DesiredFrame(window, captionAccent);
     auto changed = g_changedWindows.find(window);
     AppliedFrame applied = changed == g_changedWindows.end() ? AppliedFrame{} : changed->second;
     if ((applied.border != desired.border || (reapply && desired.border != DWMWA_COLOR_DEFAULT)) &&
@@ -1361,10 +1366,16 @@ void UpdateWindowFrame(HWND window) {
 void RefreshWindows(bool reapply = false) {
     g_windowAccent = ReadAccent();
     g_foreground = GetForegroundWindow();
-    EnumWindows([](HWND window, LPARAM reapply) -> BOOL {
-        ApplyWindowBorder(window, reapply != 0);
+    // Read the system preference and high contrast once per enumeration.
+    struct Refresh {
+        bool reapply;
+        bool captionAccent;
+    } refresh{reapply, g_windowSettings.disableAccent && CaptionAccentEnabled()};
+    EnumWindows([](HWND window, LPARAM param) -> BOOL {
+        const auto& state = *reinterpret_cast<const Refresh*>(param);
+        ApplyWindowBorder(window, state.reapply, state.captionAccent);
         return TRUE;
-    }, reapply);
+    }, reinterpret_cast<LPARAM>(&refresh));
 }
 
 void CALLBACK OnWindowEvent(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child,

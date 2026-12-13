@@ -23,7 +23,7 @@ Windows Border Switch customizes border colors and corner rounding for windows a
 | Keyboard layout | The outer border of the keyboard layout selector |
 | Widgets | Border color and visibility of the Widgets board |
 | App settings | Separate colors for active windows, inactive windows and dialogs, plus one corner preference for the app |
-| Window title bars | Suppress the accent color on active window title bars globally |
+| Window title bars | Suppress the Windows accent color in the title bar area across apps |
 
 The interface is available in English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
 
@@ -33,6 +33,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 - The mod looks for existing panels at startup, then reacts to window and content events. Some panels may need to be reopened to receive focus. Content added later without a new event may keep its original appearance until the next opening.
 - If the taskbar is already visible when the mod loads, its top edge may remain until Windows next lays out the taskbar, for example when a new app button appears.
 - When a panel override is cleared, the mod restores the saved XAML value. If a later theme change leaves a stale color or shadow, reopen the panel or restart its host to recreate the theme resource reference.
+- With **Disable accent color** enabled, apps that extend their content to the top edge keep a transparent system caption when they lose focus. Standard inactive title bars keep their Windows appearance.
 - Hiding a panel border preserves its layout.
 - Hiding a window border leaves its client area unchanged. Some apps may show a one-pixel step at the title bar.
 - Apps running as administrator, including Windhawk, may retain their borders. Apps that draw their own frames control their appearance.
