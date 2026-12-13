@@ -8,7 +8,7 @@ Cursor Scheme Extension заменяет встроенные курсоры п�
 
 ## Функции
 
-![Три пары курсоров приложений без мода и с Cursor Scheme Extension: Windows Aero, W11 Concept и Vision](Assets/Previews/Comparison.png)
+![Девять примеров замены курсоров в схемах Windows Aero, W11 Concept и Vision, включая «Недоступно», «Копирование» и «Создание ссылки»](Assets/Previews/Comparison.png)
 
 Авторы курсоров: Windows и Office — Microsoft, [W11 Concept](https://www.deviantart.com/jepricreations/art/Windows-11-Cursors-Concept-HD-v2-890672103) — jepriCreations, [Vision](https://www.deviantart.com/idarques/art/Vision-Cursor-911891424) — IDarques.
 

@@ -2,7 +2,7 @@
 Renders comparison artwork offscreen from installed CUR files and Office resources.
 Does not capture the desktop, run Office, change the active scheme, or install the mod.
 Requires Windows x64, the Windhawk compiler, Office, and the illustrated themes.
-Theme directories use link.cur, up.cur, ns.cur, ew.cur, move.cur and cross.cur.
+Themes supply the selection, scrolling, resize, arrow and unavailable CUR files and working.ani.
 Intermediate sprites and logs stay in ignored Builds/Cursor_Scheme_Extension/Comparison.
 #>
 [CmdletBinding()]
@@ -56,7 +56,9 @@ if ($cursorProcess.ExitCode -ne 0) {
 $cursorOutput = Join-Path $OutputDirectory 'Comparison.png'
 $cursorScale = 2
 $cursorWidth = 852
-$cursorHeight = 620
+$cursorTypes = @('hand', 'origin', 'up', 'diagonal', 'resize', 'cell', 'unavailable', 'copy', 'link')
+$cursorRowHeight = 76
+$cursorHeight = 104 + $cursorRowHeight * $cursorTypes.Count + 24
 $cursorBitmap = [System.Drawing.Bitmap]::new($cursorWidth * $cursorScale, $cursorHeight * $cursorScale)
 $cursorGraphics = [System.Drawing.Graphics]::FromImage($cursorBitmap)
 $cursorGraphics.Clear([System.Drawing.ColorTranslator]::FromHtml('#0d1117'))
@@ -89,14 +91,13 @@ for ($cursorTheme = 0; $cursorTheme -lt 3; $cursorTheme++) {
         $cursorX = $cursorBase + $cursorGroup * $cursorCell
         Draw-Text $cursorGroups[$cursorGroup] $cursorLabelFont $(if ($cursorGroup) {$cursorAccent} else {$cursorMuted}) $cursorX 60 $cursorCell 24 $cursorCenter
     }
-    if ($cursorTheme -lt 2) { $cursorGraphics.DrawLine($cursorLine, $cursorBase + 2 * $cursorCell + $cursorGap / 2, 24, $cursorBase + 2 * $cursorCell + $cursorGap / 2, 596) }
+    if ($cursorTheme -lt 2) { $cursorGraphics.DrawLine($cursorLine, $cursorBase + 2 * $cursorCell + $cursorGap / 2, 24, $cursorBase + 2 * $cursorCell + $cursorGap / 2, ($cursorHeight - 24)) }
 }
 $cursorGraphics.DrawLine($cursorLine, 24, 96, 828, 96)
-$cursorTypes = @('hand', 'origin', 'up', 'diagonal', 'resize', 'cell')
 $cursorThemes = @('aero', 'w11', 'vision')
 $cursorAxes = @('vertical', 'horizontal', 'both')
-for ($cursorRow = 0; $cursorRow -lt 6; $cursorRow++) {
-    $cursorY = 104 + $cursorRow * 82
+for ($cursorRow = 0; $cursorRow -lt $cursorTypes.Count; $cursorRow++) {
+    $cursorY = 104 + $cursorRow * $cursorRowHeight
     for ($cursorTheme = 0; $cursorTheme -lt 3; $cursorTheme++) {
         for ($cursorGroup = 0; $cursorGroup -lt 2; $cursorGroup++) {
             $cursorSpriteName = if ($cursorGroup) {
@@ -107,11 +108,18 @@ for ($cursorRow = 0; $cursorRow -lt 6; $cursorRow++) {
             $cursorImage = [System.Drawing.Image]::FromFile((Join-Path $cursorSprites "$cursorSpriteName.png"))
             try {
                 $cursorX = $cursorStart + $cursorTheme * (2 * $cursorCell + $cursorGap) + $cursorGroup * $cursorCell
+                # Use one visual scale for the uncropped cursor canvas, preserving
+                # the relative sizes of the artwork and the transformed pointers.
+                $cursorNativeSize = if ($cursorGroup) {
+                    if ($cursorTheme -eq 1) { 96 } elseif ($cursorSpriteName -eq 'after-aero-cell') { 48 } else { 128 }
+                } elseif ($cursorTypes[$cursorRow] -in 'origin','up','diagonal','unavailable') { 48 } else { 128 }
+                $cursorRatio = 64 / $cursorNativeSize
+                $cursorW = [int][Math]::Round($cursorImage.Width * $cursorRatio)
+                $cursorH = [int][Math]::Round($cursorImage.Height * $cursorRatio)
                 $cursorDestination = [System.Drawing.Rectangle]::new(
-                    [int]($cursorX + ($cursorCell - 2 * $cursorImage.Width) / 2),
-                    [int]($cursorY + (82 - 2 * $cursorImage.Height) / 2),
-                    $cursorImage.Width * 2, $cursorImage.Height * 2)
-                $cursorGraphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+                    [int]($cursorX + ($cursorCell - $cursorW) / 2),
+                    [int]($cursorY + ($cursorRowHeight - $cursorH) / 2), $cursorW, $cursorH)
+                $cursorGraphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
                 $cursorGraphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
                 $cursorGraphics.DrawImage($cursorImage, $cursorDestination, 0, 0, $cursorImage.Width, $cursorImage.Height, [System.Drawing.GraphicsUnit]::Pixel)
             } finally { $cursorImage.Dispose() }
