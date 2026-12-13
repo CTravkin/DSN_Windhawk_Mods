@@ -1696,30 +1696,32 @@ void ActionIndicators() {
         base.mask.resize(n*n);
         for (int y = 0; y < n/2; ++y)
             for (int x = 0; x <= y/2; ++x) base.color[y*n+x] = 0xff00bada;
-        const auto blocked = LocateIndicator(base, IndicatorShape::None);
-        const auto anchor = LocateIndicator(base, IndicatorShape::Square);
-        Check(blocked.size == anchor.size && blocked.x < anchor.x && blocked.y < anchor.y &&
-              anchor.x-blocked.x < std::lround(2.6*anchor.size/16.),
-              "a wide pointer limits the inward shift without shrinking the glyph");
-        // Extend the tip downward, leaving room for the full shift.
-        for (int y = n/2; y < 3*n/4; ++y) base.color[y*n] = 0xff00bada;
-        const auto square = LocateIndicator(base, IndicatorShape::Square);
-        const auto circle = LocateIndicator(base, IndicatorShape::Circle);
-        const auto bare = LocateIndicator(base, IndicatorShape::None);
-        Check(square.x == circle.x && square.y == circle.y && square.size == circle.size &&
-              bare.size == square.size && square.x-bare.x == square.y-bare.y &&
-              std::abs((square.x-bare.x)*16.0/square.size - 2.6) <= .5,
-              "unbacked actions compensate for transparent padding at each scale");
-        base.hotX = bare.x + bare.size/2;
-        base.hotY = bare.y + 1;
-        const auto guarded = LocateIndicator(base, IndicatorShape::None);
-        Check(guarded.size == bare.size && (base.hotX < guarded.x || base.hotY < guarded.y ||
+        const auto anchor = LocateIndicator(base);
+        for (auto shape : {IndicatorShape::None, IndicatorShape::Square, IndicatorShape::Circle}) {
+            const auto out = DrawIndicator(base, CursorType::DragCopy,
+                                           {shape, 0xff8800, 0xffffff, 0x181818});
+            int left = n, right = -1, top = n, bottom = -1;
+            if (out) for (int i = 0; i < n*n; ++i) {
+                if (out->color[i] != 0xffff8800) continue;
+                left = std::min(left, i%n);
+                right = std::max(right, i%n);
+                top = std::min(top, i/n);
+                bottom = std::max(bottom, i/n);
+            }
+            Check(right >= 0 && left+right+1 == 2*anchor.x+anchor.size &&
+                  top+bottom+1 == 2*anchor.y+anchor.size,
+                  "the plus stays centered at the same position with or without a background");
+        }
+        base.hotX = anchor.x + anchor.size/2;
+        base.hotY = anchor.y + 1;
+        const auto guarded = LocateIndicator(base);
+        Check(guarded.size == anchor.size && (base.hotX < guarded.x || base.hotY < guarded.y ||
               base.hotX >= guarded.x+guarded.size || base.hotY >= guarded.y+guarded.size),
-              "the inward shift must not cover a custom hotspot");
+              "indicator placement protects a custom hotspot");
         base.hotX = base.hotY = 0;
         base.color.assign(n*n, 0xff00bada);
         for (auto shape : {IndicatorShape::None, IndicatorShape::Square, IndicatorShape::Circle}) {
-            const auto placement = LocateIndicator(base, shape);
+            const auto placement = LocateIndicator(base);
             Check(placement.size >= n/2 && placement.x + placement.size <= n &&
                   placement.y + placement.size <= n && (placement.x || placement.y),
                   "large arrows may overlap without shrinking or covering the hotspot");
@@ -1746,7 +1748,7 @@ void ActionIndicators() {
     arrow.mask.assign(128*128, 0xffffff);
     arrow.color[0] = 0xffffffff;
     arrow.mask[0] = 0;
-    const auto box = LocateIndicator(arrow, IndicatorShape::None);
+    const auto box = LocateIndicator(arrow);
     const int edge = (box.y + box.size/2)*128 + box.x + box.size/2 + 20;
     for (uint32_t rgb : {0xc9484eu, 0xffb900u}) {
         const auto style = ResolveIndicator(arrow, {IndicatorShape::None, {ColorMode::Custom, rgb}});
