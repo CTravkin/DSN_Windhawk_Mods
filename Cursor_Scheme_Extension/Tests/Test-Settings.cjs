@@ -38,11 +38,11 @@ const expectedParameters = ['activePercent', 'idlePercent', 'idleDelaySeconds', 
 const expectedPointerTypes = ['normal', 'inputAndSelection', 'linksAndButtons', 'moveAndResize', 'autoscroll', 'busyAndUnavailable'];
 const expectedSystemSelectorNames = {
   en: ['Location Select', 'Person Select'],
-  'ru-ru': ['Выбор расположения', 'Выбор человека'],
-  'es-es': ['Seleccionar ubicación', 'Seleccionar persona'],
-  'de-de': ['Standortauswahl', 'Personenauswahl'],
-  'pt-br': ['Seleção de Localização', 'Seleção de Pessoa'],
-  'zh-cn': ['位置选择', '个人选择'],
+  'ru-ru': ['«Выбор расположения»', '«Выбор человека»'],
+  'es-es': ['«Seleccionar ubicación»', '«Seleccionar persona»'],
+  'de-de': ['„Standortauswahl“', '„Personenauswahl“'],
+  'pt-br': ['“Seleção de Localização”', '“Seleção de Pessoa”'],
+  'zh-cn': ['“位置选择”', '“个人选择”'],
 };
 const extrasNotes = new Set();
 for (const locale of locales) {

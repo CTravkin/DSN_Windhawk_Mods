@@ -248,6 +248,14 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
                            parent, menu, module, parameter);
 }
 
+DWORD animationBytesWritten;
+HICON WINAPI TestCreateIconFromResourceEx(PBYTE data, DWORD size, BOOL icon, DWORD version,
+                                         int width, int height, UINT flags) {
+    animationBytesWritten = size;
+    return CreateIconFromResourceEx(data, size, icon, version, width, height, flags);
+}
+
+#define CreateIconFromResourceEx TestCreateIconFromResourceEx
 #define GetModuleHandleExW TestModuleHandle
 #define SetWindowsHookExW TestWindowsHook
 #define UnhookWindowsHookEx TestUnhookWindowsHook
@@ -275,6 +283,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #define Wh_FreeStringSetting TestFreeStringSetting
 #define Wh_SetFunctionHook TestSetFunctionHook
 #include "../Mod/cursor-scheme-extension.wh.cpp"
+#undef CreateIconFromResourceEx
 #undef Wh_SetFunctionHook
 #undef Wh_FreeStringSetting
 #undef Wh_GetStringSetting
@@ -327,6 +336,41 @@ std::optional<std::array<uint32_t, 4>> DrawTestCursor(HCURSOR cursor) {
     std::memcpy(result.data(), pixels, sizeof(result));
     SelectObject(dc.value, previous);
     return drawn ? std::optional(result) : std::nullopt;
+}
+
+void AnimationBuffer() {
+    CursorImage image;
+    image.width = 33;
+    image.height = 26;
+    image.hotX = 5;
+    image.hotY = 10;
+    image.colorHasAlpha = true;
+    image.mask.resize(image.width * image.height);
+    image.color.assign(image.mask.size(), 0xFF348AF0);
+    image.smoothPixels = image.color;
+    CursorSource source{.frames = {{image, 3}, {image, 7}}};
+    source.frames[1].image.color[0] = 0xFF223344;
+    for (unsigned turns = 0; turns < 8; ++turns) {
+        for (bool smooth : {false, true}) {
+            const CursorMapping mapping{0, Role::Up, CursorType::SelectionArrows, turns};
+            animationBytesWritten = 0;
+            const HCURSOR cursor = MakeReplacement(source, mapping, smooth);
+            Check(cursor && animationBytesWritten == AnimationBytes(source, turns, smooth),
+                  "ANI reservation matches rotated frames and DWORD-aligned masks");
+            if (cursor) DestroyCursor(cursor);
+        }
+    }
+    source.frames[1].image.smoothPixels.clear();
+    const CursorMapping mapping{0, Role::Up, CursorType::SelectionArrows, 1};
+    RiffBuffer frames;
+    for (const auto& frame : source.frames) {
+        AppendCursorFrame(frames, TransformCursor(frame.image, mapping, true));
+    }
+    Check(AnimationBytes(source, 1, true) == 76 + 2 * sizeof(DWORD) + frames.bytes.size(),
+          "ANI sizing respects per-frame smoothing availability");
+    source.frames[0].image.width = 256;
+    source.frames[0].image.height = 256;
+    Check(!AnimationBytes(source, 1, false), "reject oversize rotated frames before allocation");
 }
 
 void SystemSelectorRepair() {
@@ -1597,6 +1641,7 @@ int main(int argc, char** argv) {
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "host-reentrant") HostLookup(true);
     else if (test == "host-throttle") HostLookup(false);
+    else if (test == "animation-buffer") AnimationBuffer();
     else if (test == "system-selector-repair") SystemSelectorRepair();
     else if (test == "system-selector-aero-return") SystemSelectorAeroReturn();
     else if (test == "system-selector-worker-cleanup") SystemSelectorWorkerCleanup();

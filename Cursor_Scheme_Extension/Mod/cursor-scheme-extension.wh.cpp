@@ -7,7 +7,7 @@
 // @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
 // @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
 // @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
-// @version         1.3.4
+// @version         1.3.5
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 51
+// Build: 52
 
 // ==WindhawkModReadme==
 /*
@@ -435,7 +435,7 @@ Under **Application exclusions**, below the family switches, add one executable 
     $description:ru-RU: "Время возврата к значению «При активности», 0 — мгновенно"
     $description:es-ES: "Tiempo para volver al valor «Durante la actividad», 0 para un retorno instantáneo"
     $description:de-DE: "Zeit bis zur Rückkehr zum Wert „Bei Aktivität“, 0 für eine sofortige Wiederherstellung"
-    $description:pt-BR: "Tempo para voltar ao valor «Durante a atividade», 0 para restauração imediata"
+    $description:pt-BR: "Tempo para voltar ao valor “Durante a atividade”, 0 para restauração imediata"
     $description:zh-CN: "恢复到“活动时”数值所需的时间，0 表示立即恢复"
   - pointerTypes:
     - normal: true
@@ -512,10 +512,10 @@ Under **Application exclusions**, below the family switches, add one executable 
       $name:zh-CN: "等待与不可用"
       $description: "Busy, working in background, unavailable, and the legacy arrow with a compact disc"
       $description:ru-RU: "Указатели «Занят», «Фоновый режим» и «Недоступно», а также стрелка со значком компакт-диска"
-      $description:es-ES: "Punteros de espera, trabajo en segundo plano y no disponible, y la flecha antigua con un disco"
-      $description:de-DE: "Zeiger für Warten, Hintergrundaktivität und nicht verfügbar sowie der alte Pfeil mit CD"
-      $description:pt-BR: "Ponteiros ocupado, trabalho em segundo plano e indisponível e a seta antiga com um CD"
-      $description:zh-CN: "忙碌、后台运行、不可用指针，以及带光盘图标的旧式箭头"
+      $description:es-ES: "Punteros «Espera», «Trabajo en segundo plano» y «No disponible», y la flecha antigua con un disco"
+      $description:de-DE: "Die Zeiger „Warten“, „Hintergrundaktivität“ und „Nicht verfügbar“ sowie der alte Pfeil mit CD"
+      $description:pt-BR: "Ponteiros “Ocupado”, “Trabalho em segundo plano” e “Indisponível”, além da seta antiga com um CD"
+      $description:zh-CN: "“忙碌”、“后台运行”和“不可用”指针，以及带光盘图标的旧式箭头"
     $name: "Pointer categories"
     $name:ru-RU: "Типы указателей"
     $name:es-ES: "Tipos de puntero"
@@ -526,11 +526,11 @@ Under **Application exclusions**, below the family switches, add one executable 
 - extras:
   - fixLocationAndPerson: true
     $name: "Fix Location Select and Person Select pointers"
-    $name:ru-RU: "Исправление указателей Выбор расположения и Выбор человека"
-    $name:es-ES: "Corregir los punteros Seleccionar ubicación y Seleccionar persona"
-    $name:de-DE: "Zeiger für Standortauswahl und Personenauswahl korrigieren"
-    $name:pt-BR: "Corrigir os ponteiros Seleção de Localização e Seleção de Pessoa"
-    $name:zh-CN: "修复位置选择和个人选择指针"
+    $name:ru-RU: "Исправление указателей «Выбор расположения» и «Выбор человека»"
+    $name:es-ES: "Corregir los punteros «Seleccionar ubicación» y «Seleccionar persona»"
+    $name:de-DE: "Zeiger „Standortauswahl“ und „Personenauswahl“ korrigieren"
+    $name:pt-BR: "Corrigir os ponteiros “Seleção de Localização” e “Seleção de Pessoa”"
+    $name:zh-CN: "修复“位置选择”和“个人选择”指针"
     $description: "Uses the files from the active pointer scheme when Windows substitutes the default Aero pointers"
     $description:ru-RU: "Применение файлов активной схемы указателей, если Windows подставляет вместо них стандартные (Aero)"
     $description:es-ES: "Usa los archivos del esquema de punteros activo cuando Windows los sustituye por los punteros predeterminados de Aero"
@@ -1703,8 +1703,12 @@ uint32_t SampleSmooth(const CursorImage& source, double centerX, double centerY,
     return result;
 }
 
-CursorImage Rotate(const CursorImage& source, unsigned eighthTurns, bool smooth) {
-    const bool monochrome = source.color.empty() && !smooth;
+struct RotationGeometry {
+    double cosine, sine;
+    int hotX, hotY, width, height;
+};
+
+RotationGeometry GetRotationGeometry(const CursorImage& source, unsigned eighthTurns, bool smooth) {
     const double angle = eighthTurns * (3.14159265358979323846 / 4.0);
     // Round the exact right angles so trigonometric error cannot add a row.
     const double cosine = eighthTurns % 2 ? std::cos(angle) : std::round(std::cos(angle));
@@ -1722,12 +1726,23 @@ CursorImage Rotate(const CursorImage& source, unsigned eighthTurns, bool smooth)
         }
     }
 
-    CursorImage result;
     const int margin = smooth ? 1 : 0;
-    result.hotX = margin - static_cast<int>(std::floor(minX));
-    result.hotY = margin - static_cast<int>(std::floor(minY));
-    result.width = result.hotX + static_cast<int>(std::ceil(maxX)) + 1 + margin;
-    result.height = result.hotY + static_cast<int>(std::ceil(maxY)) + 1 + margin;
+    const int hotX = margin - static_cast<int>(std::floor(minX));
+    const int hotY = margin - static_cast<int>(std::floor(minY));
+    return {cosine, sine, hotX, hotY,
+            hotX + static_cast<int>(std::ceil(maxX)) + 1 + margin,
+            hotY + static_cast<int>(std::ceil(maxY)) + 1 + margin};
+}
+
+CursorImage Rotate(const CursorImage& source, unsigned eighthTurns, bool smooth) {
+    const bool monochrome = source.color.empty() && !smooth;
+    const auto [cosine, sine, hotX, hotY, width, height] =
+        GetRotationGeometry(source, eighthTurns, smooth);
+    CursorImage result;
+    result.hotX = hotX;
+    result.hotY = hotY;
+    result.width = width;
+    result.height = height;
     const size_t plane = size_t(result.width) * result.height;
     const size_t sourcePlane = size_t(source.width) * source.height;
     result.mask.assign(plane, 0x00FFFFFF);
@@ -1870,11 +1885,19 @@ public:
     std::vector<BYTE> bytes;
 };
 
+size_t MaskStride(int width) {
+    return (size_t(width) + 31) / 32 * 4;
+}
+
+size_t FrameBitmapBytes(int width, int height) {
+    return (size_t(width) * sizeof(DWORD) + MaskStride(width)) * height;
+}
+
 void AppendCursorFrame(RiffBuffer& riff, const CursorImage& image) {
     const auto chunk = riff.BeginChunk("icon");
     const size_t area = size_t(image.width) * image.height;
-    const size_t maskStride = (size_t(image.width) + 31) / 32 * 4;
-    const size_t bitmapSize = area * sizeof(DWORD) + maskStride * image.height;
+    const size_t maskStride = MaskStride(image.width);
+    const size_t bitmapSize = FrameBitmapBytes(image.width, image.height);
 
     // A complete single-image CUR file inside the ANI frame chunk.
     riff.WriteWord(0);
@@ -1915,8 +1938,33 @@ void AppendCursorFrame(RiffBuffer& riff, const CursorImage& image) {
     riff.EndChunk(chunk);
 }
 
+constexpr DWORD kMaxAnimationSteps = 256;
+
+size_t AnimationBytes(const CursorSource& source, unsigned eighthTurns, bool smooth) {
+    // RIFF/ACON, anih, rate header and LIST/fram. All chunk payloads are even.
+    size_t bytes = 12 + 44 + 8 + 12;
+    // With at most 256 frames of 256 x 256, the sum also fits on x86.
+    if (source.frames.size() > kMaxAnimationSteps) return 0;
+    for (const auto& frame : source.frames) {
+        const auto& image = frame.image;
+        int width = image.width, height = image.height;
+        const bool filtered = smooth && !image.smoothPixels.empty();
+        if (eighthTurns || filtered) {
+            const auto geometry = GetRotationGeometry(image, eighthTurns, filtered);
+            width = geometry.width;
+            height = geometry.height;
+        }
+        if (width <= 0 || height <= 0 || width > 256 || height > 256) return 0;
+        // One rate, icon chunk header, CUR directory and image header.
+        bytes += sizeof(DWORD) + 8 + 22 + sizeof(BITMAPINFOHEADER) +
+                 FrameBitmapBytes(width, height);
+    }
+    return bytes;
+}
+
 template <typename Transform>
-HCURSOR MakeCursorSequence(const CursorSource& source, Transform transform) {
+HCURSOR MakeCursorSequence(const CursorSource& source, Transform transform,
+                           unsigned eighthTurns = 0, bool smooth = false) {
     if (source.frames.empty()) {
         return nullptr;
     }
@@ -1924,7 +1972,10 @@ HCURSOR MakeCursorSequence(const CursorSource& source, Transform transform) {
         return MakeCursor(transform(source.frames.front().image));
     }
     // RIFF ACON holds one transformed CUR per source step and the original rates.
+    const size_t bytes = AnimationBytes(source, eighthTurns, smooth);
+    if (!bytes) return nullptr;
     RiffBuffer riff;
+    riff.bytes.reserve(bytes);
     const auto container = riff.BeginChunk("RIFF");
     riff.bytes.insert(riff.bytes.end(), {'A', 'C', 'O', 'N'});
     const auto header = riff.BeginChunk("anih");
@@ -1957,7 +2008,7 @@ HCURSOR MakeCursorSequence(const CursorSource& source, Transform transform) {
 HCURSOR MakeReplacement(const CursorSource& source, const CursorMapping& mapping, bool smooth) {
     return MakeCursorSequence(source, [&](const CursorImage& image) {
         return TransformCursor(image, mapping, smooth);
-    });
+    }, mapping.mirror ? 0 : mapping.eighthTurns, smooth && !mapping.mirror);
 }
 
 bool WatchCursorSettings() {
@@ -2003,11 +2054,10 @@ CursorSource ReadCursorSource(HCURSOR cursor, bool prepareSmoothing, HCURSOR fir
                               DWORD steps, GetCursorFrameInfoFn frameInfo) {
     CursorSource source;
     if (firstFrame && steps > 1) {
-        constexpr DWORD maxSteps = 256;
         constexpr size_t maxPixels = 512 * 1024;
         size_t pixels = 0;
         source.firstAnimationFrame = firstFrame;
-        for (DWORD step = 0; step < steps && steps <= maxSteps; ++step) {
+        for (DWORD step = 0; step < steps && steps <= kMaxAnimationSteps; ++step) {
             DWORD stepCount = 0;
             DWORD rate = 0;
             const HCURSOR frame = frameInfo(cursor, 0, step, &rate, &stepCount);
