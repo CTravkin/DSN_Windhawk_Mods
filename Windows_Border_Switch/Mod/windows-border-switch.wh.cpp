@@ -34,7 +34,7 @@ Windows Border Switch changes border colors and corner rounding for active windo
 
 ## Features
 
-![Windows and the Phone Link panel with default borders on the left and custom border colors and corners on the right. The active window on the right has no border or title bar accent.](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Windows_Border_Switch/Assets/Screenshots/Border_Comparison.png)
+![Windows, the keyboard layout switcher, and the Phone Link panel with default borders on the left and custom border colors and corners on the right. The active window on the right has no border or title bar accent.](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/main/Windows_Border_Switch/Assets/Screenshots/Border_Comparison.png)
 
 - **Window borders.** Borders can be hidden or recolored separately for each window category. Classic dialogs keep their own settings even when they lose focus.
 - **System panel borders.** The mod changes the top edge of the taskbar and the border around the virtual desktops strip in Task View. Start menu settings also apply to the Phone Link panel. Notification settings cover the calendar and banners. The media panel shares its border settings with Quick Settings.
