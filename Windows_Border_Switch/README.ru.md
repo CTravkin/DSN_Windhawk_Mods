@@ -35,18 +35,23 @@ Windows Border Switch меняет цвет рамок и скругление �
 
 ### Совместимость
 
-Следующие моды также управляют рамками окон приложений.
+Если несколько модов меняют одно и то же свойство, они могут перезаписывать настройки друг друга. Например, цвет рамки и скругление углов можно поручить разным модам.
 
-- [Invisible Window Borders](https://windhawk.net/mods/invisible-borders) — скрывает системные рамки окон.
-- [Windows 11 Accent Window Border](https://windhawk.net/mods/win11-accent-border) — меняет цвет рамок окон.
-- [Hyprland Windows](https://windhawk.net/mods/hyprland-windows) — меняет цвет и видимость рамок окон.
+**Рамки и углы окон**
 
-Чтобы избежать конфликтов, для каждой рамки или заголовка лучше использовать один мод.
+- [Invisible Window Borders](https://windhawk.net/mods/invisible-borders) скрывает рамки, а [Windows 11 Accent Window Border](https://windhawk.net/mods/win11-accent-border) оставляет акцентный цвет только на рамке.
+- [Hyprland Windows](https://windhawk.net/mods/hyprland-windows) управляет рамками и углами вместе с расположением окон. [Round Everything Interface](https://windhawk.net/mods/round-everything) задает общий цвет рамки и радиус углов для окон, а также оформляет края экрана и панель задач.
+- [Custom Window Corner Radius](https://windhawk.net/mods/custom-corner-radius) задает произвольный радиус в DWM. Windows Border Switch использует стандартные варианты скругления Windows.
+
+**Заголовки окон**
+
+[Windows 11 Custom Title Bar Colours](https://windhawk.net/mods/win11-custom-title-bar-colours) и [Auto Custom Titlebar Colors](https://windhawk.net/mods/auto-custom-titlebar-colors) задают цвета заголовков активных и неактивных окон. Второй мод учитывает смену темы. При использовании этих настроек оставьте переключатель **Отключить акцентный цвет** выключенным.
+
+**Системные панели**
 
 Если Windows Border Switch нужен только для системных панелей, оставьте поля цвета для всех трех категорий окон пустыми и выберите скругление **Определено Windows**. Удалите правила приложений и оставьте переключатель **Отключить акцентный цвет** выключенным.
 
-Темы и отдельные правила следующих модов также могут менять рамки системных панелей.
-
+- [Sharp & Flush](https://windhawk.net/mods/sharp-and-flush) делает углы панелей прямыми и убирает отступы от панели задач.
 - [Windows 11 Start Menu Styler](https://windhawk.net/mods/windows-11-start-menu-styler) — оформление меню Пуск и панели поиска ([руководство по настройке](https://github.com/ramensoftware/windows-11-start-menu-styling-guide)).
 - [Windows 11 Taskbar Styler](https://windhawk.net/mods/windows-11-taskbar-styler) — оформление панели задач, включая ее кромку ([руководство по настройке](https://github.com/ramensoftware/windows-11-taskbar-styling-guide)).
 - [Windows 11 Notification Center Styler](https://windhawk.net/mods/windows-11-notification-center-styler) — оформление уведомлений, календаря, быстрых настроек и панели управления воспроизведением ([руководство по настройке](https://github.com/ramensoftware/windows-11-notification-center-styling-guide)).
@@ -108,6 +113,8 @@ Windows Border Switch меняет цвет рамок и скругление �
 #### Настройки приложений
 
 В поле **Процесс** указывается имя исполняемого файла, например `steam.exe`. Для активного окна, неактивных окон и диалоговых окон приложения можно задать отдельные цвета рамок.
+
+Правила применяются по имени процесса, которому принадлежит окно. У некоторых приложений UWP это `ApplicationFrameHost.exe`, поэтому правило с именем исполняемого файла самого приложения может не сработать.
 
 Если поле цвета пустое, применяется общая настройка для этой категории окон. Значение `default` сохраняет оформление Windows, даже если в общих настройках задан другой цвет или рамка скрыта.
 
