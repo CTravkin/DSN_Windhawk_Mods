@@ -7,7 +7,7 @@
 // @description:de-DE Rahmen von Fenstern und Systembereichen ausblenden oder umfärben und die Rundung der Ecken anpassen
 // @description:pt-BR Oculte as bordas ou mude sua cor e ajuste o arredondamento dos cantos de janelas e painéis do sistema
 // @description:zh-CN 隐藏窗口和系统面板的边框或更改边框颜色，并调整圆角大小
-// @version         2.1.8
+// @version         2.1.9
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -22,7 +22,7 @@
 // @architecture    x86-64
 // @compilerOptions -ldwmapi -lole32 -loleaut32 -lruntimeobject -luuid -ladvapi32
 // ==/WindhawkMod==
-// Build: 84
+// Build: 85
 
 // ==WindhawkModReadme==
 /*
@@ -2344,7 +2344,12 @@ void StopWatchingFocus() noexcept try {
     const auto node = g_focusTokens.find(thread);
     if (node != g_focusTokens.end() && node->second.token.value == token.value) g_focusTokens.erase(node);
 } catch (...) {
-    Wh_Log(L"Cannot remove focus subscription: %08X", winrt::to_hresult());
+    // The unload trace reports continued failures. Keep the first HRESULT
+    // without repeating it on every 100 ms retry.
+    static thread_local bool reportedOnUnload;
+    if (!g_shellXamlStopping || !std::exchange(reportedOnUnload, true)) {
+        Wh_Log(L"Cannot remove focus subscription: %08X", winrt::to_hresult());
+    }
 }
 
 unsigned ScanWidgetTree(WinUI::DependencyObject const& node, unsigned depth = 0) {
@@ -2936,13 +2941,66 @@ bool RemoveShellHook(HHOOK hook) {
     return UnhookWindowsHookEx(hook) || GetLastError() == ERROR_INVALID_HOOK_HANDLE;
 }
 
-void DrainShellHooks() {
+// A synchronous send can stall before the next retry. Observe only during
+// unload, without touching the shell, holding its locks or limiting the wait.
+class UnloadTrace {
+    struct State {
+        PCWSTR stage;
+        DWORD thread;
+        PCWSTR delivery;
+        PCWSTR pending;
+    };
+
+    std::mutex mutex;
+    State state{L"stopping workers", 0, L"n/a", L"n/a"};
+    const ULONGLONG start = GetTickCount64();
+    PTP_TIMER timer = nullptr;
+
+    static void CALLBACK Report(PTP_CALLBACK_INSTANCE, void* context, PTP_TIMER) {
+        auto& trace = *static_cast<UnloadTrace*>(context);
+        State snapshot;
+        {
+            std::lock_guard guard(trace.mutex);
+            snapshot = trace.state;
+        }
+        Wh_Log(L"Unload waiting %llu ms: %ls, thread=%lu, scan=%ls, pending=%ls",
+               GetTickCount64() - trace.start, snapshot.stage, snapshot.thread,
+               snapshot.delivery, snapshot.pending);
+    }
+
+public:
+    UnloadTrace() {
+        timer = CreateThreadpoolTimer(Report, this, nullptr);
+        if (!timer) return;  // Diagnostics must never prevent cleanup.
+        LARGE_INTEGER delay;
+        delay.QuadPart = -2000LL * 10000;  // Relative due time in 100 ns units.
+        FILETIME due{delay.LowPart, static_cast<DWORD>(delay.HighPart)};
+        SetThreadpoolTimer(timer, &due, 10000, 0);
+    }
+
+    ~UnloadTrace() {
+        if (!timer) return;
+        SetThreadpoolTimer(timer, nullptr, 0, 0);
+        WaitForThreadpoolTimerCallbacks(timer, TRUE);
+        CloseThreadpoolTimer(timer);
+    }
+
+    void Set(PCWSTR stage, DWORD thread = 0, PCWSTR delivery = L"n/a", PCWSTR pending = L"n/a") {
+        std::lock_guard guard(mutex);
+        state = {stage, thread, delivery, pending};
+    }
+};
+
+void DrainShellHooks(UnloadTrace& trace) {
     std::lock_guard guard(g_shellScanMutex);
     while (!g_pendingUnhooks.empty()) {
         std::erase_if(g_pendingUnhooks, [](auto const& entry) {
             return RemoveShellHook(entry.second);
         });
-        if (!g_pendingUnhooks.empty()) Sleep(50);
+        if (!g_pendingUnhooks.empty()) {
+            trace.Set(L"removing scan hook", g_pendingUnhooks.begin()->first);
+            Sleep(50);
+        }
     }
 }
 struct ShellDispatch {
@@ -3460,18 +3518,22 @@ void Wh_ModSettingsChanged() {
     ApplySettings();
 }
 
-bool PanelRestored(uint64_t generation) {
+PCWSTR PendingPanelRestore(uint64_t generation) {
+    bool focus;
     {
         std::lock_guard guard(g_sourcesMutex);
-        if (g_focusTokens.contains(generation)) return false;
+        focus = g_focusTokens.contains(generation);
     }
     std::lock_guard guard(g_shellXamlMutex);
     auto belongs = [generation](auto const& edit) { return edit.thread.generation == generation; };
-    return std::none_of(g_shellXamlEdits->begin(), g_shellXamlEdits->end(), belongs) &&
-           std::none_of(g_widgetEdits->begin(), g_widgetEdits->end(), belongs);
+    const bool edits = std::any_of(g_shellXamlEdits->begin(), g_shellXamlEdits->end(), belongs) ||
+                       std::any_of(g_widgetEdits->begin(), g_widgetEdits->end(), belongs);
+    if (edits) return focus ? L"focus and properties" : L"properties";
+    return focus ? L"focus" : nullptr;
 }
 
 void Wh_ModBeforeUninit() {
+    UnloadTrace trace;
     {
         // Close hook registration after any operation already holding the lock.
         std::lock_guard guard(g_factoryMutex);
@@ -3479,12 +3541,16 @@ void Wh_ModBeforeUninit() {
     }
     g_shellXamlWorker.Stop();
     g_shellSymbolWorker.Stop();
-    DrainShellHooks();
+    trace.Set(L"removing scan hooks");
+    DrainShellHooks(trace);
+    trace.Set(L"shell callbacks");
     WaitForShellCallbacks();
+    trace.Set(L"panel writes");
     {
         std::unique_lock lock(g_shellXamlMutex);
         g_panelIdle.wait(lock, [] { return !g_panelWriters; });
     }
+    trace.Set(L"pruning islands");
     PruneClosedIslands();
     // Endpoint ownership is independent of the lifetime of the flyout. Wait
     // for the callback bodies above, then cross the UI thread synchronously:
@@ -3496,34 +3562,43 @@ void Wh_ModBeforeUninit() {
     }
     for (auto& [generation, owner] : owners) {
         if (!owner.endpoint) continue;
+        trace.Set(L"locating panel", owner.id);
         do {
             if (WaitForSingleObject(owner.handle.get(), 0) == WAIT_OBJECT_0) break;
             bool delivered = false;
             HWND target = owner.endpoint;
             if (GetPropW(target, L"Windhawk.WBS.Owner") != owner.cookie) {
-                if (PanelRestored(generation)) break;
+                if (!PendingPanelRestore(generation)) break;
                 auto windows = ShellWindows(false);
                 target = windows.contains(owner.id) ? windows.at(owner.id) : nullptr;
             }
             if (target && GetWindowThreadProcessId(target, nullptr) == owner.id) {
+                trace.Set(L"restoring panel", owner.id, L"in progress");
                 RequestShellScan(target, ShellScan::Shutdown, &delivered);
             }
-            DrainShellHooks();
+            const auto delivery = delivered ? L"delivered" : L"not delivered";
+            DrainShellHooks(trace);
+            trace.Set(L"shell callbacks", owner.id, delivery);
             WaitForShellCallbacks();
-            if (delivered && PanelRestored(generation)) {
+            const auto pending = PendingPanelRestore(generation);
+            if (delivered && !pending) {
                 if (GetPropW(owner.endpoint, L"Windhawk.WBS.Owner") == owner.cookie) {
                     RemovePropW(owner.endpoint, L"Windhawk.WBS.Owner");
+                    trace.Set(L"closing endpoint", owner.id, delivery);
                     SendMessageW(owner.endpoint, WM_CLOSE, 0, 0);
                 }
                 break;
             }
+            trace.Set(L"retrying panel", owner.id, delivery, pending ? pending : L"none");
             // Retry only this owner if installing the hook or revoking focus failed.
         } while (WaitForSingleObject(owner.handle.get(), 100) == WAIT_TIMEOUT);
     }
+    trace.Set(L"focus delegates and shell callbacks");
     {
         std::unique_lock lock(g_callbackMutex);
         g_callbacksIdle.wait(lock, [] { return !g_focusDelegates && !g_shellCallbacks; });
     }
+    trace.Set(L"stopping window worker");
     g_windowWorker.Stop();
     g_windowSettingsChanged.close();
 }

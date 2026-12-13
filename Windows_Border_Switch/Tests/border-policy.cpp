@@ -1,6 +1,25 @@
-// This standalone test has no Windhawk mod context for logging.
+// Keep the UI thread stalled until the unload diagnostic arrives.
+#include <atomic>
+#include <cstdarg>
+#include <cwchar>
+#include <windows.h>
+
+static HANDLE unloadReported;
+static std::atomic<unsigned> unloadReports;
+static wchar_t unloadMessage[256];
+
+static void CaptureLog(const wchar_t* format, ...) {
+    if (std::wcsncmp(format, L"Unload waiting ", 15) != 0) return;
+    if (unloadReports.fetch_add(1)) return;
+    va_list args;
+    va_start(args, format);
+    std::vswprintf(unloadMessage, 256, format, args);
+    va_end(args);
+    SetEvent(unloadReported);
+}
+
 #undef Wh_Log
-#define Wh_Log(...) ((void)0)
+#define Wh_Log(...) CaptureLog(__VA_ARGS__)
 #include "../Mod/windows-border-switch.wh.cpp"
 
 constexpr BorderColor ParseColor(std::wstring_view value, bool perApp = false) {
@@ -282,6 +301,9 @@ int main() {
         HWND flyout = nullptr;
         HWND endpoint = nullptr;
     } probe;
+    winrt::handle reported{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+    if (!reported) return 33;
+    unloadReported = reported.get();
     DWORD uiThread = 0;
     winrt::handle ui{CreateThread(nullptr, 0, [](void* arg) -> DWORD {
         auto& probe = *static_cast<UiProbe*>(arg);
@@ -294,9 +316,12 @@ int main() {
             if (!msg.hwnd && msg.message == WM_APP) {
                 DestroyWindow(probe.flyout);
                 const auto owner = CurrentPanelThread();
-                std::lock_guard lock(g_ownerMutex);
-                probe.endpoint = g_panelOwners.at(owner.generation).endpoint;
+                {
+                    std::lock_guard lock(g_ownerMutex);
+                    probe.endpoint = g_panelOwners.at(owner.generation).endpoint;
+                }
                 SetEvent(probe.ready.get());
+                if (WaitForSingleObject(unloadReported, 8000) != WAIT_OBJECT_0) return 2;
             } else {
                 DispatchMessageW(&msg);
             }
@@ -311,7 +336,13 @@ int main() {
     RequestShellScan(probe.flyout, ShellScan::Discover, &delivered);
     if (!delivered || !PostThreadMessageW(uiThread, WM_APP, 0, 0)) return 24;
     if (WaitForSingleObject(probe.ready.get(), 5000) != WAIT_OBJECT_0 || !IsWindow(probe.endpoint)) return 25;
+    if (unloadReports) return 34;
+    const auto started = GetTickCount64();
     Wh_ModBeforeUninit();
+    if (unloadReports != 1 || GetTickCount64() - started < 1900 ||
+        !std::wcsstr(unloadMessage, L"restoring panel") ||
+        !std::wcsstr(unloadMessage, L"scan=in progress") ||
+        !std::wcsstr(unloadMessage, (L"thread=" + std::to_wstring(uiThread) + L",").c_str())) return 35;
     if (IsWindow(probe.endpoint) || g_focusDelegates || !g_pendingUnhooks.empty()) return 26;
     PostThreadMessageW(uiThread, WM_QUIT, 0, 0);
     if (WaitForSingleObject(ui.get(), 5000) != WAIT_OBJECT_0) return 27;
