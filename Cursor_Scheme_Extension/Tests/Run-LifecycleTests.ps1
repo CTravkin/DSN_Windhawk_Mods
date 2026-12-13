@@ -24,8 +24,8 @@ foreach ($architecture in 'x86_64', 'i686') {
         throw "Lifecycle test compilation failed ($architecture)"
     }
 
-    foreach ($scenario in 'host-reentrant', 'host-throttle', 'unload-contract', 'reentrant', 'shared', 'cache', 'slow', 'reload',
-                          'inherited', 'stopping', 'limit', 'reuse', 'refresh', 'command-line', 'selection-setting', 'system-selector-repair',
+    foreach ($scenario in 'animation-buffer', 'action-indicators', 'host-reentrant', 'host-throttle', 'unload-contract', 'reentrant', 'shared', 'cache', 'slow', 'reload',
+                          'inherited', 'stopping', 'limit', 'reuse', 'refresh', 'command-line', 'selection-setting', 'system-selector-repair', 'system-selector-aero-return', 'system-selector-worker-cleanup',
                           'pointer-transparency', 'pointer-transparency-color', 'pointer-transparency-refresh',
                           'pointer-transparency-delivery', 'pointer-transparency-observer-load', 'pointer-transparency-observer-opaque',
                           'pointer-transparency-levels', 'pointer-transparency-reconfigure') {

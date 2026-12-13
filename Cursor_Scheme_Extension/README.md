@@ -8,7 +8,7 @@ The mod uses the scheme already selected in Windows and picks up changes to it a
 
 ## Features
 
-![Three pairs of application pointers without and with Cursor Scheme Extension: Windows Aero, W11 Concept, and Vision](Assets/Previews/Comparison.png)
+![Nine pointers before and after applying Windows Aero, W11 Concept and Vision, including Unavailable, Copy and Link](Assets/Previews/Comparison.png)
 
 Cursor artwork: Windows and Office by Microsoft, [W11 Concept](https://www.deviantart.com/jepricreations/art/Windows-11-Cursors-Concept-HD-v2-890672103) by jepriCreations, [Vision](https://www.deviantart.com/idarques/art/Vision-Cursor-911891424) by IDarques.
 
@@ -23,11 +23,13 @@ Cursor artwork: Windows and Office by Microsoft, [W11 Concept](https://www.devia
 | Cell selection | The cross over cells and when selecting ranges |
 | Margin selection | Selecting text from the left page margin |
 | Vertical text input | The horizontal mouse pointer in areas with vertical text |
+| Unavailable | The scheme’s Unavailable pointer over a location that rejects a drop |
 
 At the start of autoscroll, the pointer indicates vertical, horizontal, or both axes. Direction arrows use **Alternate select** (`Up`) from the Windows scheme, rotated to match the scrolling direction. Selection arrows use the same role. Transforms account for the pointer hotspot, and animated pointers retain their frame order and timing.
 
 ### Additional features
 
+- **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during standard OLE drag and drop. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
 - **System cursor repair** restores the active scheme’s Location Select and Person Select pointers throughout the session when Windows falls back to Aero.
@@ -36,6 +38,8 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 
 ### Limitations
 
+- Action indicators use a static frame of the normal pointer. Applications that draw their own drag feedback keep it. Inverted pointers keep their XOR behavior with hard edges on the indicator.
+- System cursor repair uses files on local fixed drives. If Explorer exits before it can restore a repaired pointer, the pointer can stay in place until Windows reloads the scheme.
 - Replacement applies to recognized pointers displayed through Windows cursor APIs. The application controls whether autoscroll is available, its speed, and its direction.
 - Excel and Firefox draw their stationary autoscroll markers separately. These markers keep their original appearance.
 - Monochrome cursors that invert the background are drawn without smoothing. They keep their original appearance below 50% transparency and are hidden at 50% or above.
@@ -95,6 +99,16 @@ Select a pointer scheme in Windows, then open the mod's **Settings** in Windhawk
 Under **Application exclusions**, below the family switches, add one executable name or full path per row. A name matches any installation of that executable; a full path matches one location.
 
 **Smoothing** has separate switches for **Autoscroll activation**, **Autoscroll arrows**, and **Selection arrows**. Autoscroll smoothing covers all eight directions.
+
+### Action indicators
+
+Indicators scale with the cursor and share a position away from the hotspot. Indicators favor a diagonal position beside the pointer, on the side opposite the hotspot. All three shapes use the rounded square to measure spacing from the visible pointer outline. Large pointers may overlap the indicator. **Background shape** defaults to **No background**. **Square** and **Circle** enable the background color.
+
+**Icon**, **Background** and **Outline** accept `auto`, `cursor` (main pointer color), `cursorAccent` (pointer accent), `outline` (the normal pointer’s outline), `accent` (Windows accent), `highlight` (Windows selection color) and `#RRGGBB`. An empty or invalid value uses `auto`. If the pointer has no distinct outline, `outline` falls back to the default for that field.
+
+With `auto`, the icon uses the pointer accent, then the Working in Background accent, the Windows accent and finally the selection color. The background uses the pointer’s main color or white. The outline uses the color sampled from the edge of the pointer. The `cursor` and `cursorAccent` presets use the same sources and fallbacks as the automatic background and icon colors, respectively.
+
+The mod adjusts the background if its contrast with the icon falls below 3∶1. A square or circle keeps an explicit frame color. An automatic frame must contrast with the final background. Without a background, the outline must contrast with the icon even if a color was set explicitly. When an automatic outline is unavailable or contrast needs correction, the mod chooses the higher-contrast color from `#FFFFFF` and `#181818`. Saved values stay unchanged.
 
 ### Transparency
 

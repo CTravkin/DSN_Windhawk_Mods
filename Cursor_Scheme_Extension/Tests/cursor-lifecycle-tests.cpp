@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <cstring>
 #include <future>
+#include <memory>
+#include <new>
 #include <string>
 
 HCURSOR WINAPI ObservedSetCursor(HCURSOR cursor);
@@ -30,10 +32,17 @@ std::wstring simulatedSystemSelectorPath;
 std::wstring systemSelectorLoadTrigger;
 HCURSOR pendingSystemSelector;
 unsigned systemSelectorWrites;
+unsigned systemSelectorReads;
+unsigned systemSelectorFileLoads;
+bool throwOnPersonSelectorRead;
 
 LSTATUS WINAPI TestRegGetValue(HKEY key, PCWSTR subkey, PCWSTR value, DWORD flags,
                                LPDWORD type, PVOID buffer, LPDWORD bytes) {
-    if (!simulateSystemSelector || key != HKEY_CURRENT_USER ||
+    if (simulateSystemSelector && throwOnPersonSelectorRead && value && std::wstring_view(value) == L"Person") {
+        throwOnPersonSelectorRead = false;
+        throw std::bad_alloc();
+    }
+    if (!simulateSystemSelector || key != HKEY_CURRENT_USER || !subkey || !value ||
         std::wstring_view(subkey) != L"Control Panel\\Cursors" ||
         std::wstring_view(value) != L"Pin") {
         return RegGetValueW(key, subkey, value, flags, type, buffer, bytes);
@@ -50,6 +59,7 @@ LSTATUS WINAPI TestRegGetValue(HKEY key, PCWSTR subkey, PCWSTR value, DWORD flag
 
 HANDLE WINAPI TestLoadImage(HINSTANCE module, LPCWSTR name, UINT type, int width,
                             int height, UINT flags) {
+    if (simulateSystemSelector && (flags & LR_LOADFROMFILE)) ++systemSelectorFileLoads;
     if (pendingSystemSelector && (flags & LR_LOADFROMFILE) && name == systemSelectorLoadTrigger) {
         if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
         simulatedSystemSelector = pendingSystemSelector;
@@ -91,6 +101,7 @@ LPWSTR WINAPI TestCommandLine() {
 
 HCURSOR WINAPI TestLoadCursor(HINSTANCE module, LPCWSTR name) {
     if (simulateSystemSelector && !module && name == MAKEINTRESOURCEW(32671)) {
+        ++systemSelectorReads;
         return simulatedSystemSelector;
     }
     if (simulateScheme && !module && name == IDC_UPARROW) return schemeCursor;
@@ -238,6 +249,38 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
                            parent, menu, module, parameter);
 }
 
+struct AnimationStats {
+    size_t allocations;
+    size_t allocated;
+    DWORD written;
+};
+thread_local AnimationStats animation;
+
+template <typename T>
+struct AnimationAllocator {
+    using value_type = T;
+    AnimationAllocator() = default;
+    template <typename U>
+    AnimationAllocator(const AnimationAllocator<U>&) noexcept {}
+
+    T* allocate(size_t count) {
+        ++animation.allocations;
+        animation.allocated += count * sizeof(T);
+        return std::allocator<T>{}.allocate(count);
+    }
+    void deallocate(T* data, size_t count) noexcept {
+        std::allocator<T>{}.deallocate(data, count);
+    }
+    bool operator==(const AnimationAllocator&) const = default;
+};
+
+HICON WINAPI TestCreateIconFromResourceEx(PBYTE data, DWORD size, BOOL icon, DWORD version,
+                                         int width, int height, UINT flags) {
+    animation.written = size;
+    return CreateIconFromResourceEx(data, size, icon, version, width, height, flags);
+}
+
+#define CreateIconFromResourceEx TestCreateIconFromResourceEx
 #define GetModuleHandleExW TestModuleHandle
 #define SetWindowsHookExW TestWindowsHook
 #define UnhookWindowsHookEx TestUnhookWindowsHook
@@ -264,7 +307,10 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 #define Wh_GetStringSetting TestStringSetting
 #define Wh_FreeStringSetting TestFreeStringSetting
 #define Wh_SetFunctionHook TestSetFunctionHook
+#define CSE_TEST_RIFF_ALLOCATOR AnimationAllocator<BYTE>
 #include "../Mod/cursor-scheme-extension.wh.cpp"
+#undef CSE_TEST_RIFF_ALLOCATOR
+#undef CreateIconFromResourceEx
 #undef Wh_SetFunctionHook
 #undef Wh_FreeStringSetting
 #undef Wh_GetStringSetting
@@ -295,6 +341,7 @@ HWND WINAPI TestCreateWindow(DWORD extended, LPCWSTR className, LPCWSTR title, D
 namespace {
 int failures;
 void Check(bool value, const char* name);
+HWND AppWindow();
 
 std::optional<std::array<uint32_t, 4>> DrawTestCursor(HCURSOR cursor) {
     constexpr uint32_t background = 0xFF909090;
@@ -316,6 +363,60 @@ std::optional<std::array<uint32_t, 4>> DrawTestCursor(HCURSOR cursor) {
     std::memcpy(result.data(), pixels, sizeof(result));
     SelectObject(dc.value, previous);
     return drawn ? std::optional(result) : std::nullopt;
+}
+
+void AnimationBuffer() {
+    CursorImage image;
+    image.width = 33;
+    image.height = 26;
+    image.hotX = 5;
+    image.hotY = 10;
+    image.colorHasAlpha = true;
+    image.mask.resize(image.width * image.height);
+    image.color.assign(image.mask.size(), 0xFF348AF0);
+    image.smoothPixels = image.color;
+    CursorSource source{.frames = {{image, 3}, {image, 7}}};
+    source.frames[1].image.color[0] = 0xFF223344;
+    auto checkBuffer = [&](auto create, size_t expected, const char* scenario) {
+        animation = {};
+        const HCURSOR cursor = create();
+        Check(cursor && animation.written == expected, scenario);
+        Check(animation.allocations == 1 && animation.allocated == animation.written,
+              "allocate the entire ANI buffer exactly once");
+        if (cursor) DestroyCursor(cursor);
+    };
+    for (unsigned turns = 0; turns < 8; ++turns) {
+        for (bool smooth : {false, true}) {
+            const CursorMapping mapping{0, Role::Up, CursorType::SelectionArrows, turns};
+            checkBuffer([&] { return MakeReplacement(source, mapping, smooth); },
+                        AnimationBytes(source, turns, smooth),
+                        "ANI reservation matches rotated frames and DWORD-aligned masks");
+        }
+    }
+    const CursorMapping mirror{0, Role::Up, CursorType::SelectionArrows, 1, true};
+    checkBuffer([&] { return MakeReplacement(source, mirror, true); },
+                AnimationBytes(source, 0, false), "mirrored ANI keeps original dimensions");
+    checkBuffer([&] {
+        return MakeCursorSequence(source, [](const CursorImage& frame) {
+            return MakeTransparentImage(frame, TransparencyStepForPercent(50));
+        });
+    }, AnimationBytes(source, 0, false), "transparent ANI keeps original dimensions");
+    source.frames[1].image.smoothPixels.clear();
+    const CursorMapping mapping{0, Role::Up, CursorType::SelectionArrows, 1};
+    RiffBuffer frames;
+    for (const auto& frame : source.frames) {
+        AppendCursorFrame(frames, TransformCursor(frame.image, mapping, true));
+    }
+    Check(AnimationBytes(source, 1, true) == 76 + 2 * sizeof(DWORD) + frames.bytes.size(),
+          "ANI sizing respects per-frame smoothing availability");
+    source.frames[0].image.width = 256;
+    source.frames[0].image.height = 256;
+    Check(!AnimationBytes(source, 1, false), "reject oversize rotated frames before allocation");
+    animation = {};
+    const HCURSOR rejected = MakeReplacement(source, mapping, false);
+    Check(!rejected && !animation.allocations && !animation.written,
+          "oversize animation never allocates a RIFF buffer");
+    if (rejected) DestroyCursor(rejected);
 }
 
 void SystemSelectorRepair() {
@@ -341,6 +442,13 @@ void SystemSelectorRepair() {
                ReadCursor(simulatedSystemSelector, false) == ReadCursor(expected.value, false);
     };
     SystemSelector selector{.id = 32671, .value = L"Pin", .stockFile = L"aero_pin.cur"};
+    simulatedSystemSelectorPath = directory + L"AERO_PIN.CUR";
+    const auto reads = systemSelectorReads;
+    const auto fileLoads = systemSelectorFileLoads;
+    RepairSystemSelector(selector, directory, false);
+    Check(systemSelectorReads == reads && systemSelectorFileLoads == fileLoads && systemSelectorWrites == 0,
+          "an Aero assignment needs no cursor inspection or file load");
+
     simulatedSystemSelectorPath = configuredPath;
     simulateLive(foreignPath);
     RepairSystemSelector(selector, directory, false);
@@ -419,6 +527,77 @@ void SystemSelectorRepair() {
               "keep a foreign animation whose first frame resembles Aero");
     }
     if (pendingSystemSelector) DestroyCursor(pendingSystemSelector);
+    if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
+    simulatedSystemSelector = nullptr;
+    simulateSystemSelector = false;
+}
+
+void SystemSelectorAeroReturn() {
+    simulateSystemSelector = true;
+    wchar_t windows[MAX_PATH];
+    if (!GetWindowsDirectoryW(windows, MAX_PATH)) {
+        Check(false, "Windows cursor directory is present");
+        return;
+    }
+    const std::wstring directory = std::wstring(windows) + L"\\Cursors\\";
+    const auto stockPath = directory + L"aero_pin.cur";
+    const auto customPath = directory + L"aero_link.cur";
+    SystemSelector selector{.id = 32671, .value = L"Pin", .stockFile = L"aero_pin.cur"};
+
+    simulatedSystemSelectorPath = customPath;
+    simulatedSystemSelector = LoadSystemSelectorFile(stockPath, 32, 32);
+    RepairSystemSelector(selector, directory, false);
+    Check(systemSelectorWrites == 1 && !selector.applied.empty(), "repair the custom scheme");
+
+    // Windows returned to Aero on its own, with no change to the mod setting.
+    simulatedSystemSelectorPath = directory + L"AERO_PIN.CUR";
+    if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
+    simulatedSystemSelector = LoadSystemSelectorFile(stockPath, 32, 32);
+    Check(simulatedSystemSelector != nullptr, "load the Aero cursor");
+    const auto fileLoads = systemSelectorFileLoads;
+    RepairSystemSelector(selector, directory, false);
+    const auto systemReads = systemSelectorReads;
+    RepairSystemSelector(selector, directory, false);
+    Check(selector.applied.empty() && systemSelectorReads == systemReads &&
+              systemSelectorFileLoads == fileLoads && systemSelectorWrites == 1,
+          "returning to Aero drops ownership and stops unnecessary cursor reads");
+
+    simulatedSystemSelectorPath = customPath;
+    RepairSystemSelector(selector, directory, false);
+    Check(systemSelectorWrites == 2 && !selector.applied.empty(), "repair the custom scheme again");
+
+    if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
+    simulatedSystemSelector = nullptr;
+    simulateSystemSelector = false;
+}
+
+void SystemSelectorWorkerCleanup() {
+    simulateSystemSelector = true;
+    wchar_t windows[MAX_PATH];
+    if (!GetWindowsDirectoryW(windows, MAX_PATH)) {
+        Check(false, "Windows cursor directory is present");
+        return;
+    }
+    const std::wstring directory = std::wstring(windows) + L"\\Cursors\\";
+    const auto stockPath = directory + L"aero_pin.cur";
+    const LoadedSelectorCursor expected{LoadSystemSelectorFile(stockPath, 32, 32)};
+    simulatedSystemSelector = LoadSystemSelectorFile(stockPath, 32, 32);
+    simulatedSystemSelectorPath = directory + L"aero_link.cur";
+    observerFixture = AppWindow();
+    g_systemSelectorStop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    Check(expected.value && simulatedSystemSelector && observerFixture && g_systemSelectorStop,
+          "prepare system selector worker fixture");
+    if (expected.value && simulatedSystemSelector && observerFixture && g_systemSelectorStop) {
+        throwOnPersonSelectorRead = true;
+        RunSystemSelectorRepair(nullptr);
+        Check(!throwOnPersonSelectorRead && systemSelectorWrites == 2 &&
+                  ReadCursor(simulatedSystemSelector, false) == ReadCursor(expected.value, false),
+              "worker restores a changed cursor when a later role throws");
+    }
+    if (g_systemSelectorStop) CloseHandle(g_systemSelectorStop);
+    g_systemSelectorStop = nullptr;
+    if (observerFixture) DestroyWindow(observerFixture);
+    observerFixture = nullptr;
     if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
     simulatedSystemSelector = nullptr;
     simulateSystemSelector = false;
@@ -1410,6 +1589,292 @@ void ChromiumCommandLines() {
     Finish();
 }
 
+void IndicatorColors() {
+    CursorImage image;
+    image.width = image.height = 32;
+    image.colorHasAlpha = true;
+    image.color.assign(32*32, 0);
+    image.mask.assign(32*32, 0xffffff);
+    constexpr uint32_t body = 0xf8f8f8, edge = 0x0c1e35;
+    for (int y = 3; y <= 22; ++y) {
+        for (int x = 3; x <= 22; ++x) {
+            const int offset = std::min({x-3, 22-x, y-3, 22-y});
+            image.color[y*32+x] = offset == 0 ? 0x55ff0000 :
+                (0xff000000 | (offset == 1 ? edge : body));
+        }
+    }
+    Check(PointerOutline(image, body) == edge, "ignore translucent shadows when sampling edges");
+    const auto sample = ParseIndicatorColor(L" OuTLine ");
+    const IndicatorColor light{ColorMode::Custom, body}, dark{ColorMode::Custom, edge};
+    Check(sample.mode == ColorMode::Outline && ParseIndicatorColor(L"outlines").mode == ColorMode::Auto,
+          "recognize outline as a complete preset");
+    const auto mainColor = ParseIndicatorColor(L" CURSOR ");
+    const auto accent = ParseIndicatorColor(L" cursorAccent ");
+    Check(mainColor.mode == ColorMode::Cursor && accent.mode == ColorMode::CursorAccent &&
+          ParseIndicatorColor(L"cursoraccent").mode == ColorMode::CursorAccent &&
+          ParseIndicatorColor(L"cursorAccents").mode == ColorMode::Auto &&
+          ParseIndicatorColor(L"accent").mode == ColorMode::Accent, "distinct pointer and Windows presets");
+    auto colored = image;
+    constexpr uint32_t blue = 0x0064a0;
+    for (int y = 12; y < 18; ++y)
+        for (int x = 12; x < 18; ++x) colored.color[y*32+x] = 0xff000000 | blue;
+    for (auto shape : {IndicatorShape::Circle, IndicatorShape::Square}) {
+        const auto swapped = ResolveIndicator(colored, {shape, mainColor, accent, accent});
+        Check(swapped.icon == body && swapped.background == blue && swapped.border == blue,
+              "use main color for the icon and pointer accent for fill and fixed frame");
+        const auto regular = ResolveIndicator(colored, {shape, accent, mainColor, mainColor});
+        Check(regular.icon == blue && regular.background == body && regular.border == body,
+              "use pointer accent for the icon and main color for fill and fixed frame");
+        const auto low = ResolveIndicator(colored, {shape, mainColor, mainColor, accent});
+        Check(low.icon == body && low.background == 0x181818 && low.border == blue,
+              "only the low-contrast background changes for fixed presets");
+    }
+    const auto noFill = ResolveIndicator(colored, {IndicatorShape::None, mainColor, {}, accent});
+    Check(noFill.icon == body && noFill.border == blue, "pointer presets work without a background");
+    const auto same = ResolveIndicator(colored, {IndicatorShape::None, accent, {}, accent});
+    Check(same.icon == blue && same.border == ContrastPaper(blue),
+          "protect unbacked icons even with explicit pointer colors");
+    const auto plain = ResolveIndicator(image, {IndicatorShape::None, {}, {}, {}});
+    const auto fixedAccent = ResolveIndicator(image, {IndicatorShape::Square, light, {}, accent});
+    Check(plain.icon == fixedAccent.border, "fallback accent is shared by all fields");
+    for (auto shape : {IndicatorShape::None, IndicatorShape::Circle, IndicatorShape::Square}) {
+        const bool backed = shape != IndicatorShape::None;
+        const auto automatic = ResolveIndicator(image, {shape, light, dark, {}});
+        Check(automatic.border == (backed ? 0xffffff : edge),
+              "auto compares the edge with the visible adjacent color");
+        const auto sampled = ResolveIndicator(image, {shape, sample, light, {}});
+        Check(sampled.icon == edge && sampled.border == (backed ? edge : 0xffffff),
+              "outline preset for the icon and automatic contrast");
+        const auto explicitEdge = ResolveIndicator(image, {shape, dark, sample, sample});
+        Check(explicitEdge.icon == edge && (!backed || explicitEdge.background == 0xffffff) &&
+              explicitEdge.border == (backed ? edge : 0xffffff),
+              "preserve the icon and correct low-contrast backgrounds");
+        const auto fixed = ResolveIndicator(image, {shape, light, sample, sample});
+        Check((!backed || fixed.background == edge) && fixed.border == edge,
+              "preserve explicitly sampled frame on an identical background");
+        const auto manual = ResolveIndicator(image, {shape, dark, light, backed ? light : dark});
+        Check(manual.border == (backed ? body : 0xffffff),
+              "custom frame is preserved, standalone outline is protected");
+        const auto corrected = ResolveIndicator(image, {shape, dark, dark, {}});
+        Check(corrected.border == (backed ? edge : 0xffffff),
+              "check automatic frame against the corrected background");
+        if (backed) {
+            for (const auto preset : {ColorMode::Accent, ColorMode::Highlight}) {
+                const IndicatorColor color{preset};
+                const auto frame = ResolveIndicator(image, {shape, dark, light, color});
+                const auto icon = ResolveIndicator(image, {shape, color, light, {}});
+                Check(frame.border == icon.icon, "system color presets also work for the frame");
+            }
+        }
+    }
+    auto flat = image;
+    std::fill(flat.color.begin(), flat.color.end(), 0xff000000 | body);
+    Check(!PointerOutline(flat, body), "solid fill is not an outline");
+    const auto fallback = ResolveIndicator(flat, {IndicatorShape::Square, dark, sample, sample});
+    Check(fallback.background == body && fallback.border == 0x181818,
+          "missing outline uses the field default and shared dark fallback");
+    image.colorHasAlpha = false;
+    Check(!PointerOutline(image, body), "an inverted pointer cannot supply a fixed outline");
+}
+
+void ActionIndicators() {
+    IndicatorColors();
+    Check(!ParseIndicatorColor(L"wrong").rgb && ParseIndicatorColor(L"").mode == ColorMode::Auto &&
+          ParseIndicatorColor(L" #fF7900 ").rgb == 0xff7900 &&
+          ParseIndicatorColor(L"ACCENT").mode == ColorMode::Accent &&
+          ParseIndicatorColor(L"highlight").mode == ColorMode::Highlight, "indicator color syntax");
+    Check(OleSlot(0) == kUnknownSlot && OleSlot(8) == kUnknownSlot &&
+          kMappings[OleSlot(1)].role == Role::Unavailable &&
+          kMappings[OleSlot(2)].type == CursorType::DragMove &&
+          kMappings[OleSlot(3)].type == CursorType::DragCopy &&
+          kMappings[OleSlot(4)].type == CursorType::DragLink, "OLE action identities");
+    for (int n : {32, 40, 48, 64, 96, 128}) {
+        CursorImage base;
+        base.width = base.height = n;
+        base.colorHasAlpha = true;
+        base.color.resize(n*n);
+        base.mask.resize(n*n);
+        // A straight edge isolates the rounding of the scaled gap.
+        if (n % 32 == 0) {
+            const int edge = n*5/16;
+            for (int y = 0; y < n; ++y)
+                std::fill_n(base.color.begin()+y*n, edge, 0xff00bada);
+            const auto spaced = LocateIndicator(base);
+            Check(spaced.x == edge+int(std::lround(1.5*n/32.)) && spaced.size == n/2,
+                  "target 1.5 scaled pixels between a straight edge and the backplate");
+            base.hotX = spaced.x+spaced.size-1;
+            base.hotY = spaced.y+spaced.size/2;
+            const auto safe = LocateIndicator(base);
+            Check(safe.size == spaced.size && (base.hotX < safe.x || base.hotX >= safe.x+safe.size ||
+                  base.hotY < safe.y || base.hotY >= safe.y+safe.size),
+                  "the clearance adjustment must not move onto the hotspot");
+            base.hotX = base.hotY = 0;
+            std::fill(base.color.begin(), base.color.end(), 0);
+        }
+        for (int y = 0; y < n/2; ++y)
+            for (int x = 0; x <= y/2; ++x) base.color[y*n+x] = 0xff00bada;
+        const auto anchor = LocateIndicator(base);
+        for (auto shape : {IndicatorShape::None, IndicatorShape::Square, IndicatorShape::Circle}) {
+            const auto out = DrawIndicator(base, CursorType::DragCopy,
+                                           {shape, 0xff8800, 0xffffff, 0x181818});
+            int left = n, right = -1, top = n, bottom = -1;
+            if (out) for (int i = 0; i < n*n; ++i) {
+                if (out->color[i] != 0xffff8800) continue;
+                left = std::min(left, i%n);
+                right = std::max(right, i%n);
+                top = std::min(top, i/n);
+                bottom = std::max(bottom, i/n);
+            }
+            Check(right >= 0 && left+right+1 == 2*anchor.x+anchor.size &&
+                  top+bottom+1 == 2*anchor.y+anchor.size,
+                  "the plus stays centered at the same position with or without a background");
+        }
+        base.hotX = anchor.x + anchor.size/2;
+        base.hotY = anchor.y + 1;
+        const auto guarded = LocateIndicator(base);
+        Check(guarded.size == anchor.size && (base.hotX < guarded.x || base.hotY < guarded.y ||
+              base.hotX >= guarded.x+guarded.size || base.hotY >= guarded.y+guarded.size),
+              "indicator placement protects a custom hotspot");
+        base.hotX = base.hotY = 0;
+        base.color.assign(n*n, 0xff00bada);
+        for (auto shape : {IndicatorShape::None, IndicatorShape::Square, IndicatorShape::Circle}) {
+            const auto placement = LocateIndicator(base);
+            Check(placement.size >= n/2 && placement.x + placement.size <= n &&
+                  placement.y + placement.size <= n && (placement.x || placement.y),
+                  "large arrows may overlap without shrinking or covering the hotspot");
+            const IndicatorSettings settings{shape, {ColorMode::Custom, 0x00bada},
+                                              {ColorMode::Custom, 0x00bada}};
+            const auto style = ResolveIndicator(base, settings);
+            Check(style.icon == 0x00bada && (shape == IndicatorShape::None ||
+                  IndicatorContrast(style.icon, style.background) >= 3),
+                  "only the low-contrast background changes");
+            for (int id = 2; id <= 4; ++id) {
+                auto out = DrawIndicator(base, kMappings[OleSlot(id)].type, style);
+                Check(out && out->color != base.color && out->hotX == base.hotX &&
+                      out->hotY == base.hotY && out->color.front() == base.color.front(),
+                      "overlay preserves the arrow hotspot");
+            }
+        }
+    }
+    // A low arrow with transparent rows above it (including a faint shadow).
+    CursorImage low;
+    low.width = low.height = 32;
+    low.hotX = 3;
+    low.hotY = 9;
+    low.colorHasAlpha = true;
+    low.color.resize(32*32);
+    low.mask.assign(32*32, 0xffffff);
+    for (int y = 8; y < 24; ++y) {
+        for (int x = 2; x < 15-std::abs(16-y); ++x) {
+            low.color[y*32+x] = 0xff123456;
+            low.mask[y*32+x] = 0;
+        }
+    }
+    low.color[6*32+3] = 0x01010101;
+    const auto position = LocateIndicator(low);
+    Check(position.shiftUp > 0 && position.shiftUp <= 6 &&
+          position.y+position.size == 32 && position.x < 16 &&
+          std::abs(position.y+position.shiftUp-position.x-7.5) <= 1.5,
+          "use only empty rows to place a low arrow's badge diagonally");
+    const auto reflected = LocateIndicator(Mirror(low));
+    Check(reflected.x == 32-position.x-position.size && reflected.y == position.y &&
+          reflected.shiftUp == position.shiftUp, "mirror the position for left-handed arrows");
+    for (bool alpha : {true, false}) {
+        low.colorHasAlpha = alpha;
+        if (!alpha) low.color[6*32+3] = 0xffffff;  // XOR pixel
+        const auto out = DrawIndicator(low, CursorType::DragMove,
+                                       {IndicatorShape::Square, 0xff8800, 0xffffff, 0x181818});
+        Check(out && out->hotY < low.hotY && out->hotY >= low.hotY-6 &&
+              out->hotX == low.hotX, "move the hotspot with the arrow");
+        if (!out) continue;
+        const int shift = low.hotY-out->hotY;
+        bool intact = true;
+        for (int y = 6; y < 24; ++y) {
+            for (int x = 2; x < 15; ++x) {
+                const int i = y*32+x;
+                if (!low.color[i]) continue;
+                intact &= low.color[i] == out->color[i-shift*32] &&
+                          low.mask[i] == out->mask[i-shift*32];
+            }
+        }
+        Check(intact, "keep the original pointer and faint or inverted pixels relative to the click");
+    }
+    low.hotY = 0;
+    Check(!LocateIndicator(low).shiftUp, "do not shift a hotspot past the top edge");
+
+    // At 128 px the plus extends 20 px from center, followed by a 3.2 px
+    // outline. The edge pixel has partial coverage of the outline color only.
+    CursorImage arrow;
+    arrow.width = arrow.height = 128;
+    arrow.colorHasAlpha = true;
+    arrow.color.resize(128*128);
+    arrow.mask.assign(128*128, 0xffffff);
+    arrow.color[0] = 0xffffffff;
+    arrow.mask[0] = 0;
+    const auto box = LocateIndicator(arrow);
+    const int edge = (box.y + box.size/2)*128 + box.x + box.size/2 + 20;
+    for (uint32_t rgb : {0xc9484eu, 0xffb900u}) {
+        const auto style = ResolveIndicator(arrow, {IndicatorShape::None, {ColorMode::Custom, rgb}});
+        const auto out = DrawIndicator(arrow, CursorType::DragCopy, style);
+        const auto outline = ContrastPaper(rgb);
+        Check(out && out->color[edge] == (0xff000000 | outline) &&
+              (out->color[edge+3] & 0xffffff) == outline &&
+              (out->color[edge+3] >> 24) > 0 && (out->color[edge+3] >> 24) < 255 &&
+              !out->color[edge+4], "single thin outline on unbacked indicators");
+    }
+    const auto custom = DrawIndicator(arrow, CursorType::DragCopy,
+                                      {IndicatorShape::None, 0xffffff, 0, 0x0c1e35});
+    Check(custom && custom->color[edge] == 0xff0c1e35, "render the selected outline color");
+    HMODULE ole = LoadLibraryW(L"ole32.dll");
+    Check(ole != nullptr, "load native drag resources");
+    if (ole) {
+        const auto before = GetCursor();
+        g_isOffice = false;
+        for (int id = 1; id <= 7; ++id) {
+            HCURSOR h = LoadCursorW(ole, MAKEINTRESOURCEW(id));
+            Check(h && ReadResourceSlot(h, false).slot == OleSlot(id) &&
+                  ReadResourceSlot(h, true).target == Target::Office, "recognize OLE pointer");
+            if (!h) continue;
+            const auto bit = TypeBit(kMappings[OleSlot(id)].type);
+            g_enabledTypes &= ~bit;
+            SetCursorHook(h);
+            Check(GetCursor() == h, "individual switch disables OLE substitution");
+            g_enabledTypes |= bit;
+            SetCursorHook(h);
+            Check(GetCursorHook() == h, "logical OLE handle preserved");
+            const auto first = GetCursor();
+            Check(first && first != h, "OLE pointer is actually replaced");
+            if (id == 3) {
+                const auto index = static_cast<size_t>(Role::Indicator);
+                g_indicators.shape = IndicatorShape::Square;
+                g_needsRefresh[index] = true;
+                SetCursorHook(h);
+                Check(GetCursor() != first && GetCursor() != h,
+                      "a new shape invalidates the cached indicator");
+                g_indicators = {};
+                g_needsRefresh[index] = true;
+                SetCursorHook(h);
+                Check(GetCursor() == first, "restore the previous indicator instance");
+                const auto initial = g_sources[index]->indicator;
+                g_indicators.icon = {ColorMode::Custom, 0xffffff};
+                g_indicators.outline = {ColorMode::Custom, initial.border == 0x0c1e35 ? 0x343434u : 0x0c1e35u};
+                g_needsRefresh[index] = true;
+                SetCursorHook(h);
+                const auto colored = GetCursor();
+                g_indicators.outline.rgb ^= 1;
+                g_needsRefresh[index] = true;
+                SetCursorHook(h);
+                Check(GetCursor() != colored && GetCursor() != h, "outline-only changes invalidate cached instances");
+                g_indicators = {};
+                g_needsRefresh[index] = true;
+            }
+        }
+        SetCursor(before);
+        FreeLibrary(ole);
+    }
+    Finish();
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -1506,9 +1971,13 @@ int main(int argc, char** argv) {
     else if (test == "refresh") SourceRefresh();
     else if (test == "command-line") ChromiumCommandLines();
     else if (test == "selection-setting") SelectionSetting();
+    else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);
     else if (test == "host-throttle") HostLookup(false);
+    else if (test == "animation-buffer") AnimationBuffer();
     else if (test == "system-selector-repair") SystemSelectorRepair();
+    else if (test == "system-selector-aero-return") SystemSelectorAeroReturn();
+    else if (test == "system-selector-worker-cleanup") SystemSelectorWorkerCleanup();
     else if (test == "pointer-transparency") PointerTransparency();
     else if (test == "pointer-transparency-color") PointerTransparencyColor();
     else if (test == "pointer-transparency-refresh") PointerTransparencyRefresh();
