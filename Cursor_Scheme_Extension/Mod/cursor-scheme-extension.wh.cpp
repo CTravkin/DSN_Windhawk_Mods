@@ -1,12 +1,12 @@
 // ==WindhawkMod==
 // @id              cursor-scheme-extension
 // @name            Cursor Scheme Extension
-// @description     Replaces built-in application pointers with those from the selected Windows scheme and lets you adjust their transparency
-// @description:ru-RU Заменяет встроенные курсоры приложений курсорами из выбранной схемы Windows и позволяет настроить их прозрачность
-// @description:es-ES Sustituye los punteros propios de las aplicaciones por los del esquema seleccionado en Windows y permite ajustar su transparencia
-// @description:de-DE Ersetzt anwendungseigene Mauszeiger durch die des gewählten Windows-Schemas und bietet einstellbare Transparenz
-// @description:pt-BR Substitui os ponteiros dos aplicativos pelos do esquema selecionado no Windows e permite ajustar a transparência
-// @description:zh-CN 让应用内置的鼠标指针采用所选 Windows 方案，并可调整透明度
+// @description     Extends the Windows cursor scheme with missing pointers, action indicators and transparency settings
+// @description:ru-RU Расширяет схему курсоров Windows, добавляя недостающие указатели, индикаторы действий и настройки прозрачности
+// @description:es-ES Amplía el esquema de punteros de Windows con los punteros que faltan, indicadores de acción y ajustes de transparencia
+// @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
+// @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
+// @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
 // @version         1.6.5
 // @author          CTravkin
 // @github          https://github.com/CTravkin
