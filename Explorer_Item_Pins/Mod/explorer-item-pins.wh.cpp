@@ -7,7 +7,7 @@
 // @description:de-DE Heftet Dateien und Ordner im Datei-Explorer und in Dialogfeldern an
 // @description:pt-BR Fixa arquivos e pastas no Explorador de Arquivos e nas caixas de diálogo
 // @description:zh-CN 在文件资源管理器和对话框中固定文件和文件夹
-// @version         1.3.33
+// @version         1.3.35
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -20,7 +20,7 @@
 // @architecture    x86-64
 // @compilerOptions -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -luuid -lgdi32 -lcomctl32 -ladvapi32 -ld2d1
 // ==/WindhawkMod==
-// Build: 73
+// Build: 75
 
 // ==WindhawkModReadme==
 /*
@@ -1412,11 +1412,15 @@ public:
         const std::scoped_lock lock(mutex_);
         const auto found = folders_.find(folder);
         if (found == folders_.end()) return std::nullopt;
-        const auto& entry = found->second;
-        if (!(allowPublished && entry.refreshPending) && (!entry.ready || entry.expires <= GetTickCount64()))
-            return std::nullopt;
-        found->second.lastUsed = ++sequence_;
-        return found->second.names->contains(item.filename().native());
+        auto& entry = found->second;
+        const auto name = item.filename();
+        // A write can rebuild this list from on-disk names before other
+        // renamed pins are resolved. Only its own result is authoritative.
+        const bool published = allowPublished &&
+            std::ranges::find(entry.pendingNames, name.native()) != entry.pendingNames.end();
+        if (!published && (!entry.ready || entry.expires <= GetTickCount64())) return std::nullopt;
+        entry.lastUsed = ++sequence_;
+        return entry.names->contains(name.native());
     }
 
     PinNamesSnapshot Snapshot(const PinStore& store, const fs::path& parent) {
@@ -1520,6 +1524,7 @@ public:
         if (found != folders_.end()) {
             found->second.expires = 0;
             found->second.request = 0;
+            found->second.pendingNames.clear();
         }
     }
 
@@ -1540,7 +1545,12 @@ private:
         entry->revision = ++revision_;
         entry->lastUsed = ++sequence_;
         entry->resolved.reset();
-        entry->refreshPending = true;
+        // Several changes can arrive before a window handles its first refresh.
+        // Bound this list even when no view requests a full folder snapshot.
+        auto& pending = entry->pendingNames;
+        std::erase(pending, name);
+        if (pending.size() >= 64) pending.erase(pending.begin());
+        pending.push_back(name);
         entry->expires = 0;
         entry->request = 0;
     }
@@ -1642,7 +1652,7 @@ private:
         uint64_t lastUsed = 0;
         uint64_t revision = 0;
         bool ready = false;
-        bool refreshPending = false;
+        std::vector<std::wstring> pendingNames;
     };
 
     Entry* FindEntry(const std::wstring& folder) {
@@ -1686,7 +1696,8 @@ private:
             entry.resolved = std::move(resolved);
             // An early menu snapshot may already match the final result, but
             // views drawn before it was published still need the refresh.
-            const bool published = std::exchange(entry.refreshPending, false);
+            const bool published = !entry.pendingNames.empty();
+            entry.pendingNames.clear();
             return {published || (changed && !onlyMissingNamesRemoved), retryWaiting};
         }
         entry.request = 0;
@@ -2268,9 +2279,10 @@ bool toolbarCommandEnabled = false;
 std::mutex commandHooksMutex;
 std::mutex commandWindowsMutex;
 std::condition_variable commandWindowsChanged;
+class CleanupWindow;
 struct TrackedCommandWindow {
     DWORD thread = GetCurrentThreadId();
-    HWND cleanup = nullptr;
+    CleanupWindow* cleanup = nullptr;
     fs::path folder;
 };
 std::map<HWND, TrackedCommandWindow> commandWindows;
@@ -2306,25 +2318,69 @@ bool SameOwner(HWND window, DWORD thread) {
 
 // A missed WM_NCDESTROY must not strand WinEvent hooks, XAML handlers or
 // dialog state. Keep a private message-only window on the same UI thread.
-// Its data belongs to the registration, never to the sender of the message.
-using CleanupWindow = std::unique_ptr<std::remove_pointer_t<HWND>, decltype(&DestroyWindow)>;
+// Arm only after registration succeeds. Normal cleanup removes the subclass
+// first, while external destruction disarms the HWND before calling the owner.
+class CleanupWindow {
+public:
+    CleanupWindow() {
+        HANDLE thread{};
+        if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &thread,
+                             SYNCHRONIZE, FALSE, 0)) return;
+        thread_.reset(thread);
+        HWND window = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0,
+                                      HWND_MESSAGE, nullptr, nullptr, nullptr);
+        if (!window) return;
+        if (!SetWindowSubclass(window, Proc, reinterpret_cast<UINT_PTR>(this), 0)) {
+            DestroyWindow(window);
+            return;
+        }
+        window_ = window;
+    }
 
-template <auto cleanup>
-CleanupWindow CreateCleanupWindow(HWND target, DWORD_PTR context = 0) {
-    CleanupWindow endpoint(CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0,
-                                           HWND_MESSAGE, nullptr, nullptr, nullptr), DestroyWindow);
-    if (!endpoint) return endpoint;
-    const auto proc = [](HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data) -> LRESULT {
+    ~CleanupWindow() { reset(); }
+
+    HWND get() const { return window_.load(); }
+    bool OwnerExited() {
+        if (thread_ && WaitForSingleObject(thread_.get(), 0) == WAIT_OBJECT_0) thread_.reset();
+        return !thread_;
+    }
+
+    using Release = void (*)(HWND, DWORD_PTR);
+    void Arm(HWND target, Release release, DWORD_PTR data = 0) {
+        target_ = target;
+        release_ = release;
+        data_ = data;
+    }
+
+    void reset() {
+        if (const auto window = window_.exchange(nullptr)) {
+            if (RemoveWindowSubclass(window, Proc, reinterpret_cast<UINT_PTR>(this))) DestroyWindow(window);
+        }
+    }
+
+private:
+    static LRESULT CALLBACK Proc(HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
         const CommandCallback callback;
-        if (stopping && IsStopRequest(message, wp, lp, CommandUiOperation::Remove)) {
-            cleanup(reinterpret_cast<HWND>(id), data);
-            return TRUE;
+        auto& self = *reinterpret_cast<CleanupWindow*>(id);
+        const bool destroying = message == WM_DESTROY || message == WM_NCDESTROY;
+        if (destroying) {
+            RemoveWindowSubclass(window, Proc, id);
+            self.window_ = nullptr;
+        }
+        if (destroying || (stopping && IsStopRequest(message, wp, lp, CommandUiOperation::Remove))) {
+            // Release can delete self and run a nested message loop.
+            if (auto release = std::exchange(self.release_, nullptr)) release(self.target_, self.data_);
+            if (!destroying) return TRUE;
         }
         return DefSubclassProc(window, message, wp, lp);
-    };
-    if (!SetWindowSubclass(endpoint.get(), proc, reinterpret_cast<UINT_PTR>(target), context)) endpoint.reset();
-    return endpoint;
-}
+    }
+
+    FileHandle thread_{nullptr, CloseHandle};
+    std::atomic<HWND> window_{};
+    HWND target_{};
+    Release release_{};
+    DWORD_PTR data_{};
+};
 
 void SendStopRequest(HWND window, CommandUiOperation operation, bool fallback) {
     const auto code = static_cast<WPARAM>(operation);
@@ -2338,24 +2394,28 @@ void DrainWindows(std::unique_lock<std::mutex>& lock, std::condition_variable& c
     // No new registrations are accepted. Other windows can close while unlocked.
     for (auto it = windows.begin(); it != windows.end();) {
         const auto window = it->first;
-        const auto [thread, cleanup] = ownerWindows(it->second);
+        const auto [thread, endpoint] = ownerWindows(it->second);
         const auto released = [&] { return !windows.contains(window); };
         const auto start = GetTickCount64();
         bool reported = false;
         unsigned attempt = 0;
         do {
+            // The registration owns the endpoint until it leaves the map.
+            // HWND loss alone does not prove that its UI thread has exited.
+            if (endpoint->OwnerExited()) {
+                Wh_Log(L"Owner thread exited before releasing %s window %p", kind, window);
+                break;
+            }
+            const HWND cleanup = endpoint->get();
             lock.unlock();
             const bool live = SameOwner(window, thread);
             const bool privateWindow = SameOwner(cleanup, thread);
-            if (!live && !privateWindow) {
-                lock.lock();
-                if (!released()) Wh_Log(L"Owner thread lost both %s windows for %p", kind, window);
-                break;
-            }
             // Retry via the private window if the host filters both messages.
-            const bool useCleanup = !live || (privateWindow && attempt % 3 == 2);
-            SendStopRequest(useCleanup ? cleanup : window, CommandUiOperation::Remove, attempt % 3 == 1);
-            ++attempt;
+            if (live || privateWindow) {
+                const bool useCleanup = !live || (privateWindow && attempt % 3 == 2);
+                SendStopRequest(useCleanup ? cleanup : window, CommandUiOperation::Remove, attempt % 3 == 1);
+                ++attempt;
+            }
             lock.lock();
             if (changed.wait_for(lock, std::chrono::milliseconds(reported ? 500 : 50), released)) break;
             if (!reported && GetTickCount64() - start >= 2000) {
@@ -2552,7 +2612,7 @@ controls::CommandBar FindContextCommandBar(const xaml::DependencyObject& root, i
 
 struct WindowCommands {
     const HWND window;
-    CleanupWindow cleanup{nullptr, DestroyWindow};
+    CleanupWindow cleanup;
     bool closing = false;
     winrt::weak_ref<controls::CommandBar> toolbar;
     winrt::event_token toolbarLoaded{};
@@ -2821,22 +2881,21 @@ std::shared_ptr<WindowCommands> TrackCommandWindow(HWND window) {
     if (auto state = CommandsForWindow(window)) return state;
     auto state = std::make_shared<WindowCommands>(window);
     auto data = std::make_unique<std::shared_ptr<WindowCommands>>(state);
-    state->cleanup = CreateCleanupWindow<[](HWND target, DWORD_PTR owner) {
-        DetachCommands(target, owner);
-    }>(window, reinterpret_cast<DWORD_PTR>(data.get()));
-    if (!state->cleanup) return {};
+    if (!state->cleanup.get()) return {};
     const std::scoped_lock lock(commandWindowsMutex);
     if (!commandUiActive) return {};
     const auto [entry, added] = commandWindows.try_emplace(window);
     if (!added) return {};
-    entry->second.cleanup = state->cleanup.get();
+    entry->second.cleanup = &state->cleanup;
     if (!SetPropW(window, commandWindowProperty, data.get()) ||
         !SetWindowSubclass(window, CommandWindowSubclass, commandSubclassId, reinterpret_cast<DWORD_PTR>(data.get()))) {
         RemovePropW(window, commandWindowProperty);
         commandWindows.erase(window);
         return {};
     }
-    data.release();
+    state->cleanup.Arm(window, [](HWND target, DWORD_PTR owner) {
+        DetachCommands(target, owner);
+    }, reinterpret_cast<DWORD_PTR>(data.release()));
     return state;
 }
 
@@ -3237,6 +3296,7 @@ struct DialogScope : std::enable_shared_from_this<DialogScope> {
         : kind(kind), rootWindow(root), dialog(dialog), store(store) {}
 
     void Link() {
+        cleanup.Arm(rootWindow, [](HWND target, DWORD_PTR) { UntrackDialog(target); });
         previous = std::exchange(currentDialog, this);
         ++activeDialogs;
     }
@@ -3270,9 +3330,7 @@ struct DialogScope : std::enable_shared_from_this<DialogScope> {
     DialogKind kind;
     HWND rootWindow;
     const DWORD thread = GetCurrentThreadId();
-    CleanupWindow cleanup = CreateCleanupWindow<[](HWND target, DWORD_PTR) {
-        UntrackDialog(target);
-    }>(rootWindow);
+    CleanupWindow cleanup;
     UINT_PTR timer{};
     ComPtr<IFileDialog> dialog;
     PinStore store;
@@ -3323,7 +3381,7 @@ void StartDialogTracking(HWND window, IFileDialog* dialog) noexcept try {
     if (!CommandUiMessage() || !nativePinStore) return;
     const auto scope = std::make_shared<DialogScope>(kind, window, dialog, *nativePinStore);
     const std::scoped_lock lock(dialogTrackersMutex);
-    if (!dialogApiActive || !scope->cleanup || !IsWindow(window)) return;
+    if (!dialogApiActive || !scope->cleanup.get() || !IsWindow(window)) return;
     const auto [entry, inserted] = dialogTrackers->try_emplace(window, scope);
     if (!inserted) return;
     scope->timer = SetTimer(window, reinterpret_cast<UINT_PTR>(scope.get()), 200, nullptr);
@@ -3373,7 +3431,7 @@ bool UpdateTrackedDialog(HWND window, UINT_PTR timer) noexcept {
 void StopDialogTracking() noexcept {
     std::unique_lock lock(dialogTrackersMutex);
     DrainWindows(lock, dialogTrackersChanged, *dialogTrackers, L"file dialog",
-                 [](const auto& scope) { return std::pair{scope->thread, scope->cleanup.get()}; });
+                 [](const auto& scope) { return std::pair{scope->thread, &scope->cleanup}; });
     const auto idle = [] { return dialogCallbacks == 0; };
     if (!dialogTrackersChanged.wait_for(lock, std::chrono::seconds(2), idle)) {
         Wh_Log(L"Waiting for %u file dialog callbacks", dialogCallbacks);

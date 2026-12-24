@@ -182,6 +182,71 @@ void VerifyLostOwner() {
     Require(DestroyWindow(live), "destroy remaining test window");
 }
 
+void VerifyCleanupDestruction(bool loseHost) {
+    stopping = false;
+    commandUiActive = true;
+    dialogTrackers.emplace();
+    auto create = [] {
+        return CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    };
+    const auto host = create();
+    const auto dialog = create();
+    auto state = TrackCommandWindow(host);
+    auto scope = std::make_shared<DialogScope>(DialogKind::Open, dialog, nullptr, PinStore(L"unused"));
+    Require(state && dialog && scope->cleanup.get(), "create owner and dialog endpoints");
+    dialogTrackers->emplace(dialog, scope);
+    scope->Link();
+    const auto commandEndpoint = state->cleanup.get();
+    const auto dialogEndpoint = scope->cleanup.get();
+    const std::weak_ptr<WindowCommands> weakState = state;
+    const std::weak_ptr<DialogScope> weakScope = scope;
+    state.reset();
+    scope.reset();
+    if (loseHost) {
+        Require(SetWindowSubclass(host, SkipDestroy, 42, 0) && DestroyWindow(host) && DestroyWindow(dialog),
+                "lose both host destruction notifications");
+    }
+    Require(!weakState.expired() && !weakScope.expired(), "registrations still own state");
+    Require(DestroyWindow(commandEndpoint) && DestroyWindow(dialogEndpoint), "destroy private windows");
+    Require(weakState.expired() && weakScope.expired() && !currentDialog && !activeDialogs &&
+            commandWindows.empty() && dialogTrackers->empty(), "release owners when private windows disappear");
+    if (!loseHost) {
+        Require(!CommandsForWindow(host) && DestroyWindow(host) && DestroyWindow(dialog), "remove surviving hosts");
+    }
+    Wh_ModBeforeUninit();
+    Wh_ModUninit();
+    Require(!commandCallbacks && !dialogCallbacks, "drain private window callbacks");
+}
+
+void VerifyRenamedRefresh(const fs::path& root) {
+    stopping = false;
+    const auto folder = root / L"rename";
+    fs::create_directory(folder);
+    const PinStore store(root / L"renamed.json");
+    const ExplorerSelection a{folder, folder / L"A.txt"}, renamed{folder, folder / L"A2.txt"};
+    const ExplorerSelection b{folder, folder / L"B.txt"};
+    for (const auto& file : {a, b}) fs::copy_file(root / L"sample.txt", file.item);
+    Require(indicatorPins.Apply(store, a, PinAction::Pin), "pin before rename");
+    fs::rename(a.item, renamed.item);
+    AttachedPinCommand button(nullptr, false), menu(nullptr, true);
+    const auto action = indicatorPins.Lookup(store, renamed);
+    Require(action == PinAction::Unpin, "resolve pin after rename");
+    for (auto* command : {&button, &menu}) {
+        command->selection = renamed;
+        command->action = action;
+    }
+    // Evict this folder. The next write starts with the old names from disk.
+    for (int i = 0; i < 64; ++i) indicatorPins.Snapshot(store, root / std::to_wstring(i));
+    Require(indicatorPins.Apply(store, b, PinAction::Pin), "pin another file after eviction");
+    for (auto* command : {&button, &menu}) {
+        command->UpdateSelection(renamed, false, true);
+        Require(command->action == PinAction::Unpin && command->needsLookup, "preserve renamed pin on sibling change");
+    }
+    Require(indicatorPins.Apply(store, renamed, *button.action), "first click unpins renamed file");
+    const auto records = store.ReadFolder(folder);
+    Require(records.size() == 1 && records[0].name == L"B.txt", "keep sibling pin");
+}
+
 void VerifyRefresh(const fs::path& folder) {
     stopping = false;
     const PinStore store(folder / L"refresh.json");
@@ -204,6 +269,31 @@ void VerifyRefresh(const fs::path& folder) {
     Require(menu.action == PinAction::Pin, "offer Pin after unpin");
     menu.UpdateSelection(other, false, true);
     Require(!menu.action, "never reuse an action for a different selection");
+}
+
+void VerifyQueuedRefresh(const fs::path& root) {
+    stopping = false;
+    const auto folder = root / L"queued";
+    fs::create_directory(folder);
+    const PinStore store(root / L"queued.json");
+    const ExplorerSelection a{folder, folder / L"A.txt"}, b{folder, folder / L"B.txt"};
+    for (const auto& file : {a, b}) fs::copy_file(root / L"sample.txt", file.item);
+    AttachedPinCommand button(nullptr, false), menu(nullptr, true);
+    for (auto* command : {&button, &menu}) {
+        command->selection = a;
+        command->action = PinAction::Pin;
+    }
+    // Both changes finish before the observing window processes either message.
+    Require(indicatorPins.Apply(store, a, PinAction::Pin) && indicatorPins.Apply(store, b, PinAction::Pin),
+            "queue two pin changes");
+    for (auto* command : {&button, &menu}) {
+        command->UpdateSelection(a, false, true);
+        Require(command->action == PinAction::Unpin, "second pin must not hide first pin");
+    }
+    Require(indicatorPins.Apply(store, a, *menu.action), "first click unpins A after both notifications");
+    Require(indicatorPins.Apply(store, b, PinAction::Unpin), "unpin B before A refresh");
+    button.UpdateSelection(a, false, true);
+    Require(button.action == PinAction::Pin && store.ReadFolder(folder).empty(), "both unpins published");
 }
 
 void VerifyWork(const fs::path& folder) {
@@ -251,6 +341,13 @@ int wmain(int argc, wchar_t** argv) {
     std::puts("PASS nested removal");
     VerifyRefresh(argv[1]);
     std::puts("PASS toolbar and context menu during refresh");
+    VerifyRenamedRefresh(argv[1]);
+    std::puts("PASS renamed selection during sibling refresh after eviction");
+    VerifyQueuedRefresh(argv[1]);
+    std::puts("PASS consecutive pin and unpin changes before refresh");
+    VerifyCleanupDestruction(true);
+    VerifyCleanupDestruction(false);
+    std::puts("PASS private windows destroyed with missing and surviving hosts");
     VerifyWork(argv[1]);
     std::puts("PASS cancellation and write drain");
     VerifyLostOwner();
