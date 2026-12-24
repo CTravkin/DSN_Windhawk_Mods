@@ -11,9 +11,7 @@
 #include <type_traits>
 
 namespace {
-using explorer_item_pins::ApplyPinAction;
 using explorer_item_pins::CaptureSingleSelection;
-using explorer_item_pins::GetPinAction;
 using explorer_item_pins::PinAction;
 using explorer_item_pins::PinStore;
 using explorer_item_pins::CompareViewItems;
@@ -256,6 +254,8 @@ auto Selected(ExplorerView& view, const fs::path& expected) {
     return *selection;
 }
 
+explorer_item_pins::IndicatorPins commandPins;
+
 void VerifyCommands(const fs::path& root) {
     const auto source = root / L"source";
     const auto target = root / L"target";
@@ -271,12 +271,20 @@ void VerifyCommands(const fs::path& root) {
         ExplorerView view(source, 2);
         Require(!CaptureSingleSelection(view.View()), "an empty selection should not target the open folder");
         const auto file = Selected(view, report);
-        Require(GetPinAction(store, file) == PinAction::Pin, "an unpinned selected file should offer Pin");
-        Require(ApplyPinAction(store, file, PinAction::Pin), "the Pin command should persist the selected file");
-        Require(!ApplyPinAction(store, file, PinAction::Pin), "a stale Pin command should remain idempotent");
-        Require(GetPinAction(store, file) == PinAction::Unpin, "a pinned selected file should offer Unpin");
+        Require(commandPins.Lookup(store, file) == PinAction::Pin, "an unpinned selected file should offer Pin");
+        WaitUntil([&] {
+            commandPins.Snapshot(store, source);
+            return commandPins.Cached(report) == false;
+        }, "warm the unpinned menu snapshot");
+        const auto before = commandPins.Snapshot(store, source);
+        Require(commandPins.Apply(store, file, PinAction::Pin), "the Pin command should persist the selected file");
+        const auto pinned = commandPins.Snapshot(store, source);
+        Require(before && before->empty() && pinned && pinned->contains(report.filename().native()),
+                "the first menu snapshot must show Unpin without mutating the previous snapshot");
+        Require(!commandPins.Apply(store, file, PinAction::Pin), "a stale Pin command should remain idempotent");
+        Require(commandPins.Lookup(store, file) == PinAction::Unpin, "a pinned selected file should offer Unpin");
         const auto directory = Selected(view, photos);
-        Require(ApplyPinAction(store, directory, PinAction::Pin), "the Pin command should persist a selected subfolder");
+        Require(commandPins.Apply(store, directory, PinAction::Pin), "the Pin command should persist a selected subfolder");
         Require(store.ReadFolder(source).size() == 2, "both selected items should have persisted pins");
     }
 
@@ -286,11 +294,24 @@ void VerifyCommands(const fs::path& root) {
     {
         ExplorerView view(source, 2);
         const auto file = Selected(view, renamed);
-        Require(GetPinAction(store, file) == PinAction::Unpin, "a renamed selected file should still offer Unpin");
-        Require(ApplyPinAction(store, file, PinAction::Unpin), "Unpin should remove the old record after a rename");
-        Require(!ApplyPinAction(store, file, PinAction::Unpin), "a stale Unpin command should remain idempotent");
+        Require(commandPins.Lookup(store, file) == PinAction::Unpin, "a renamed selected file should still offer Unpin");
+        const auto afterRename = commandPins.Snapshot(store, source);
+        Require(afterRename && *afterRename == explorer_item_pins::PinNames{renamed.filename().native(), photos.filename().native()},
+                "the menu must use the resolved name immediately after a rename");
+        const auto next = source / L"Final.txt";
+        fs::rename(renamed, next);
+        Require(commandPins.Lookup(store, {source, next}) == PinAction::Unpin, "follow a second rename");
+        const auto afterSecondRename = commandPins.Snapshot(store, source);
+        Require(afterSecondRename && *afterSecondRename == explorer_item_pins::PinNames{next.filename().native(), photos.filename().native()},
+                "the menu must discard intermediate names while retaining other pins");
+        fs::rename(next, renamed);
+        Require(commandPins.Apply(store, file, PinAction::Unpin), "Unpin should remove the old record after a rename");
+        const auto unpinned = commandPins.Snapshot(store, source);
+        Require(unpinned && *unpinned == explorer_item_pins::PinNames{photos.filename().native()},
+                "the first menu snapshot must drop both names of a renamed pin and keep the other pin");
+        Require(!commandPins.Apply(store, file, PinAction::Unpin), "a stale Unpin command should remain idempotent");
         Require(store.ReadFolder(source).size() == 1, "unpinning the file should retain the subfolder's pin");
-        Require(ApplyPinAction(store, file, PinAction::Pin), "pin the renamed file again");
+        Require(commandPins.Apply(store, file, PinAction::Pin), "pin the renamed file again");
     }
 
     const auto replacement = source / L"replacement.txt";
@@ -303,14 +324,14 @@ void VerifyCommands(const fs::path& root) {
             ReadPinNames(store.ReadFolder(target), target).empty(), "the view snapshot should retain replacement and exclude a copy and move");
     {
         ExplorerView view(source, 1);
-        Require(GetPinAction(store, Selected(view, renamed)) == PinAction::Unpin,
+        Require(commandPins.Lookup(store, Selected(view, renamed)) == PinAction::Unpin,
                 "the replacement should retain the pin for that name");
     }
     {
         ExplorerView view(target, 2);
-        Require(GetPinAction(store, Selected(view, target / renamed.filename())) == PinAction::Pin,
+        Require(commandPins.Lookup(store, Selected(view, target / renamed.filename())) == PinAction::Pin,
                 "the copy should be unpinned in the destination view");
-        Require(GetPinAction(store, Selected(view, target / photos.filename())) == PinAction::Pin,
+        Require(commandPins.Lookup(store, Selected(view, target / photos.filename())) == PinAction::Pin,
                 "the moved subfolder should be unpinned in the destination view");
     }
 }

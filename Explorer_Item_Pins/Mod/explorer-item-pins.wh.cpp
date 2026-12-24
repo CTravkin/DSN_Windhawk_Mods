@@ -7,7 +7,7 @@
 // @description:de-DE Heftet Dateien und Ordner im Datei-Explorer und in Dialogfeldern an
 // @description:pt-BR Fixa arquivos e pastas no Explorador de Arquivos e nas caixas de diálogo
 // @description:zh-CN 在文件资源管理器和对话框中固定文件和文件夹
-// @version         1.3.26
+// @version         1.3.29
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -19,7 +19,7 @@
 // @architecture    x86-64
 // @compilerOptions -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -luuid -lgdi32 -lcomctl32 -ladvapi32 -ld2d1
 // ==/WindhawkMod==
-// Build: 66
+// Build: 69
 
 // ==WindhawkModReadme==
 /*
@@ -529,15 +529,13 @@ public:
         auto data = ReadFolders(path_);
         auto& entries = data[key];
         const auto match = std::ranges::find(entries, item.name, &Item::name);
+        // The selection was resolved before acquiring the interprocess lock.
+        // A newer pin can now own the same name, including after a rename.
         if (pinned) {
-            if (match == entries.end()) {
-                entries.push_back(item);
-            } else {
-                if (*match == item) return false;
-                *match = item;
-            }
+            if (match != entries.end()) return false;
+            entries.push_back(item);
         } else {
-            if (match == entries.end()) return false;
+            if (match == entries.end() || *match != item) return false;
             entries.erase(match);
             if (entries.empty()) data.erase(key);
         }
@@ -684,11 +682,14 @@ std::optional<ExplorerSelection> CaptureSingleSelection(IFolderView2& view) {
     return ExplorerSelection{std::move(*folderPath), std::move(*item)};
 }
 
+using PinNames = std::set<std::wstring, std::less<>>;
+
 namespace {
 
 struct SelectionPin {
     Item item;
     std::optional<Item> stored;
+    std::shared_ptr<PinNames> resolved{};
 };
 
 // Call off the Explorer UI thread. This reads the store and may scan the folder.
@@ -725,28 +726,23 @@ SelectionPin InspectSelection(const PinStore& store, const ExplorerSelection& se
     if (selectedIndex) {
         const auto matches = ResolvePins(pins, entries);
         const auto match = std::ranges::find(matches, selectedIndex);
-        if (match != matches.end()) {
-            return {std::move(item), pins[static_cast<size_t>(match - matches.begin())]};
+        SelectionPin result{std::move(item), std::nullopt};
+        if (match != matches.end()) result.stored = pins[static_cast<size_t>(match - matches.begin())];
+        if (possibleRename) {
+            // We already scanned the folder. Keep all resolved names so that
+            // A -> B -> C cannot leave the intermediate B in the menu cache.
+            result.resolved = std::make_shared<PinNames>();
+            for (const auto& index : matches) {
+                if (index) result.resolved->insert(std::move(entries[*index].name));
+            }
         }
+        return result;
     }
     return {std::move(item), std::nullopt};
 }
 
 }  // namespace
 
-PinAction GetPinAction(const PinStore& store, const ExplorerSelection& selection) {
-    return InspectSelection(store, selection, false).stored ? PinAction::Unpin : PinAction::Pin;
-}
-
-bool ApplyPinAction(const PinStore& store, const ExplorerSelection& selection, PinAction action) {
-    const auto current = InspectSelection(store, selection, action == PinAction::Pin);
-    if (action == PinAction::Unpin) {
-        return current.stored && store.SetPinned(selection.folder, *current.stored, false);
-    }
-    return !current.stored && store.SetPinned(selection.folder, current.item, true);
-}
-
-using PinNames = std::set<std::wstring, std::less<>>;
 using PinNamesSnapshot = std::shared_ptr<const PinNames>;
 using FindFolderPins = PinNamesSnapshot (*)(const fs::path&);
 using IsPinFolder = bool (*)(IUnknown&);
@@ -1407,13 +1403,7 @@ public:
             const auto entry = FindEntry(folder);
             if (!entry) return {};
             entry->lastUsed = ++sequence_;
-            if (!entry->names) {
-                if (const auto records = store.CachedFolder(folder)) {
-                    auto names = std::make_shared<PinNames>();
-                    for (const auto& record : *records) names->insert(record.name);
-                    entry->names = std::move(names);
-                }
-            }
+            if (!entry->names) entry->names = StoredNames(store, folder);
             names = entry->names;
             if (!entry->request && entry->expires <= now) {
                 if (pending_ < 4) {
@@ -1454,6 +1444,47 @@ public:
         return names && names->contains(item.filename().native());
     }
 
+    PinAction Lookup(const PinStore& store, const ExplorerSelection& selection) {
+        const auto revision = revision_.load();
+        auto current = InspectSelection(store, selection, false);
+        const auto name = selection.item.filename().native();
+        const auto folder = FolderKey(selection.folder);
+        // A selection lookup can identify a renamed pin before the next folder
+        // scan. Share that answer with the classic menu, unless a write won.
+        const bool pinned = current.stored.has_value();
+        const auto action = pinned ? PinAction::Unpin : PinAction::Pin;
+        const std::scoped_lock lock(mutex_);
+        const auto found = folders_.find(folder);
+        if (found != folders_.end() && found->second.revision > revision) return action;
+        const auto names = found != folders_.end() ? found->second.names : nullptr;
+        const bool renamed = pinned && current.stored->name != name && (!names || names->contains(current.stored->name));
+        if (renamed || (names && names->contains(name) != pinned) ||
+            (current.resolved && (!names || *names != *current.resolved))) {
+            Publish(store, folder, name, current, pinned);
+        }
+        return action;
+    }
+
+    bool Apply(const PinStore& store, const ExplorerSelection& selection, PinAction action) {
+        const bool pin = action == PinAction::Pin;
+        const auto revision = revision_.load();
+        auto current = InspectSelection(store, selection, pin);
+        if (current.stored.has_value() == pin) return false;
+        const auto& record = pin ? current.item : *current.stored;
+        const auto folder = FolderKey(selection.folder);
+        const auto name = selection.item.filename().native();
+
+        // Keep local commits and their publication in order. Never hold the
+        // snapshot lock during file I/O or the interprocess lock wait.
+        const std::scoped_lock writer(writeMutex_);
+        if (!store.SetPinned(selection.folder, record, pin)) return false;
+        const std::scoped_lock lock(mutex_);
+        const auto found = folders_.find(folder);
+        if (found != folders_.end() && found->second.revision > revision) current.resolved.reset();
+        Publish(store, folder, name, current, pin);
+        return true;
+    }
+
     void Invalidate(const fs::path& parent) {
         const std::scoped_lock lock(mutex_);
         const auto found = folders_.find(FolderKey(parent));
@@ -1464,6 +1495,35 @@ public:
     }
 
 private:
+    // Called with mutex_ held. Keep existing snapshots immutable and reject
+    // any background folder read started before the selected item was resolved.
+    void Publish(const PinStore& store, const std::wstring& folder, const std::wstring& name,
+                 SelectionPin& current, bool pinned) {
+        auto* entry = FindEntry(folder);
+        if (!entry) return;
+        auto names = std::move(current.resolved);
+        if (!names) names = entry->names ? std::make_shared<PinNames>(*entry->names) : StoredNames(store, folder);
+        if (!names) names = std::make_shared<PinNames>();
+        if (current.stored) names->erase(current.stored->name);
+        if (pinned) names->insert(name);
+        else names->erase(name);
+        entry->names = std::move(names);
+        entry->revision = ++revision_;
+        entry->lastUsed = ++sequence_;
+        entry->resolved.reset();
+        entry->refreshPending = true;
+        entry->expires = 0;
+        entry->request = 0;
+    }
+
+    static std::shared_ptr<PinNames> StoredNames(const PinStore& store, const std::wstring& folder) {
+        const auto records = store.CachedFolder(folder);
+        if (!records) return {};
+        auto names = std::make_shared<PinNames>();
+        for (const auto& record : *records) names->insert(record.name);
+        return names;
+    }
+
     // A provisional name can also disappear because another process unpinned
     // an existing file, or because a name lookup failed. Refresh in both cases.
     static bool IsMissingNamesOnly(const fs::path& parent, const PinNames& before, const PinNames& after) {
@@ -1549,7 +1609,9 @@ private:
         ULONGLONG expires = 0;
         uint64_t request = 0;
         uint64_t lastUsed = 0;
+        uint64_t revision = 0;
         bool ready = false;
+        bool refreshPending = false;
     };
 
     Entry* FindEntry(const std::wstring& folder) {
@@ -1591,7 +1653,10 @@ private:
         if (resolved) {
             const bool changed = SetNames(entry, resolved->names);
             entry.resolved = std::move(resolved);
-            return {changed && !onlyMissingNamesRemoved, retryWaiting};
+            // An early menu snapshot may already match the final result, but
+            // views drawn before it was published still need the refresh.
+            const bool published = std::exchange(entry.refreshPending, false);
+            return {published || (changed && !onlyMissingNamesRemoved), retryWaiting};
         }
         entry.request = 0;
         entry.expires = GetTickCount64() + 1000;
@@ -1599,6 +1664,8 @@ private:
         return {false, retryWaiting};
     }
 
+    std::mutex writeMutex_;
+    std::atomic<uint64_t> revision_{};
     std::mutex mutex_;
     std::map<std::wstring, Entry, FolderLess> folders_;
     uint64_t sequence_ = 0;
@@ -2169,7 +2236,7 @@ bool contextCommandEnabled = false;
 bool toolbarCommandEnabled = false;
 std::mutex commandHooksMutex;
 std::mutex commandWindowsMutex;
-std::set<HWND> commandWindows;
+std::map<HWND, fs::path> commandWindows;
 
 UINT CommandUiMessage() {
     static const UINT message = RegisterWindowMessageW(L"Windhawk_ExplorerItemPins_CommandUi");
@@ -2180,6 +2247,18 @@ enum class CommandUiOperation : WPARAM { Update, Remove, CancelClassicMenu, Refr
 
 void PostCommandUpdate(HWND window, CommandUiOperation operation = CommandUiOperation::Update) {
     PostMessageW(window, CommandUiMessage(), static_cast<WPARAM>(operation), 0);
+}
+
+void NotifyPinChange(const fs::path& folder, HWND pendingWriter = nullptr) {
+    SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, folder.c_str(), nullptr);
+    // The writer refreshes on completion. Other views can retain their selection
+    // across a shell reorder, so a selection-change event alone is insufficient.
+    const std::scoped_lock lock(commandWindowsMutex);
+    for (const auto& [window, selectedFolder] : commandWindows) {
+        if (window != pendingWriter && CompareNames(folder.native(), selectedFolder.native()) == CSTR_EQUAL) {
+            PostCommandUpdate(window, CommandUiOperation::RefreshToolbar);
+        }
+    }
 }
 
 struct ViewSelectionEvents : winrt::implements<ViewSelectionEvents, DShellFolderViewEvents> {
@@ -2281,7 +2360,7 @@ struct AttachedPinCommand {
             result->target = *target;
             if (QueueModuleWork([store = *nativePinStore, result, owner = window] {
                     if (!commandUiActive) return;
-                    try { result->action = GetPinAction(store, result->target); } catch (...) {}
+                    try { result->action = indicatorPins.Lookup(store, result->target); } catch (...) {}
                     result->finished.store(true, std::memory_order_release);
                     PostCommandUpdate(owner);
                 })) {
@@ -2399,12 +2478,8 @@ struct WindowCommands {
         operation->target = *current;
         if (!QueueModuleWork([store = *nativePinStore, operation, owner = window, action = *command.action] {
                 if (!commandUiActive) return;
-                try { operation->changed = ApplyPinAction(store, operation->target, action); } catch (...) {}
-                if (operation->changed) {
-                    indicatorPins.Invalidate(operation->target.folder);
-                    SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
-                                   operation->target.folder.c_str(), nullptr);
-                }
+                try { operation->changed = indicatorPins.Apply(store, operation->target, action); } catch (...) {}
+                if (operation->changed) NotifyPinChange(operation->target.folder, owner);
                 operation->finished.store(true, std::memory_order_release);
                 PostCommandUpdate(owner);
             })) return;
@@ -2512,7 +2587,7 @@ struct WindowCommands {
         if (toolbarCommand) toolbarCommand->UpdateSelection(selection, write != nullptr, refresh);
     }
 
-    void UpdateContext(const std::optional<ExplorerSelection>& selection) {
+    void UpdateContext(const std::optional<ExplorerSelection>& selection, bool refresh) {
         if (contextCommand) {
             const auto popup = contextPopup.get();
             if (!popup || !popup.IsOpen()) RemoveContext();
@@ -2537,7 +2612,7 @@ struct WindowCommands {
         }
         if (contextCommand) {
             const auto& target = contextCommand->selection;
-            contextCommand->UpdateSelection(target ? target : selection, write != nullptr);
+            contextCommand->UpdateSelection(target ? target : selection, write != nullptr, refresh);
         }
     }
 
@@ -2551,8 +2626,15 @@ struct WindowCommands {
         const auto view = ActiveShellView(window);
         if (toolbar.get()) ObserveSelection(view);
         const auto selection = ViewSelection(view);
+        {
+            const std::scoped_lock lock(commandWindowsMutex);
+            if (const auto it = commandWindows.find(window); it != commandWindows.end()) {
+                if (!selection) it->second.clear();
+                else if (it->second != selection->folder) it->second = selection->folder;
+            }
+        }
         if (toolbarCommandEnabled) UpdateToolbar(selection, refresh);
-        if (contextCommandEnabled) UpdateContext(selection);
+        if (contextCommandEnabled) UpdateContext(selection, refresh);
     } catch (...) {}
 
     void Close() noexcept {
@@ -2584,6 +2666,9 @@ LRESULT CALLBACK CommandWindowSubclass(HWND window, UINT message, WPARAM wp, LPA
         state->Update(wp == static_cast<WPARAM>(CommandUiOperation::RefreshToolbar));
         return TRUE;
     } else if (message == WM_ACTIVATE && LOWORD(wp) != WA_INACTIVE) {
+        // Recheck changes made in other processes without disabling the
+        // current button between mouse-down and mouse-up on activation.
+        if (state->toolbarCommand && state->toolbarCommand->selection) state->toolbarCommand->needsLookup = true;
         PostCommandUpdate(window);
     }
     return DefSubclassProc(window, message, wp, lp);
@@ -2596,7 +2681,7 @@ std::shared_ptr<WindowCommands> TrackCommandWindow(HWND window) {
     auto data = std::make_unique<std::shared_ptr<WindowCommands>>(state);
     const std::scoped_lock lock(commandWindowsMutex);
     if (!commandUiActive) return {};
-    if (!commandWindows.insert(window).second) return {};
+    if (!commandWindows.try_emplace(window).second) return {};
     if (!SetPropW(window, commandWindowProperty, data.get()) ||
         !SetWindowSubclass(window, CommandWindowSubclass, commandSubclassId, reinterpret_cast<DWORD_PTR>(data.get()))) {
         RemovePropW(window, commandWindowProperty);
@@ -2787,7 +2872,7 @@ void StopNativeCommands() noexcept {
         {
             const std::scoped_lock lock(commandWindowsMutex);
             if (commandWindows.empty()) break;
-            window = *commandWindows.begin();
+            window = commandWindows.begin()->first;
         }
         SendMessageW(window, CommandUiMessage(), static_cast<WPARAM>(CommandUiOperation::Remove), 0);
         const std::scoped_lock lock(commandWindowsMutex);
@@ -3475,11 +3560,11 @@ UINT ShowClassicMenuHook(HMENU menu, HWND owner, POINT point, bool first, bool s
     try {
         QueueModuleWork([store = *nativePinStore, selection = std::move(*selection), action, explorerWindow] {
             try {
-                if (!ApplyPinAction(store, selection, action)) return;
-                indicatorPins.Invalidate(selection.folder);
-                SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, selection.folder.c_str(), nullptr);
-                // Classic menu writes bypass WindowCommands::write and can leave the selection unchanged.
-                if (explorerWindow) PostCommandUpdate(explorerWindow, CommandUiOperation::RefreshToolbar);
+                if (indicatorPins.Apply(store, selection, action)) {
+                    NotifyPinChange(selection.folder);
+                } else if (explorerWindow) {
+                    PostCommandUpdate(explorerWindow, CommandUiOperation::RefreshToolbar);
+                }
             } catch (...) {}
         });
     } catch (...) {}
