@@ -19,7 +19,7 @@ void Pump() {
     Sleep(1);
 }
 
-enum class Scenario { Normal, Busy, Intercept, Dialog, Menu };
+enum class Scenario { Normal, Busy, Intercept, Detached, Dialog, Menu };
 Scenario scenario;
 unsigned intercepted, retries;
 
@@ -32,6 +32,7 @@ LRESULT CALLBACK Filter(HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PT
             return TRUE;  // A later subclass claims success without forwarding the request.
         }
         if (message == WM_NULL) ++retries;
+        if (scenario == Scenario::Detached) return TRUE;
         if (scenario == Scenario::Dialog) return FileDialogProcHook<0>(window, message, wp, lp);
         if (scenario == Scenario::Menu)
             return ClassicMenuOwnerSubclass(window, message, wp, lp, reinterpret_cast<UINT_PTR>(currentClassicMenu), 0);
@@ -58,6 +59,8 @@ void VerifyWindow(Scenario test) {
         state = TrackCommandWindow(window);
         Require(state && CommandsForWindow(window) == state, "track command window");
     }
+    if (test == Scenario::Detached)
+        Require(RemoveWindowSubclass(window, CommandWindowSubclass, commandSubclassId), "remove host subclass early");
     Require(SetWindowSubclass(window, Filter, 42, 0), "install test filter");
 
     std::atomic_bool done{};
@@ -92,9 +95,8 @@ void VerifyWindow(Scenario test) {
         while (!done) Pump();
         worker.join();
     }
-    if (test == Scenario::Intercept || test == Scenario::Dialog || test == Scenario::Menu)
+    if (test != Scenario::Normal && test != Scenario::Busy)
         Require(intercepted && retries, "retry a swallowed message via an independent route");
-    Require(!retained, "a responsive owner must not retain the DLL");
     if (state) Require(state->closing && !CommandsForWindow(window) && commandWindows.empty(), "detach commands");
     if (dialog) Require(dialog->stopped && !currentDialog && !dialogCallbacks, "unlink dialog on owner thread");
     Require(RemoveWindowSubclass(window, Filter, 42) && DestroyWindow(window), "destroy hidden window");
@@ -127,8 +129,13 @@ void VerifyNestedRemoval() {
     Require(SendMessageW(window, WM_APP + 1, reinterpret_cast<WPARAM>(&worker), reinterpret_cast<LPARAM>(&done)),
             "run nested removal");
     worker.join();
-    Require(done && !retained && !commandCallbacks && !CommandsForWindow(window), "drain outer callback");
+    Require(done && !commandCallbacks && !CommandsForWindow(window), "drain outer callback");
     Require(RemoveWindowSubclass(window, ModalLoop, 1) && DestroyWindow(window), "destroy nested test window");
+}
+
+LRESULT CALLBACK SkipDestroy(HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (message == WM_NCDESTROY) return 0;
+    return DefSubclassProc(window, message, wp, lp);
 }
 
 void VerifyLostOwner() {
@@ -151,12 +158,52 @@ void VerifyLostOwner() {
     Require(!scope->stopped && dialogTrackers->contains(lost), "preserve the original dialog on foreign cleanup");
     std::puts("PASS wrong-thread dialog messages");
     Require(DestroyWindow(lost) && !IsWindow(lost), "simulate missing dialog WM_NCDESTROY");
-    Wh_ModBeforeUninit();
-    Wh_ModUninit();
-    Require(retained && dialogTrackers && dialogTrackers->contains(lost) && currentDialog == scope.get(),
-            "retain orphaned dialog state with its code");
-    Require(state->closing && !CommandsForWindow(live) && !Wh_ModInit(), "clean live owner and reject stale restart");
+    const auto otherWindow = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    auto orphan = TrackCommandWindow(otherWindow);
+    Require(orphan && SetWindowSubclass(otherWindow, SkipDestroy, 42, 0), "intercept command window destruction");
+    const DWORD ownerThread = GetCurrentThreadId();
+    bool releasedOnOwner = false;
+    orphan->write = std::shared_ptr<PinWrite>(new PinWrite{}, [&](PinWrite* item) {
+        releasedOnOwner = GetCurrentThreadId() == ownerThread;
+        delete item;
+    });
+    Require(DestroyWindow(otherWindow) && !orphan->closing, "skip command WM_NCDESTROY");
+    std::atomic_bool done{};
+    std::thread worker([&] {
+        Wh_ModBeforeUninit();
+        Wh_ModUninit();
+        done = true;
+    });
+    while (!done) Pump();
+    worker.join();
+    Require(!dialogTrackers && !currentDialog && scope->stopped && !activeDialogs, "unlink orphaned dialog");
+    Require(orphan->closing && releasedOnOwner && commandWindows.empty(), "release lost window on its own thread");
+    Require(state->closing && !CommandsForWindow(live), "clean live owner");
     Require(DestroyWindow(live), "destroy remaining test window");
+}
+
+void VerifyRefresh(const fs::path& folder) {
+    stopping = false;
+    const PinStore store(folder / L"refresh.json");
+    const ExplorerSelection file{folder, folder / L"sample.txt"};
+    const ExplorerSelection other{folder, folder / L"unrelated.txt"};
+    AttachedPinCommand button(nullptr, false), menu(nullptr, true);
+    for (auto* command : {&button, &menu}) {
+        command->selection = file;
+        command->action = PinAction::Pin;
+        command->UpdateSelection(file, false, true);
+        Require(command->action == PinAction::Pin && command->needsLookup, "keep action while awaiting refresh");
+    }
+    Require(indicatorPins.Apply(store, file, PinAction::Pin), "pin from the other window");
+    for (auto* command : {&button, &menu}) {
+        command->UpdateSelection(file, false, true);
+        Require(command->action == PinAction::Unpin, "offer the new action during refresh");
+    }
+    Require(indicatorPins.Apply(store, file, *button.action), "first click reverses the other window's pin");
+    menu.UpdateSelection(file, false, true);
+    Require(menu.action == PinAction::Pin, "offer Pin after unpin");
+    menu.UpdateSelection(other, false, true);
+    Require(!menu.action, "never reuse an action for a different selection");
 }
 
 void VerifyWork(const fs::path& folder) {
@@ -195,12 +242,15 @@ void VerifyWork(const fs::path& folder) {
 int wmain(int argc, wchar_t** argv) {
     Require(argc == 2 && SUCCEEDED(RoInitialize(RO_INIT_SINGLETHREADED)), "initialize test apartment");
     std::thread([] { Sleep(20000); Require(false, "unload watchdog expired"); }).detach();
-    for (auto scenario : {Scenario::Normal, Scenario::Busy, Scenario::Intercept, Scenario::Dialog, Scenario::Menu}) {
+    for (auto scenario : {Scenario::Normal, Scenario::Busy, Scenario::Intercept,
+                          Scenario::Detached, Scenario::Dialog, Scenario::Menu}) {
         VerifyWindow(scenario);
-        std::printf("PASS %s\n", std::array{"normal", "busy", "intercepted", "dialog", "menu"}[int(scenario)]);
+        std::printf("PASS %s\n", std::array{"normal", "busy", "intercepted", "detached", "dialog", "menu"}[int(scenario)]);
     }
     VerifyNestedRemoval();
     std::puts("PASS nested removal");
+    VerifyRefresh(argv[1]);
+    std::puts("PASS toolbar and context menu during refresh");
     VerifyWork(argv[1]);
     std::puts("PASS cancellation and write drain");
     VerifyLostOwner();
