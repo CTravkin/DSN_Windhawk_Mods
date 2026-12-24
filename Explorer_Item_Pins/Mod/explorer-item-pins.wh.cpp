@@ -7,7 +7,7 @@
 // @description:de-DE Heftet Dateien und Ordner im Datei-Explorer und in Dialogfeldern an
 // @description:pt-BR Fixa arquivos e pastas no Explorador de Arquivos e nas caixas de diálogo
 // @description:zh-CN 在文件资源管理器和对话框中固定文件和文件夹
-// @version         1.3.35
+// @version         1.3.36
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -20,7 +20,7 @@
 // @architecture    x86-64
 // @compilerOptions -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -luuid -lgdi32 -lcomctl32 -ladvapi32 -ld2d1
 // ==/WindhawkMod==
-// Build: 75
+// Build: 76
 
 // ==WindhawkModReadme==
 /*
@@ -1516,16 +1516,6 @@ public:
         if (found != folders_.end() && found->second.revision > revision) current.resolved.reset();
         Publish(store, folder, name, current, pin);
         return true;
-    }
-
-    void Invalidate(const fs::path& parent) {
-        const std::scoped_lock lock(mutex_);
-        const auto found = folders_.find(FolderKey(parent));
-        if (found != folders_.end()) {
-            found->second.expires = 0;
-            found->second.request = 0;
-            found->second.pendingNames.clear();
-        }
     }
 
 private:

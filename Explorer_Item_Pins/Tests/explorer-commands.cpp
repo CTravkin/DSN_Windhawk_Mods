@@ -346,8 +346,14 @@ explorer_item_pins::PinNamesSnapshot TestFolderPins(const fs::path& folder) {
     return orderingPins.Snapshot(*orderingStore, folder);
 }
 
+void RequestFolderRefresh(const fs::path& folder) {
+    // External changes become visible on the next lookup after the snapshot expires.
+    WaitUntil([&] { return !orderingPins.Cached(folder / L"probe").has_value(); }, "expire the folder snapshot");
+    TestFolderPins(folder);
+}
+
 void WaitForFolderPins(const fs::path& folder, const explorer_item_pins::PinNames& expected) {
-    orderingPins.Invalidate(folder);
+    RequestFolderRefresh(folder);
     WaitUntil([&] {
         const auto names = TestFolderPins(folder);
         return names && *names == expected && orderingPins.Cached(folder / L"probe").has_value();
@@ -396,8 +402,7 @@ void VerifyFolderSnapshots(const fs::path& root) {
     WaitForFolderPins(folder, {renamedAgain.filename().native()});
     fs::rename(renamedAgain, renamed);
     fs::last_write_time(folder, sameTime + std::chrono::seconds(2));
-    orderingPins.Invalidate(folder);
-    TestFolderPins(folder);
+    RequestFolderRefresh(folder);
     std::optional<bool> pinnedAfterChange;
     WaitUntil([&] {
         pinnedAfterChange = orderingPins.Cached(renamed);
@@ -427,8 +432,7 @@ void VerifyFolderSnapshots(const fs::path& root) {
 
     fs::rename(heldPin, returnedPin);
     fs::last_write_time(busyFolder, busyTime + std::chrono::seconds(2));
-    orderingPins.Invalidate(busyFolder);
-    TestFolderPins(busyFolder);
+    RequestFolderRefresh(busyFolder);
     WaitUntil([&] { return orderingPins.Cached(returnedPin).has_value(); }, "refresh the busy folder snapshot");
     Require(orderingPins.Cached(returnedPin) == false,
             "avoid an immediate third full scan after repeated misses even if the folder timestamp changes");
@@ -444,8 +448,7 @@ void VerifyFolderSnapshots(const fs::path& root) {
     const auto movedAgain = busyFolder / L"Renamed again.txt";
     fs::rename(returnedPin, movedAgain);
     fs::last_write_time(busyFolder, aliasTime + std::chrono::seconds(2));
-    orderingPins.Invalidate(busyFolder);
-    TestFolderPins(busyFolder);
+    RequestFolderRefresh(busyFolder);
     std::optional<bool> pinnedAfterSecondRename;
     WaitUntil([&] {
         pinnedAfterSecondRename = orderingPins.Cached(movedAgain);
@@ -1114,8 +1117,7 @@ void VerifyIndicator(const fs::path& root) {
     Require(paintScopeMatchesCaller, "match the previous indicator call site for every renderer call");
     DeleteObject(surface);
     DeleteDC(dc);
-    Require(store.SetPinned(folder, explorer_item_pins::ReadItem(bitmap), false), "remove the thumbnail's fixture pin");
-    indicatorFixture.Invalidate(folder);
+    Require(indicatorFixture.Apply(store, {folder, bitmap}, PinAction::Unpin), "unpin the thumbnail");
     Require(!indicatorFixture.Cached(bitmap), "invalidate the cached action after a pin change");
     WaitUntil([&] { return !indicatorFixture.Contains(store, bitmap); }, "apply a changed indicator snapshot");
     Require(indicatorFixture.Contains(store, folder / L"Pinned folder"), "preserve the other indicators after a change");
