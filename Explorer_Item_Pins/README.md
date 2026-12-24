@@ -62,6 +62,9 @@ Run the tests from this mod directory on Windows with PowerShell and the compile
 ```powershell
 pwsh -NoProfile -File .\Tests\Test-PinStore.ps1
 pwsh -NoProfile -File .\Tests\Test-ExplorerCommands.ps1
+pwsh -NoProfile -File .\Tests\Test-Unload.ps1
 ```
 
 The tests cover storage, concurrent access, pin operations, sorting, grouping, and indicator rendering in a native Explorer view hosted in the test process.
+
+The unload test uses hidden windows to simulate delayed or intercepted messages, nested callbacks, and a destroyed window. It also checks that shutdown cancels background scans and completes pending pin writes.
