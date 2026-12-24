@@ -7,7 +7,7 @@
 // @description:de-DE Heftet Dateien und Ordner im Datei-Explorer und in Dialogfeldern an
 // @description:pt-BR Fixa arquivos e pastas no Explorador de Arquivos e nas caixas de diálogo
 // @description:zh-CN 在文件资源管理器和对话框中固定文件和文件夹
-// @version         1.3.25
+// @version         1.3.26
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -19,7 +19,7 @@
 // @architecture    x86-64
 // @compilerOptions -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -luuid -lgdi32 -lcomctl32 -ladvapi32 -ld2d1
 // ==/WindhawkMod==
-// Build: 65
+// Build: 66
 
 // ==WindhawkModReadme==
 /*
@@ -2176,10 +2176,10 @@ UINT CommandUiMessage() {
     return message;
 }
 
-enum class CommandUiOperation : WPARAM { Update, Remove, CancelClassicMenu };
+enum class CommandUiOperation : WPARAM { Update, Remove, CancelClassicMenu, RefreshToolbar };
 
-void PostCommandUpdate(HWND window) {
-    PostMessageW(window, CommandUiMessage(), static_cast<WPARAM>(CommandUiOperation::Update), 0);
+void PostCommandUpdate(HWND window, CommandUiOperation operation = CommandUiOperation::Update) {
+    PostMessageW(window, CommandUiMessage(), static_cast<WPARAM>(operation), 0);
 }
 
 struct ViewSelectionEvents : winrt::implements<ViewSelectionEvents, DShellFolderViewEvents> {
@@ -2581,7 +2581,7 @@ LRESULT CALLBACK CommandWindowSubclass(HWND window, UINT message, WPARAM wp, LPA
         }
         if (message != WM_NCDESTROY) return TRUE;
     } else if (message == CommandUiMessage()) {
-        state->Update();
+        state->Update(wp == static_cast<WPARAM>(CommandUiOperation::RefreshToolbar));
         return TRUE;
     } else if (message == WM_ACTIVATE && LOWORD(wp) != WA_INACTIVE) {
         PostCommandUpdate(window);
@@ -3478,7 +3478,8 @@ UINT ShowClassicMenuHook(HMENU menu, HWND owner, POINT point, bool first, bool s
                 if (!ApplyPinAction(store, selection, action)) return;
                 indicatorPins.Invalidate(selection.folder);
                 SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, selection.folder.c_str(), nullptr);
-                if (explorerWindow) PostCommandUpdate(explorerWindow);
+                // Classic menu writes bypass WindowCommands::write and can leave the selection unchanged.
+                if (explorerWindow) PostCommandUpdate(explorerWindow, CommandUiOperation::RefreshToolbar);
             } catch (...) {}
         });
     } catch (...) {}
