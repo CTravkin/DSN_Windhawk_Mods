@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.5.2
+// @version         2.5.3
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 73
+// Build: 74
 
 // ==WindhawkModReadme==
 /*
@@ -2070,6 +2070,10 @@ void AddMenuKeyRow(MenuSession& active, C::MenuFlyoutItemBase const& element,
                 auto const& row = owner->keyRows[index];
                 if (row.parent) {
                     RememberSubmenuRoot(owner->submenus, row.element.XamlRoot());
+                    // Opening a XAML popup can reset the stationary pointer to an arrow.
+                    // Only restore a cursor still owned by this submenu's active label.
+                    if (owner->cursorElement == row.parent && GetCursor() != owner->commandCursor)
+                        SetCursor(owner->commandCursor);
                     for (auto const& sub : owner->rows) {
                         if (sub->split == row.element && !sub->layout && !AttachPointerEvents(*sub)) {
                             Wh_Log(L"Incompatible nested Win+X template");
