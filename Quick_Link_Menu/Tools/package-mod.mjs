@@ -226,7 +226,7 @@ labels(settings, '      ', '$description', [
 ]);
 ruleField('separator', false, ['Separator', 'Разделитель', 'Separador', 'Trennlinie', 'Separador', '分隔线'], null, [
   'Adds a separator before the command if there isn’t one already',
-  'Устанавливается перед командой, если там нет другого разделителя',
+  'Устанавливается перед командой, если в этом месте нет разделителя',
   'Se añade antes del comando si no hay otro separador',
   'Wird vor dem Befehl eingefügt, wenn dort noch keine Trennlinie vorhanden ist',
   'Adiciona um separador antes do comando se ainda não houver um',

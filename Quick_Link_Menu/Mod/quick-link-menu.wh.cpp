@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.0.4
+// @version         2.0.5
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite
 // ==/WindhawkMod==
-// Build: 56
+// Build: 57
 
 // ==WindhawkModReadme==
 /*
@@ -2772,7 +2772,7 @@ and Terminal and power actions under **Command settings**.
       $name:pt-BR: "Separador"
       $name:zh-CN: "分隔线"
       $description: "Adds a separator before the command if there isn’t one already"
-      $description:ru-RU: "Устанавливается перед командой, если там нет другого разделителя"
+      $description:ru-RU: "Устанавливается перед командой, если в этом месте нет разделителя"
       $description:es-ES: "Se añade antes del comando si no hay otro separador"
       $description:de-DE: "Wird vor dem Befehl eingefügt, wenn dort noch keine Trennlinie vorhanden ist"
       $description:pt-BR: "Adiciona um separador antes do comando se ainda não houver um"
