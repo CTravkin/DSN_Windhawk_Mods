@@ -51,13 +51,31 @@ std::wstring Host(std::wstring_view path) {
 std::wstring Fallback(std::wstring_view path, std::wstring_view id) {
     if (auto name = Host(path); !name.empty()) return name;
     if (!id.empty()) return std::wstring(id);
-    if (auto scheme = Scheme(path); !scheme.empty()) return std::wstring(scheme);
+    if (auto scheme = Scheme(path); !scheme.empty()) {
+        if (Equal(scheme, L"ms-settings") && path.size() > scheme.size() + 1)
+            return std::wstring(path.substr(scheme.size() + 1));
+        return std::wstring(scheme);
+    }
     while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/')) path.remove_suffix(1);
     const auto file = path.substr(path.find_last_of(L"\\/") + 1);
     if (file.empty()) return std::wstring(path);
     const auto dot = file.rfind(L'.');
-    if (dot != file.npos && dot && Equal(file.substr(dot), L".exe")) return std::wstring(file.substr(0, dot));
+    if (dot != file.npos && dot && (Equal(file.substr(dot), L".exe") || Equal(file.substr(dot), L".msc"))) return std::wstring(file.substr(0, dot));
     return std::wstring(file);
+}
+
+int RowIndex(std::wstring_view field) {
+    constexpr std::wstring_view prefix = L"additional[";
+    if (!field.starts_with(prefix)) return -1;
+    field.remove_prefix(prefix.size());
+    int index = 0;
+    for (size_t i = 0; i < field.size(); ++i) {
+        if (field[i] == L']' && i && field.substr(i).starts_with(L"].")) return index;
+        const int digit = field[i] - L'0';
+        if (digit < 0 || digit > 9 || index > (INT_MAX - digit) / 10) return -1;
+        index = index * 10 + digit;
+    }
+    return -1;
 }
 
 struct Command {

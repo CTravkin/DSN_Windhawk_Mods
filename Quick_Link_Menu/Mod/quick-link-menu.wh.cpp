@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.2.0
+// @version         2.2.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion
 // ==/WindhawkMod==
-// Build: 64
+// Build: 65
 
 // ==WindhawkModReadme==
 /*
@@ -4397,13 +4397,31 @@ std::wstring Host(std::wstring_view path) {
 std::wstring Fallback(std::wstring_view path, std::wstring_view id) {
     if (auto name = Host(path); !name.empty()) return name;
     if (!id.empty()) return std::wstring(id);
-    if (auto scheme = Scheme(path); !scheme.empty()) return std::wstring(scheme);
+    if (auto scheme = Scheme(path); !scheme.empty()) {
+        if (Equal(scheme, L"ms-settings") && path.size() > scheme.size() + 1)
+            return std::wstring(path.substr(scheme.size() + 1));
+        return std::wstring(scheme);
+    }
     while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/')) path.remove_suffix(1);
     const auto file = path.substr(path.find_last_of(L"\\/") + 1);
     if (file.empty()) return std::wstring(path);
     const auto dot = file.rfind(L'.');
-    if (dot != file.npos && dot && Equal(file.substr(dot), L".exe")) return std::wstring(file.substr(0, dot));
+    if (dot != file.npos && dot && (Equal(file.substr(dot), L".exe") || Equal(file.substr(dot), L".msc"))) return std::wstring(file.substr(0, dot));
     return std::wstring(file);
+}
+
+int RowIndex(std::wstring_view field) {
+    constexpr std::wstring_view prefix = L"additional[";
+    if (!field.starts_with(prefix)) return -1;
+    field.remove_prefix(prefix.size());
+    int index = 0;
+    for (size_t i = 0; i < field.size(); ++i) {
+        if (field[i] == L']' && i && field.substr(i).starts_with(L"].")) return index;
+        const int digit = field[i] - L'0';
+        if (digit < 0 || digit > 9 || index > (INT_MAX - digit) / 10) return -1;
+        index = index * 10 + digit;
+    }
+    return -1;
 }
 
 struct Command {
@@ -4596,37 +4614,61 @@ void OnRow(RowInteraction* row, Function&& function) noexcept {
     }
 }
 
-// The engine returns "" for both missing strings and empty rows. On
-// installed Windhawk use the last stored row, including gaps. Portable
-// profiles without a registry key get a lookahead across blank entries.
-int LastAdditionalRow() {
-    const std::wstring path = std::wstring(L"SOFTWARE\\Windhawk\\Engine\\Mods\\") + WH_MOD_ID + L"\\Settings";
-    HKEY key{};
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS)
-        return -1;
-    int last = -1;
-    for (DWORD index = 0;; ++index) {
-        wchar_t field[256]{};
-        DWORD length = ARRAYSIZE(field);
-        const auto result = RegEnumValueW(key, index, field, &length, nullptr, nullptr, nullptr, nullptr);
-        if (result == ERROR_MORE_DATA) continue;
-        if (result != ERROR_SUCCESS) break;
-        constexpr std::wstring_view prefix = L"additional[";
-        if (!std::wstring_view(field).starts_with(prefix)) continue;
-        wchar_t* end{};
-        const auto number = wcstol(field + prefix.size(), &end, 10);
-        if (*end == L']' && number >= 0 && number < 100000) last = std::max(last, static_cast<int>(number));
+// Windhawk returns the same empty string for an empty row and a missing
+// field. Enumerate row numbers only; read all values through the engine.
+std::vector<int> AdditionalRows() {
+    std::vector<int> indices;
+    const auto observe = [&](std::wstring_view field) {
+        if (const int row = Additional::RowIndex(field); row >= 0) indices.push_back(row);
+    };
+    HMODULE module{};
+    std::wstring file(32768, 0);
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<PCWSTR>(&AdditionalRows), &module)) {
+        const auto length = GetModuleFileNameW(module, file.data(), static_cast<DWORD>(file.size()));
+        if (length && length < file.size()) {
+            file.resize(length);
+            // Portable Windhawk stores Engine\Mods\<id>.ini beside the architecture directories.
+            file.resize(file.find_last_of(L"\\/"));
+            file.resize(file.find_last_of(L"\\/") + 1);
+            file += WH_MOD_ID;
+            file += L".ini";
+            if (GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                std::vector<wchar_t> keys(4096);
+                for (;;) {
+                    const auto n = GetPrivateProfileStringW(L"Settings", nullptr, L"", keys.data(),
+                                                             static_cast<DWORD>(keys.size()), file.c_str());
+                    if (n < keys.size() - 2) break;
+                    keys.resize(keys.size() * 2);
+                }
+                for (auto* p = keys.data(); *p; p += wcslen(p) + 1) observe(p);
+            }
+        }
     }
-    RegCloseKey(key);
-    return last;
+    if (indices.empty()) {
+        const std::wstring path = std::wstring(L"SOFTWARE\\Windhawk\\Engine\\Mods\\") + WH_MOD_ID + L"\\Settings";
+        HKEY key{};
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS) {
+            for (DWORD index = 0;; ++index) {
+                wchar_t field[256]{};
+                DWORD length = ARRAYSIZE(field);
+                const auto result = RegEnumValueW(key, index, field, &length, nullptr, nullptr, nullptr, nullptr);
+                if (result == ERROR_MORE_DATA) continue;
+                if (result != ERROR_SUCCESS) break;
+                observe(field);
+            }
+            RegCloseKey(key);
+        }
+    }
+    std::ranges::sort(indices);
+    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+    return indices;
 }
 
 Additional::List ReadAdditional() {
     Additional::List commands;
     if (!Wh_GetIntSetting(L"additionalEnabled")) return commands;
-    const int last = LastAdditionalRow();
-    int blanks = 0;
-    for (int i = 0; i <= last || (last < 0 && blanks < 32); ++i) {
+    for (int i : AdditionalRows()) {
         const auto read = [i](PCWSTR key) {
             const auto text = WindhawkUtils::StringSetting::make(key, i);
             return std::wstring(text.get());
@@ -4635,11 +4677,7 @@ Additional::List ReadAdditional() {
         command->id = Additional::Trim(read(L"additional[%d].id"));
         command->name = read(L"additional[%d].name");
         command->path = Additional::Expand(read(L"additional[%d].command.path"));
-        if (command->id.empty() && command->name.empty() && command->path.empty()) {
-            ++blanks;
-            continue;
-        }
-        blanks = 0;
+        if (command->id.empty() && command->name.empty() && command->path.empty()) continue;
         command->arguments = read(L"additional[%d].command.arguments");
         command->directory = Additional::Expand(read(L"additional[%d].command.directory"));
         command->caption = Additional::Fallback(command->path, command->id);
@@ -4943,7 +4981,7 @@ std::wstring AdditionalTitle(std::wstring const& path) {
     }
     if (Equal(scheme, L"shell") || path.starts_with(L"::")) return ShellName(ShellId(path));
     if (!scheme.empty()) {
-        if (Equal(scheme, L"ms-settings")) return resource;
+        if (Equal(scheme, L"ms-settings")) return {};
         return Additional::ApplicationName(std::wstring(scheme).c_str(), ASSOCF_IS_PROTOCOL);
     }
     const auto ext = PathFindExtensionW(path.c_str());
@@ -5125,6 +5163,11 @@ void CALLBACK SelectSettingsCategory(PTP_CALLBACK_INSTANCE, PVOID data) noexcept
 void RunDestination(MenuSession& active, Destination destination) {
     const auto navigationGeneration = ++settingsNavigationGeneration;
     if (destination.custom) {
+        // Settings can change between a key press and its deferred launch.
+        {
+            const std::lock_guard guard(settingsLock);
+            if (std::ranges::find(settings.additional, destination.custom) == settings.additional.end()) return;
+        }
         const auto& command = *destination.custom;
         if (command.path.empty()) return;
         auto menu = active.menu;
