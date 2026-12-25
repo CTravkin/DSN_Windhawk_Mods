@@ -117,6 +117,7 @@ after the icon loads.
 
 ### Rules and limits
 
+- Each list accepts up to 64 consecutive blank rows. A longer gap ends the list.
 - Disabling a section preserves its settings. Later rules override earlier values
   for the same property. Blank names and **Default** positions preserve earlier assignments.
 - Identifiers override built-in selections on either side of a rule.

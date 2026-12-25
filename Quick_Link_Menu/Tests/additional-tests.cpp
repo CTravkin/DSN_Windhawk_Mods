@@ -73,10 +73,6 @@ int main() {
     assert(Find(commands, L"Мои утилиты / C++") == commands.front().get());
     assert(!Find(commands, L"unknown") && !Find(commands, L""));
     assert(Fallback(L"Z:\\gone\\snapin.msc", L"") == L"snapin");
-    assert(RowIndex(L"additional[43].command.path") == 43);
-    assert(RowIndex(L"additional[0].id") == 0);
-    assert(RowIndex(L"additional[].id") < 0 && RowIndex(L"additional[-1].name") < 0);
-    assert(RowIndex(L"additional[9999999999].id") < 0 && RowIndex(L"placement[0].item") < 0);
     assert(Fallback(L"ms-settings:qlm-unknown-page", L"tools") == L"tools");
     assert(Fallback(L"ms-settings:qlm-unknown-page", L"") == L"qlm-unknown-page");
     assert(Trim(L"  Программа C++ \t") == L"Программа C++");

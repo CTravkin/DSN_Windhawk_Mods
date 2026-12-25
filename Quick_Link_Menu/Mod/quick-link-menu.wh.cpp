@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.5.4
+// @version         2.5.5
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 75
+// Build: 76
 
 // ==WindhawkModReadme==
 /*
@@ -140,6 +140,7 @@ after the icon loads.
 
 ### Rules and limits
 
+- Each list accepts up to 64 consecutive blank rows. A longer gap ends the list.
 - Disabling a section preserves its settings. Later rules override earlier values
   for the same property. Blank names and **Default** positions preserve earlier assignments.
 - Identifiers override built-in selections on either side of a rule.
@@ -4545,20 +4546,6 @@ std::wstring Fallback(std::wstring_view path, std::wstring_view id) {
     return std::wstring(file);
 }
 
-int RowIndex(std::wstring_view field) {
-    constexpr std::wstring_view prefix = L"additional[";
-    if (!field.starts_with(prefix)) return -1;
-    field.remove_prefix(prefix.size());
-    int index = 0;
-    for (size_t i = 0; i < field.size(); ++i) {
-        if (field[i] == L']' && i && field.substr(i).starts_with(L"].")) return index;
-        const int digit = field[i] - L'0';
-        if (digit < 0 || digit > 9 || index > (INT_MAX - digit) / 10) return -1;
-        index = index * 10 + digit;
-    }
-    return -1;
-}
-
 struct Command {
     std::wstring id, name, path, arguments, directory, icon;
     std::mutex lock;
@@ -4967,103 +4954,54 @@ void OnRow(RowInteraction* row, Function&& function) noexcept {
     }
 }
 
-// Windhawk returns the same empty string for an empty row and a missing
-// field. Enumerate row numbers only; read all values through the engine.
-std::vector<int> AdditionalRows() {
-    std::vector<int> indices;
-    const auto observe = [&](std::wstring_view field) {
-        if (const int row = Additional::RowIndex(field); row >= 0) indices.push_back(row);
-    };
-    // Use the loaded engine's storage root, including per-user installs.
-    std::wstring ini(32768, 0);
-    const auto engine = GetModuleHandleW(L"windhawk.dll");
-    const auto size = engine ? GetModuleFileNameW(engine, ini.data(), static_cast<DWORD>(ini.size())) : 0;
-    std::wstring storage;
-    if (size && size < ini.size()) {
-        ini.resize(size);
-        ini.resize(ini.find_last_of(L"\\/"));
-        ini.resize(ini.find_last_of(L"\\/") + 1);
-        ini += L"engine.ini";
-        if (!GetPrivateProfileIntW(L"Storage", L"Portable", 0, ini.c_str())) {
-            storage.resize(32768);
-            const auto n = GetPrivateProfileStringW(L"Storage", L"RegistryKey", L"", storage.data(),
-                                                    static_cast<DWORD>(storage.size()), ini.c_str());
-            storage.resize(n);
-        }
+// Windhawk has no list length. A new row can contain only the fields edited
+// by the user. Check all fields before counting a gap, including the first row.
+template<class ReadRow>
+void ScanCommandRows(ReadRow readRow) {
+    constexpr int maxGap = 64;
+    int empty = 0;
+    for (int i = 0; empty <= maxGap && i < INT_MAX; ++i) {
+        bool present = false;
+        const auto read = [&](PCWSTR key) {
+            const auto field = WindhawkUtils::StringSetting::make(key, i);
+            if (*field.get()) present = true;
+            return std::wstring(field.get());
+        };
+        const auto flag = [&](PCWSTR key) {
+            const bool value = Wh_GetIntSetting(key, i) != 0;
+            if (value) present = true;
+            return value;
+        };
+        readRow(i, read, flag);
+        empty = present ? 0 : empty + 1;
     }
-    HMODULE module{};
-    std::wstring file(32768, 0);
-    if (storage.empty() && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           reinterpret_cast<PCWSTR>(&AdditionalRows), &module)) {
-        const auto length = GetModuleFileNameW(module, file.data(), static_cast<DWORD>(file.size()));
-        if (length && length < file.size()) {
-            file.resize(length);
-            // Portable Windhawk stores Engine\Mods\<id>.ini beside the architecture directories.
-            file.resize(file.find_last_of(L"\\/"));
-            file.resize(file.find_last_of(L"\\/") + 1);
-            file += WH_MOD_ID;
-            file += L".ini";
-            if (GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES) {
-                std::vector<wchar_t> keys(4096);
-                for (;;) {
-                    const auto n = GetPrivateProfileStringW(L"Settings", nullptr, L"", keys.data(),
-                                                             static_cast<DWORD>(keys.size()), file.c_str());
-                    if (n < keys.size() - 2) break;
-                    keys.resize(keys.size() * 2);
-                }
-                for (auto* p = keys.data(); *p; p += wcslen(p) + 1) observe(p);
-            }
-        }
-    }
-    if (indices.empty()) {
-        if (storage.empty()) storage = L"HKLM\\SOFTWARE\\Windhawk\\Engine";
-        const auto split = storage.find(L'\\');
-        const auto root = storage.substr(0, split);
-        const auto hive = (root == L"HKCU" || root == L"HKEY_CURRENT_USER") ? HKEY_CURRENT_USER :
-                          (root == L"HKU" || root == L"HKEY_USERS") ? HKEY_USERS : HKEY_LOCAL_MACHINE;
-        const auto path = (split == storage.npos ? std::wstring{} : storage.substr(split + 1) + L"\\") +
-                          L"Mods\\" + WH_MOD_ID + L"\\Settings";
-        HKEY key{};
-        if (RegOpenKeyExW(hive, path.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS) {
-            for (DWORD index = 0;; ++index) {
-                wchar_t field[256]{};
-                DWORD length = ARRAYSIZE(field);
-                const auto result = RegEnumValueW(key, index, field, &length, nullptr, nullptr, nullptr, nullptr);
-                if (result == ERROR_MORE_DATA) continue;
-                if (result != ERROR_SUCCESS) break;
-                observe(field);
-            }
-            RegCloseKey(key);
-        }
-    }
-    std::ranges::sort(indices);
-    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
-    return indices;
 }
 
 Additional::List ReadAdditional() {
     Additional::List commands;
     if (!Wh_GetIntSetting(L"additionalEnabled")) return commands;
-    for (int i : AdditionalRows()) {
-        const auto read = [i](PCWSTR key) {
-            const auto text = WindhawkUtils::StringSetting::make(key, i);
-            return std::wstring(text.get());
-        };
+    ScanCommandRows([&](int i, auto read, auto) {
+        auto id = Additional::Trim(read(L"additional[%d].id"));
+        auto name = read(L"additional[%d].name");
+        auto icon = read(L"additional[%d].icon");
+        auto path = Additional::Expand(read(L"additional[%d].command.path"));
+        auto arguments = read(L"additional[%d].command.arguments");
+        auto directory = Additional::Expand(read(L"additional[%d].command.directory"));
+        if (id.empty() && name.empty() && path.empty()) return;
         auto command = std::make_shared<Additional::Command>();
-        command->id = Additional::Trim(read(L"additional[%d].id"));
-        command->name = read(L"additional[%d].name");
-        command->icon = read(L"additional[%d].icon");
-        command->path = Additional::Expand(read(L"additional[%d].command.path"));
-        if (command->id.empty() && command->name.empty() && command->path.empty()) continue;
-        command->arguments = read(L"additional[%d].command.arguments");
-        command->directory = Additional::Expand(read(L"additional[%d].command.directory"));
+        command->id = std::move(id);
+        command->name = std::move(name);
+        command->icon = std::move(icon);
+        command->path = std::move(path);
+        command->arguments = std::move(arguments);
+        command->directory = std::move(directory);
         if (Additional::Find(commands, command->id)) {
             Wh_Log(L"Duplicate additional command identifier at row %d. Keeping the first entry", i + 1);
             command->id.clear();
         }
         command->caption = Additional::Fallback(command->path, command->id);
         commands.push_back(std::move(command));
-    }
+    });
     return commands;
 }
 
@@ -5080,51 +5018,47 @@ Layout::Tree ReadLayout(Settings& next) {
     };
     std::vector<Rule> rules;
     if (Wh_GetIntSetting(L"commandOverridesEnabled")) {
-        for (int i = 0; ; ++i) {
-            const auto selected = WindhawkUtils::StringSetting::make(L"commandOverrides[%d].item", i);
-            if (!*selected.get()) break; // "none" is an empty row, not the end of the list.
-            const auto id = lookup(selected.get());
-            if (id.value.empty()) continue;
-            const auto name = WindhawkUtils::StringSetting::make(L"commandOverrides[%d].name", i);
-            const auto icon = WindhawkUtils::StringSetting::make(L"commandOverrides[%d].icon", i);
-            if (auto text = Additional::Trim(icon.get()); !text.empty()) {
+        ScanCommandRows([&](int, auto read, auto) {
+            const auto id = lookup(read(L"commandOverrides[%d].item"));
+            const auto name = read(L"commandOverrides[%d].name");
+            const auto text = Additional::Trim(read(L"commandOverrides[%d].icon"));
+            if (id.value.empty()) return;
+            if (!text.empty()) {
                 const auto found = std::ranges::find(catalog, id.value, &CatalogItem::uid);
                 if (found != std::end(catalog))
                     next.icons[found - catalog] = std::make_shared<IconEntry>(text, found->glyph);
             }
-            if (*name.get()) rules.push_back({id, Position::Default, {}, name.get()});
-        }
+            if (!name.empty()) rules.push_back({id, Position::Default, {}, name});
+        });
     }
     if (Wh_GetIntSetting(L"placementEnabled")) {
-        const auto resolve = [&](PCWSTR builtIn, PCWSTR identifier, int row) -> Id {
+        const auto resolve = [&](std::wstring_view builtIn, std::wstring_view identifier, int row) -> Id {
             const auto value = Additional::Trim(identifier);
             if (value.empty()) return lookup(builtIn);
             if (const auto* found = Additional::Find(additional, value)) return {found->id, Source::Custom};
             Wh_Log(L"Unresolved additional command in placement row %d", row + 1);
             return {};
         };
-        for (int i = 0; ; ++i) {
-            const auto selected = WindhawkUtils::StringSetting::make(L"placement[%d].item", i);
-            if (!*selected.get()) break;
-            const auto custom = WindhawkUtils::StringSetting::make(L"placement[%d].custom", i);
-            const auto id = resolve(selected.get(), custom.get(), i);
-            if (id.value.empty()) continue;
-            const auto position = WindhawkUtils::StringSetting::make(L"placement[%d].position", i);
-            const std::wstring_view value = position.get();
+        ScanCommandRows([&](int i, auto read, auto flag) {
+            const auto selected = read(L"placement[%d].item");
+            const auto custom = read(L"placement[%d].custom");
+            const auto value = read(L"placement[%d].position");
+            const auto anchor = read(L"placement[%d].related.item");
+            const auto related = read(L"placement[%d].related.custom");
+            const bool separator = flag(L"placement[%d].separator");
+            const auto id = resolve(selected, custom, i);
+            if (id.value.empty()) return;
             const auto mode = value == L"first" ? Position::FirstChild :
                               value == L"last" ? Position::LastChild :
                               value == L"after" ? Position::After :
                               value == L"before" ? Position::Before : Position::Default;
-            const auto anchor = WindhawkUtils::StringSetting::make(L"placement[%d].related.item", i);
-            const auto related = WindhawkUtils::StringSetting::make(L"placement[%d].related.custom", i);
             Id target{};
             if (mode != Position::Default) {
-                target = resolve(anchor.get(), related.get(), i);
-                if (target.value.empty() && !Additional::Trim(related.get()).empty()) continue;
+                target = resolve(anchor, related, i);
+                if (target.value.empty() && !Additional::Trim(related).empty()) return;
             }
-            rules.push_back({id, mode, target, {},
-                             Wh_GetIntSetting(L"placement[%d].separator", i) != 0});
-        }
+            rules.push_back({id, mode, target, {}, separator});
+        });
     }
     return Arrange(items, {}, rules, [](int index, PCWSTR reason) {
         Wh_Log(L"Skipped placement of command %d: %s", index + 1, reason);
