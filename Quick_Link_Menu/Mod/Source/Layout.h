@@ -87,13 +87,14 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
     std::vector<bool> inBlock(count);
     std::vector<size_t> choice(count);
     for (int i = 0; i < count; ++i) choice[i] = links[i].size() - 1;
+    enum class RingResult { Resolved, Conflict, Pending };
     const auto orderRing = [&](std::span<const int> ring) {
         // Include all direct siblings targeting a ring member. Otherwise
         // emitting that member first can invert two "after" rules.
         std::vector<int> degree(count, -1), members(ring.begin(), ring.end());
         for (int i : ring) {
             if (selected[i].position != Position::Before && selected[i].position != Position::After)
-                return false;
+                return RingResult::Conflict;
             degree[i] = 0;
         }
         for (int i = 0; i < count; ++i) {
@@ -121,7 +122,7 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
         std::vector<int> sorted;
         while (sorted.size() < members.size()) {
             const auto ready = std::ranges::find(degree, 0);
-            if (ready == degree.end()) return false;
+            if (ready == degree.end()) return RingResult::Conflict;
             const int i = static_cast<int>(ready - degree.begin());
             sorted.push_back(i);
             degree[i] = -1;
@@ -135,7 +136,7 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
             for (int n = 0; parent >= 0 && n < count; ++n) parent = selected[parent].anchor;
             if (parent < 0 && i < slot) slot = i;
         }
-        if (slot == count) return false;
+        if (slot == count) return RingResult::Pending;
         blocks[slot] = std::move(sorted);
         for (int i : members) {
             inBlock[i] = i != slot;
@@ -143,7 +144,7 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
             selected[i].position = Position::Default;
             selected[i].priority = 0;
         }
-        return true;
+        return RingResult::Resolved;
     };
 
     // Resolve all moves together so a descendant can first leave its
@@ -155,6 +156,15 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
             blocks[i].clear();
             inBlock[i] = false;
         }
+        const auto weakest = [&](std::span<const int> ring) {
+            int candidate = -1;
+            for (int i : ring) {
+                if (choice[i] && (candidate < 0 || selected[i].priority < selected[candidate].priority))
+                    candidate = i;
+            }
+            return candidate;
+        };
+        std::vector<std::vector<int>> pending;
         std::ranges::fill(seen, -1);
         for (int start = 0; start < count; ++start) {
             path.clear();
@@ -166,16 +176,20 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
             }
             if (current >= 0 && seen[current] >= 0) {
                 auto ring = std::span(path).subspan(seen[current]);
-                if (!orderRing(ring)) {
-                    int weakest = -1;
-                    for (int i : ring) {
-                        if (choice[i] && (weakest < 0 || selected[i].priority < selected[weakest].priority))
-                            weakest = i;
-                    }
-                    return weakest;
-                }
+                const auto result = orderRing(ring);
+                if (result == RingResult::Conflict) return weakest(ring);
+                if (result == RingResult::Pending) pending.emplace_back(ring.begin(), ring.end());
             }
             for (int i : path) seen[i] = -2;
+        }
+        // A valid child slot can depend on a separate sibling ring that
+        // was visited later. Only reject a link if no ring can progress.
+        while (!pending.empty()) {
+            const auto previous = pending.size();
+            std::erase_if(pending, [&](const auto& ring) {
+                return orderRing(ring) == RingResult::Resolved;
+            });
+            if (pending.size() == previous) return weakest(pending.front());
         }
         return -1;
     };

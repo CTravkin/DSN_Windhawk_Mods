@@ -90,6 +90,21 @@ int main() {
     const Rule mirror[] = {{b,After,a},{c,Before,b},{a,Before,b}};
     assert(Arrange(base, {}, mirror, fail).roots == List({2,0,1,3,4}));
     constexpr Item deep[] = {{c,-1,0},{a,0,0},{b,1,0}};
+    const Rule rings[] = {{a,Before,b},{b,After,c},{c,Before,a},{parent,After,d},{d,Before,parent},{x,After,a}};
+    constexpr Item early[] = {{x,-1,0},{d,-1,1},{parent,-1,1},{a,2,1},{b,2,1},{c,2,1}};
+    constexpr Item late[] = {{d,-1,1},{parent,-1,1},{a,1,1},{b,1,1},{c,1,1},{x,-1,0}};
+    const auto firstEntry = Arrange(early, {}, rings, fail);
+    const auto lastEntry = Arrange(late, {}, rings, fail);
+    assert(firstEntry.roots == List({1,2}) && lastEntry.roots == List({0,1}));
+    const auto checkChildren = [&](const auto& catalog, const auto& children) {
+        assert(children.size() == 4 && catalog[children[0]].id == c && catalog[children[1]].id == a);
+        assert(catalog[children[2]].id == b || catalog[children[3]].id == b);
+        assert(catalog[children[2]].id == x || catalog[children[3]].id == x);
+    };
+    checkChildren(early, firstEntry.nodes[2].children);
+    checkChildren(late, lastEntry.nodes[1].children);
+    constexpr Item sameParent[] = {{parent,-1,0},{a,0,0},{b,0,0},{c,0,0}};
+    assert(Arrange(sameParent, {}, shared, fail).nodes[0].children == List({2,1,3}));
     const Rule rotation[] = {{b,FirstChild,c},{a,FirstChild,b},{c,FirstChild,a}};
     List discarded;
     const auto rotated = Arrange(deep, {}, rotation, [&](int i, auto) { discarded.push_back(i); });
