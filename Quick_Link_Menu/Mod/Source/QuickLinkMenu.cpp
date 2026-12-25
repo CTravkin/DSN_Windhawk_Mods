@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.5.0
+// @version         2.5.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 71
+// Build: 72
 
 // ==WindhawkModReadme==
 /*
@@ -1221,7 +1221,7 @@ void RunDestination(MenuSession& active, Destination destination, bool elevate) 
                 info.lpFile = program.c_str();
                 info.lpParameters = args.empty() ? nullptr : args.c_str();
                 const DWORD error = LaunchElevated(info);
-                if (error == ERROR_SUCCESS || error == ERROR_CANCELLED) {
+                if (!Elevation::CanRetry(error)) {
                     menu.Hide();
                     return;
                 }
@@ -1497,7 +1497,10 @@ bool AttachPointerEvents(RowInteraction& active) {
                     if (provider.ExpandCollapseState() == X::Automation::ExpandCollapseState::Collapsed)
                         provider.Expand();
                 } else if (zone == HoverZone::Body && active.destination.HasAction()) {
-                    RunDestination(*active.owner, active.destination, ShiftRequested(*active.owner));
+                    using Modifiers = winrt::Windows::System::VirtualKeyModifiers;
+                    const bool elevate = active.owner->shiftAsAdmin &&
+                        (args.KeyModifiers() & Modifiers::Shift) == Modifiers::Shift;
+                    RunDestination(*active.owner, active.destination, elevate);
                 }
             });
         });
@@ -1877,12 +1880,15 @@ wchar_t QuickKeyFromInput(I::KeyRoutedEventArgs const& args, bool useShiftForEle
     BYTE keyboard[256]{};
     if (!GetKeyboardState(keyboard) || (keyboard[VK_CONTROL] & 0x80) || (keyboard[VK_MENU] & 0x80))
         return {};
-    if (useShiftForElevation) keyboard[VK_SHIFT] = keyboard[VK_LSHIFT] = keyboard[VK_RSHIFT] = 0;
-    wchar_t text[8]{};
-    // Do not alter the keyboard layout's dead-key state while translating this event.
-    const auto length = ToUnicodeEx(static_cast<UINT>(args.OriginalKey()), args.KeyStatus().ScanCode,
-                                    keyboard, text, ARRAYSIZE(text), 4, GetKeyboardLayout(0));
-    return length == 1 && IsQuickKey(text[0]) ? FoldQuickKey(text[0]) : wchar_t{};
+    // Some layouts need Shift to type a digit. Prefer the actual character.
+    return Elevation::InputKey(useShiftForElevation && (keyboard[VK_SHIFT] & 0x80), [&](bool plain) {
+        if (plain) keyboard[VK_SHIFT] = keyboard[VK_LSHIFT] = keyboard[VK_RSHIFT] = 0;
+        wchar_t text[8]{};
+        // Leave the keyboard layout's dead-key state unchanged.
+        const auto length = ToUnicodeEx(static_cast<UINT>(args.OriginalKey()), args.KeyStatus().ScanCode,
+                                        keyboard, text, ARRAYSIZE(text), 4, GetKeyboardLayout(0));
+        return length == 1 && IsQuickKey(text[0]) ? FoldQuickKey(text[0]) : wchar_t{};
+    });
 }
 
 void OnQuickKey(MenuSession& active, I::KeyRoutedEventArgs const& args) {
@@ -2406,6 +2412,9 @@ struct MenuBuilder {
     }
 
     void Register(RenderedRow const& row, C::MenuFlyoutSubItem const& parent) const {
+        if (pending.shiftAsAdmin && row.destination.item &&
+            std::wstring_view(row.destination.item->action) == L"native:10961")
+            pending.adminTerminal = row.destination.original;
         if (parent) pending.submenus.items.push_back(row.element);
         AddMenuKeyRow(pending, row.element, row.destination, parent, stock,
                       !row.power || row.opener, row.opener, row.name.mnemonic);
@@ -2432,14 +2441,6 @@ void TryPatchMenu(C::MenuFlyout const& menu) {
     pending->original = stock.rows;
     pending->quickKeys = snapshot.quickKeys;
     pending->shiftAsAdmin = snapshot.shiftAsAdmin;
-    if (snapshot.shiftAsAdmin) {
-        for (auto const& item : catalog) {
-            if (std::wstring_view(item.action) != L"native:10961") continue;
-            if (auto admin = Resolve(item, stock, availability, snapshot.hideAdminCommands))
-                pending->adminTerminal = admin->original;
-            break;
-        }
-    }
     if (snapshot.showHandCursor) pending->commandCursor = LoadCursorW(nullptr, IDC_HAND);
 
     const MenuBuilder builder{*pending, snapshot, stock, availability, recognizedPowerMenu, DarkMenu(menu)};

@@ -28,6 +28,14 @@ int main() {
             assert(result == (request && outcome == ERROR_CANCELLED ? ERROR_CANCELLED : ERROR_SUCCESS));
         }
     }
+    assert(Elevation::InputKey(true, [](bool plain) { return plain ? L'ě' : L'2'; }) == L'2');
+    assert(Elevation::InputKey(true, [](bool plain) { return plain ? L'1' : wchar_t{}; }) == L'1');
+    assert(Elevation::InputKey(false, [](bool plain) { return plain ? L'1' : wchar_t{}; }) == 0);
+    for (DWORD error : {ERROR_DDE_FAIL, ERROR_GEN_FAILURE, ERROR_CANCELLED, ERROR_TIMEOUT}) {
+        int retries{};
+        const auto result = Elevation::Run(true, [&] { return error; }, [&] { ++retries; return ERROR_SUCCESS; });
+        assert(!retries && result == error);
+    }
     using namespace Icons;
     assert(Parse(L"  FoLder  ").glyph == 0xe8b7 && Parse(L"E8b7").glyph == 0xe8b7);
     assert(Parse(L"nOnE").kind == Kind::None && Parse(L"Unlisted").kind == Kind::Automatic);
