@@ -97,3 +97,24 @@ QuickKeyMark MarkQuickKey(std::wstring_view resource, std::wstring_view caption,
     marked += L')';
     return {std::move(marked), index};
 }
+
+struct DisplayName {
+    std::wstring text;
+    size_t mnemonic{std::wstring::npos};
+};
+
+template<typename IsKey>
+DisplayName ParseDisplayName(std::wstring_view value, IsKey isKey) {
+    DisplayName result;
+    for (size_t i = 0; i < value.size(); ++i) {
+        if (value[i] == L'&' && i + 1 < value.size()) {
+            if (value[i + 1] == L'&') ++i;
+            else if (result.mnemonic == std::wstring::npos && isKey(value[i + 1])) {
+                result.mnemonic = result.text.size();
+                continue;
+            }
+        }
+        result.text += value[i];
+    }
+    return result;
+}

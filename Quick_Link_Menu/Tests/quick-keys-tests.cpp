@@ -9,6 +9,11 @@
 int main() {
     using enum QuickKeyMode;
     using enum QuickKeyAction;
+    const auto letter = [](wchar_t ch) { return ch == L'П' || ch == L'P'; };
+    auto name = ParseDisplayName(L"&& &Пуск && &P &", letter);
+    assert(name.text == L"& Пуск & &P &" && name.mnemonic == 2);
+    assert(ParseDisplayName(L"&Power", letter).mnemonic == 0);
+    assert(ParseDisplayName(L"P&&P", letter).mnemonic == std::wstring::npos);
     QuickKeyCycle cycle;
     constexpr auto none = QuickKeyDecision{};
     const auto expect = [&](std::span<QuickKeyTarget const> rows, QuickKeyMode mode,

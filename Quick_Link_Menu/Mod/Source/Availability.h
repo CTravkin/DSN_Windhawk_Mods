@@ -1,3 +1,15 @@
+// Shift and swapping use the stock action, independently of the optional menu row.
+// The resolver still checks Windows availability and the user's credentials filter.
+template<class ResolveAction>
+auto ResolveAdminTerminal(bool swap, bool shift, ResolveAction resolve)
+    -> decltype(resolve(catalog[0])) {
+    if (swap || shift) {
+        for (auto const& item : catalog)
+            if (std::wstring_view(item.action) == L"native:10961") return resolve(item);
+    }
+    return std::nullopt;
+}
+
 struct AvailabilitySnapshot {
     std::array<bool, std::size(catalog)> unavailable{};
     std::array<bool, std::size(catalog)> credentialsRequired{};

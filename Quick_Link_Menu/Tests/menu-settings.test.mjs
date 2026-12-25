@@ -23,10 +23,11 @@ for (const [group, key, value, title, hint] of [
   ['general', null, null, 'Общие настройки', 'Глобальные параметры меню и команд'],
   ['general', 'submenuHover', 'immediate', 'Раскрытие подменю', 'Определяет, как открывается список дополнительных команд из основного меню'],
   ['general', 'quickLaunchKeys', 'none', 'Клавиши быстрого запуска', 'Подчеркнутые буквы из штатного меню Win+X позволяют запускать команды, выделять пункты или открывать подменю'],
+  ['general', 'shiftAsAdmin', true, 'Запуск от имени администратора', 'При удержании Shift команда запускается с правами администратора'],
   ['general', 'hideAdminCommands', false, 'Скрытие команд администратора', 'Если выполнение команды запрещено текущему пользователю или повышение прав запрещено, она скрывается'],
   ['general', 'showHandCursor', true, 'Индикация активных команд', 'При наведении на область, нажатие в которой выполняет команду, указатель принимает форму руки'],
-  ['commandOptions', null, null, 'Настройки команд', 'Дополнительные параметры конкретных команд'],
-  ['commandOptions', 'terminalAsAdmin', false, 'Терминал от имени администратора', 'Открытие терминала из основного меню запускает его от имени администратора'],
+  ['commandOptions', null, null, 'Особые настройки', 'Дополнительные параметры конкретных команд'],
+  ['commandOptions', 'terminalAsAdmin', false, 'Терминал от имени администратора', 'Изменение взаимного расположения команд «Терминал» и «Терминал (Администратор)»'],
   ['commandOptions', 'primaryPowerAction', 'shutdown', 'Завершение работы', 'Нажатие на список способов завершения работы выполняет выбранное действие'],
 ]) {
   test(`${[group, key].filter(Boolean).join('.')} has a label and hint in six languages`, () => {
@@ -44,8 +45,19 @@ for (const [group, key, value, title, hint] of [
   });
 }
 
+test('Terminal defaults to a normal launch with Shift available and the admin row hidden', () => {
+  setting('general', 'shiftAsAdmin', true);
+  setting('commandOptions', 'terminalAsAdmin', false);
+  setting('administration', 'terminalVisible', true);
+  const start = lines.indexOf('  - terminal:');
+  assert.ok(start > lines.indexOf('- administration:'));
+  const terminal = lines.slice(start + 1, lines.findIndex((line, index) => index > start && !line.startsWith('    ')));
+  assert.ok(terminal.includes('    - terminalAdmin: false'));
+  assert.ok(terminal.includes('    - powershell: true'));
+});
+
 test('the section title and description belong to the top-level switch', () => {
-  for (const group of ['windowsSettings', 'controlPanel', 'administration', 'commands']) {
+  for (const group of ['windowsSettings', 'controlPanel', 'administration', 'commands', 'commandOverrides', 'additional', 'placement']) {
     const start = lines.indexOf(`- ${group}Enabled: true`);
     assert.ok(start >= 0, `${group} needs a top-level switch enabled by default`);
     const end = lines.indexOf(`- ${group}:`);
@@ -113,4 +125,88 @@ test('update power commands share their regular command settings', () => {
   const options = setting('commandOptions', 'primaryPowerAction', 'shutdown');
   assert.ok(options.includes('      - none: "None"'));
   assert.ok(!lines.some((line) => /- (updateShutdown|updateRestart):/.test(line)));
+});
+
+test('additional commands use independent empty fields and a localized launch group', () => {
+  const block = lines.slice(lines.indexOf('- additional:') + 1, lines.indexOf('- placementEnabled: true'));
+  assert.deepEqual(block.filter(line => /^  (?:- |  |    )- /.test(line)),
+    ['  - - id: ""', '    - name: ""', '    - icon: auto', '    - command:', '      - path: ""',
+      '      - arguments: ""', '      - directory: ""']);
+  for (const field of ['id','name','icon','command.path','command.arguments','command.directory'])
+    assert.ok(source.includes('L"additional[%d].' + field + '"'));
+  for (const suffix of locales) {
+    const names = block.filter(line => line.trimStart().startsWith('$name' + suffix + ': "'))
+      .map(line => JSON.parse(line.slice(line.indexOf('"')))).filter(name => name.trim());
+    assert.equal(names.length, 7);
+    if (suffix === ':ru-RU') assert.deepEqual(names,
+      ['Идентификатор', 'Видимое имя', 'Значок', 'Путь', 'Аргументы', 'Рабочая папка', 'Команда']);
+  }
+});
+
+test('layout rules use the same unambiguous catalog order in every locale', () => {
+  const choices = catalog.flatMap(group => group.rows.filter(row => row.action !== 'power:menu')
+    .flatMap(row => [row, ...row.children].map(entry => ({ group, row, entry }))));
+  assert.equal(choices.length, 113);
+  const ids = choices.map(({entry}) => entry.uid);
+  assert.equal(new Set(ids).size, 113);
+  assert.ok(ids.every(id => /^[a-z][a-z0-9_]*$/.test(id)));
+  const start = lines.indexOf('- commandOverrides:');
+  const placement = lines.indexOf('- placement:');
+  assert.ok(start > lines.indexOf('- commands:') && placement > start);
+  const end = lines.indexOf('- additionalEnabled: true');
+  const layout = [...lines.slice(start + 1, end), ...lines.slice(lines.indexOf('- placementEnabled: true'))];
+  const fields = block => block.filter(line => /^  (?:- |  |    )- /.test(line));
+  assert.deepEqual(fields(lines.slice(start + 1, end)), ['  - - item: none', '    - name: ""', '    - icon: ""']);
+  assert.deepEqual(fields(lines.slice(placement + 1)), ['  - - item: none', '    - custom: ""', '    - position: default',
+    '    - related:', '      - item: none', '      - custom: ""', '    - separator: false']);
+  assert.doesNotMatch(source, /L"layout(?:Enabled|\[)|^- layout(?:Enabled)?:/m);
+  for (const key of ['commandOverridesEnabled', 'commandOverrides[%d].item', 'commandOverrides[%d].name',
+    'placementEnabled', 'placement[%d].item', 'placement[%d].position', 'placement[%d].related.item', 'placement[%d].custom', 'placement[%d].related.custom',
+    'placement[%d].separator']) assert.ok(source.includes('L"' + key + '"'), key);
+  for (const [i, suffix] of locales.entries()) {
+    const labels = key => layout.filter(line => line.trimStart().startsWith(key + suffix + ': "'))
+      .map(line => JSON.parse(line.slice(line.indexOf('"')))).filter(name => name.trim());
+    const names = labels('$name');
+    const hints = labels('$description');
+    assert.equal(names.length, 11);
+    assert.equal(hints.length, 5);
+    if (suffix === ':ru-RU') {
+      assert.ok(lines.includes('  $name:ru-RU: "Настройка команд"'));
+      assert.ok(lines.includes('  $description:ru-RU: "Изменение параметров предустановленных пунктов меню"'));
+      assert.deepEqual(names, ['Команда', 'Видимое имя', 'Значок', 'Расположение', 'Предустановленная команда',
+        'Дополнительная команда', 'Положение', 'Предустановленная команда', 'Дополнительная команда', 'Связанный пункт', 'Разделитель']);
+      assert.deepEqual(hints, [
+        'Первый знак & перед буквой или цифрой назначает клавишу быстрого запуска',
+        "Поддерживаются системные имена, коды и пути к файлам\nauto — назначение по типу команды\nexplorer — иконка из Проводника\nnone — отображение без значка",
+        'Изменение предустановленного положения основных и дополнительных команд',
+        'Выбранный пункт игнорируется, если указан идентификатор дополнительной команды',
+        'Устанавливается перед командой, если в этом месте нет разделителя',
+      ]);
+    }
+    const lists = layout.flatMap((line, index) => {
+      if (line.trimStart() !== `$options${suffix}:`) return [];
+      const entries = [];
+      for (const option of layout.slice(index + 1)) {
+        const match = option.match(/^ {8,10}- (\w+): (.*)$/);
+        if (!match) break;
+        const [, id, value] = match;
+        entries.push([id, JSON.parse(value)]);
+      }
+      return [entries];
+    });
+    assert.equal(lists.length, 4);
+    assert.deepEqual(lists[0], lists[1]);
+    assert.deepEqual(lists[0], lists[3]);
+    assert.deepEqual(lists[2].map(([id]) => id), ['default', 'before', 'after', 'first', 'last']);
+    if (suffix === ':ru-RU') assert.deepEqual(lists[2].map(([, name]) => name),
+      ['По умолчанию', 'Перед пунктом', 'После пункта', 'В начало подменю', 'В конец подменю']);
+    assert.deepEqual(lists[0].map(([id]) => id), ['none', ...ids]);
+    assert.equal(new Set(lists[0].map(([, name]) => name)).size, 114);
+    for (const [n, { group, row, entry }] of choices.entries()) {
+      const name = entry.names[i];
+      const repeated = choices.filter(x => x.row === x.entry && x.entry.names[i] === name).length > 1;
+      assert.equal(lists[0][n+1][1], entry !== row ? row.names[i] + ' / ' + name :
+        repeated ? name + ' (' + group.names[i] + ')' : name);
+    }
+  }
 });

@@ -29,3 +29,17 @@ with Windhawk clang++ for Windows x64 using `-static -ladvapi32 -liphlpapi` to t
 availability, the background work queue, and power command matching.
 Build `Tests/quick-keys-tests.cpp` with Windhawk clang++ using C++23 to test
 submenu selection, cycling, and localized key annotations.
+
+The optional `uid` is the stable ID shared by the three command selectors.
+Keep existing IDs and visibility keys when renaming or moving items. The power
+branch has no IDs. Each `commandOverrides` entry contains `item`, `name` and `icon`.
+Each `placement` entry contains `item`, `custom`, `position`, `related.item`,
+`related.custom` and `separator`. The `additional` list stores the identifier,
+name, icon and three launch fields. Keep all three independent switches and
+their lists in sync with the settings reader and tests.
+`Icons.h` parses icon sources and selects automatic glyphs.
+`Elevation.h` handles elevation requests, cancellation and fallback.
+`Additional.h` contains target and name helpers. Test them with
+`Tests/additional-tests.cpp`, C++23, `-static -lversion -lshlwapi`.
+Build `Tests/layout-tests.cpp` with Windhawk clang++ using C++23 to test
+placement dependencies, conflicting rules, visibility and separators.

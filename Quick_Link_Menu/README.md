@@ -1,122 +1,183 @@
 # Quick Link Menu
 
-**English** · [Русский](README.ru.md) · [DSN Windhawk Mods](../README.md)
+**English** · [Русский](README.ru.md)
 
-Quick Link Menu customizes the native Windows 11 menu opened by **Win+X** or by
-right-clicking the Start button.
+Quick Link Menu lets you add commands, submenus, icons, and quick launch keys
+to the native Windows 11 menu. Press **Win+X** or right-click Start to open it.
 
 ## Features
 
 ![Windows 11 Win+X and three Quick Link Menu configurations showing the System, Shut down, and Event Viewer submenus](Assets/Previews/Comparison.png)
 
-### Customization and command availability
-
-- **Menu contents.** Hide individual rows, submenu commands, or entire sections.
-  Turning off a section preserves its settings. Turning off a row hides its submenu.
-- **Automatic filtering.** The mod hides unavailable commands based on the Windows
-  edition, installed components, hardware, and system policies. If a main action is
-  unavailable, its available shortcuts remain. An empty menu falls back to standard Win+X.
-- **User permissions.** An optional filter hides administrator commands that require
-  credentials or whose elevation is blocked. Commands that only need UAC consent
-  stay visible.
-- **Submenu controls.** Submenus open immediately on hover by default. Other options
-  include delayed hover, hovering over the arrow, and clicking the arrow. A hand
-  cursor marks areas that run a command. This indicator can be turned off.
-- **Quick launch keys.** Enable Windows letter shortcuts for supported Win+X
-  commands. In **All commands** mode, a letter can open a closed submenu and
-  focus the matching item.
-- **Terminal.** The main Terminal action can run as administrator.
-
 ### Menu sections
 
-- **Settings.** Open Windows Settings categories or go directly to pages such
-  as Display, Sound, VPN, Default apps, and Windows Update.
-- **Control Panel.** Open classic categories and tools such as Device Manager,
-  Network Connections, Power Options, and Programs and Features.
-- **Administration.** Open Computer Management, Services, Event Viewer, Registry
-  Editor, and Terminal. Related shortcuts include Task Scheduler, certificates,
-  Windows PowerShell, and Command Prompt.
-- **Basic commands.** Open Run, Task Manager, Search, and File Explorer, show
-  the desktop, or access power and sign-in options. File Explorer opens its
-  configured start page. Its submenu includes shortcuts such as This PC, Downloads,
-  and the Recycle Bin. Search, Desktop, and the Documents and Pictures shortcuts in
-  File Explorer's submenu are off by default.
+- **Settings** — Windows pages such as Display, Sound, VPN, and Windows Update.
+- **Control Panel** — Device Manager, Network Connections, Power Options, and more.
+- **Administration** — Services, Event Viewer, Registry Editor, and Terminal.
+- **Basic commands** — Run, Task Manager, File Explorer, Search, Desktop, and power actions.
 
-### Quick access to power actions
+File Explorer opens its configured start page. Search, Desktop, and the Documents
+and Pictures shortcuts under File Explorer are hidden by default.
 
-The main power row shuts down Windows in one click by default. It can run another
-action, such as Restart or Lock. Choose **None** to open the power submenu without
-running a command. When Windows offers **Update and shut down** or **Update and
-restart** in Win+X, the corresponding Shut down or Restart switch also controls
-that entry.
+### General settings
 
-### Labels and icons
+- **Open submenus** on hover (default), after a delay, on arrow hover, or on arrow click.
+- **Quick launch keys** are off by default. **Visible only** covers open menus.
+  **All commands** also opens closed submenus and focuses the match.
+- **Run as administrator** is on by default. Hold **Shift** with a click,
+  **Enter**, or a quick launch key.
+- **Hide administrator commands** filters out built-in admin commands when
+  credentials are required or elevation is blocked. Commands that only need
+  UAC consent stay visible.
+- **Command indication** shows a hand cursor over clickable commands.
 
-The menu uses Windows labels in the system display language and Segoe Fluent Icons.
-Settings shortcuts use the matching Windows icons where available.
+If elevation is unavailable, commands run normally. Canceling UAC stops the launch.
 
-Windhawk settings are available in English, Russian, Spanish, German, Brazilian
-Portuguese, and Simplified Chinese.
+### Special settings
+
+- **Terminal as administrator** swaps the two commands, names, and keys without
+  moving the submenu. Terminal (Admin) is hidden by default. **Shift** still works.
+- **Power action** — **one click shuts down Windows by default**. Choose **None**
+  to open the submenu instead. Shut down and Restart switches include update variants.
+
+### Customize commands
+
+Select a command by its original path to rename it or change its icon.
+Built-in labels follow the Windows display language.
+
+- The first single `&` before a letter or digit sets the key. Use `&Tasks` for **T**
+  or `&&` for a literal `&`.
+- Without a marker, built-in commands keep their original shortcut, if any.
+
+### Additional commands
+
+- **Path** is enough to add a program, script, shortcut, folder, document, URL,
+  or protocol. Spaces and environment variables are supported.
+- **Arguments** and **Working directory** are separate. Elevated `cmd.exe` may
+  start in `%SystemRoot%\System32` instead of the specified folder.
+- **Display name** comes from Windows, the app, File Explorer, or the web host.
+  Fallbacks are the identifier, then the file name.
+- **Identifier** links a command to placement rules. For a submenu without an
+  action, set an identifier, leave the path blank, and add children.
+
+Unplaced commands appear below a separator at the bottom in list order.
+Unavailable custom commands stay in the menu.
+
+### Placement
+
+Choose a command, its **Position**, and a **Related item**.
+
+- **Before item** or **After item** places the command at the same level as the related item.
+- **Start of submenu** or **End of submenu** places it before or after the
+  existing children, creating the submenu if needed.
+- **Default** keeps the current position.
+- **Separator** adds a line before the command only if one is missing.
+
+A command moves with its submenu. Each group follows rule order. If rules
+conflict, the latest valid rule takes precedence. There is no fixed depth limit,
+but submenus may overlap near the screen edge. The lists exclude the power menu
+and its actions.
+
+#### Example — add Notepad to the File Explorer submenu
+
+1. In **Additional commands**, enter `notepad` as the identifier, `notepad.exe`
+   as the path, and `&Notepad` as the display name.
+2. In **Placement**, enter `notepad` under **Additional command**. Choose
+   **End of submenu** and select **File Explorer** as the related item.
+
+Remove the rule to return Notepad to the bottom group. Remove the command
+to take it off the menu.
+
+### Icons
+
+| Icon field | Result |
+| --- | --- |
+| Empty | Built-in icon or `auto` for additional commands |
+| `auto` | Icon based on command type |
+| `explorer` | File Explorer icon for the target |
+| `none` | No icon |
+| `Folder` or `E8B7` | Supported Segoe Fluent Icons name or hex code |
+| `C:\Icons\Folder.png` | PNG or ICO file |
+| `shell32.dll,3` | Icon from a DLL or EXE, with an optional index |
+
+Separate light and dark theme icons with `|`, as in `Folder | explorer`
+or `C:\Icons\Light.png | C:\Icons\Dark.png`.
+
+In `auto` mode, recognized Windows commands and Settings pages use their own
+icons. Other icons depend on the command type.
+
+- Programs, installers, consoles, and scripts.
+- Submenus, folders, drives, and `.lnk` shortcuts.
+- Web links, `.url` shortcuts, and other protocols.
+- Windows Settings, MMC snap-ins, and Control Panel items.
+- Documents, archives, images, audio, video, and other files.
+
+While an icon source is unavailable, the automatic icon is used. Reopen the menu
+after the icon loads.
+
+### Rules and limits
+
+- Disabling a section preserves its settings. Later rules override earlier values
+  for the same property. Blank names and **Default** positions preserve earlier assignments.
+- Identifiers override built-in selections on either side of a rule.
+  Rules with unknown identifiers are skipped.
+- Matching ignores case and surrounding spaces. Only the first entry keeps
+  a duplicate identifier. Later entries still work. Windhawk logs a warning.
+- Disabled parents hide their children but can open paths to explicitly moved
+  commands without running their own actions.
+- Windows edition, components, hardware, and policies affect built-in commands.
+  Available children remain if a parent action is unavailable. Empty menus
+  fall back to standard Win+X.
 
 ## Platforms
 
-Requires [Windhawk](https://windhawk.net/) and Windows 11 x64 or ARM64.
-Win+X interaction was tested on Windows 11 24H2 Home and Pro x64 (build
-`26100.4349`) with Windhawk 1.7.3. An earlier version was also tested on
-Windows 11 26H2 x64 (build `26300.10075`). ARM64 verification in GitHub Actions
-covers native compilation and automated command availability tests.
+[Windhawk](https://windhawk.net/) and Windows 11 x64 or ARM64.
+Settings are available in English, Russian, Spanish, German, Brazilian Portuguese,
+and Simplified Chinese.
+
+- **x64** — Win+X tested on Windows 11 with Windhawk 1.7.3. Earlier tests
+  covered 24H2 Home and Pro (`26100.4349`) and 26H2 (`26300.10075`).
+- **ARM64** — GitHub Actions verified native builds and command availability tests.
 
 ### Compatibility
 
-Quick Link Menu works with the standard Windows 11 Win+X menu. Mods that replace
-it are incompatible. One example is [Windows 10 Win+X restorer on Win11 24H2](https://github.com/ramensoftware/windhawk-mods/blob/main/mods/windows-10-winx-restorer.wh.cpp).
+Quick Link Menu requires the native Win+X menu. Mods that replace it are incompatible,
+including [Windows 10 Win+X restorer on Win11 24H2](https://github.com/ramensoftware/windhawk-mods/blob/main/mods/windows-10-winx-restorer.wh.cpp).
 
 ## Operations
 
 ### Installation
 
-#### Windhawk catalog (recommended)
+**Windhawk catalog (recommended).** In **Explore**, open
+[Quick Link Menu](https://windhawk.net/mods/quick-link-menu) and select **Install**.
 
-In Windhawk, open **Explore**, search for **Quick Link Menu**, open its page, and select **Install**.
+**From source**
 
-[Mod page in the Windhawk catalog](https://windhawk.net/mods/quick-link-menu)
-
-#### From source (manual)
-
-1. Open Windhawk and choose **Create a New Mod**.
+1. In Windhawk, select **Create a New Mod**.
 2. Replace the contents of `mod.wh.cpp` with the complete [mod source](Mod/quick-link-menu.wh.cpp).
-3. Select **Compile Mod** or press `Ctrl+B` with the Windhawk sidebar open. Exit
-   the editor and check that **Quick Link Menu** is enabled on the home page.
+3. Select **Compile Mod** or press `Ctrl+B` with the Windhawk sidebar open.
+   Exit the editor and check that the mod is enabled.
 
-To update a local installation, open the installed mod in the Windhawk editor,
-replace its source, and compile again.
-
+To update a local mod, replace its source and compile again.
 [Windhawk editing mode guide](https://github.com/ramensoftware/windhawk/wiki/Editing-mode-guidelines)
 
 ### Usage
 
-Click a row's label or press **Enter** to run its main action. Click the arrow
-or press **→** to open the submenu. Click the label if a row only has a submenu.
+Open **Windhawk → Quick Link Menu → Settings**. Section switches appear below
+their descriptions. Command switches follow menu order.
 
-**Quick launch keys** is off by default under **General settings**. **Visible only**
-works in the main menu and any open submenu. **All commands** also finds commands
-in closed submenus and opens them for selection. When several eligible items
-share a letter, press it again to cycle and press **Enter** to run the focused
-command. A letter assigned to a submenu opener opens that submenu.
-
-To change the menu, open **Quick Link Menu → Settings** in Windhawk. Section
-switches are below their descriptions. Row and submenu switches follow the menu
-order. Find submenu behavior and the administrator filter under **General settings**,
-and Terminal and power actions under **Command settings**.
+- **Click the label** or press **Enter** to run a command or open a submenu with no action.
+- **Click the arrow** or press **→** to open the submenu.
+- A **quick launch key** runs a visible command or opens a submenu with no
+  main action. If several commands share a key, press it again to cycle
+  through them and **Enter** to run the selected command.
 
 ### Verification
 
-Run both commands from the repository root with Node.js.
+From the repository root, use Node.js to check the standalone source and test
+settings, defaults, and translations.
 
 ```powershell
 node Quick_Link_Menu/Tools/package-mod.mjs --check
 node --test Quick_Link_Menu/Tests/menu-settings.test.mjs
 ```
-
-The first command checks that the standalone source matches its inputs. The
-tests cover menu settings, defaults, and localization.
