@@ -8,12 +8,15 @@ const availability = readFileSync(localFile('../Mod/Source/Availability.h'), 'ut
 const powerActions = readFileSync(localFile('../Mod/Source/PowerActions.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const workQueue = readFileSync(localFile('../Mod/Source/ModuleWorkQueue.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const quickKeys = readFileSync(localFile('../Mod/Source/QuickKeys.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+const layout = readFileSync(localFile('../Mod/Source/Layout.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const target = localFile('../Mod/quick-link-menu.wh.cpp');
 const locales = ['', ':ru-RU', ':es-ES', ':de-DE', ':pt-BR', ':zh-CN'];
 const wide = (value) => `L${JSON.stringify(value)}`;
 const settings = [];
 const definitions = [];
 const keys = new Set();
+const commands = [];
+const reserved = new Set(['none', 'custom']);
 const sectionKeys = blocks.map(({ id }) => `${id}Enabled`);
 
 function labels(target, indent, key, names) {
@@ -49,12 +52,21 @@ function addDefinition(entry, group, key, parent) {
   keys.add(key);
   const index = definitions.length;
   const updates = entry.updateCaptions;
+  const excluded = entry === power || power.children.includes(entry);
+  if (!excluded) {
+    if (!entry.uid || !/^[a-z][a-z0-9_]*$/.test(entry.uid) || reserved.has(entry.uid))
+      throw new Error(`Invalid or repeated command ID at ${key}: ${entry.uid}`);
+    reserved.add(entry.uid);
+    commands.push({ entry, group, parent: parent < 0 ? null : blocks[group].rows.find(row => row.children.includes(entry)) });
+  } else if (entry.uid) {
+    throw new Error(`Power actions cannot be layout targets: ${key}`);
+  }
   if (updates && (!['power:shutdown', 'power:restart'].includes(entry.action) ||
       updates.length !== 2 || updates.some((id) => !Number.isInteger(id) || id <= 0))) {
     throw new Error(`Invalid update caption resources at ${key}`);
   }
   definitions.push(
-    `    {${wide(key)}, ${group}, ${parent}, 0x${entry.glyph},`
+    `    {${wide(key)}, ${wide(entry.uid ?? '')}, ${group}, ${parent}, 0x${entry.glyph},`
       + ` ${wide(entry.action)}, ${wide(entry.resource)},\n`
       + `     {${entry.names.map(wide).join(', ')}${updates ? `}, {${updates.join(', ')}` : ''}}},`,
   );
@@ -101,7 +113,7 @@ labels(settings, '  ', '$description', ['Global settings for the menu and its co
 settings.push('- commandOptions:');
 addOption('terminalAsAdmin', false,
   ['Terminal as administrator', 'Терминал от имени администратора', 'Terminal como administrador', 'Terminal als Administrator', 'Terminal como administrador', '以管理员身份运行终端'],
-  ['Opening Terminal from the main menu runs it as administrator', 'Открытие терминала из основного меню запускает его от имени администратора', 'Al abrir Terminal desde el menú principal, se ejecuta como administrador', 'Beim Öffnen über das Hauptmenü wird das Terminal als Administrator gestartet', 'Ao abrir o Terminal pelo menu principal, ele é executado como administrador', '从主菜单打开终端时，将以管理员身份运行']);
+  ['Swap Terminal and Terminal (Administrator) wherever they are placed', 'Меняет местами Терминал и Терминал (администратор) независимо от их расположения', 'Intercambia Terminal y Terminal (administrador) en cualquier ubicación', 'Tauscht Terminal und Terminal (Administrator) unabhängig von ihrer Position', 'Troca o Terminal e o Terminal (administrador) de lugar, independentemente da posição', '无论位于何处，交换终端和终端（管理员）的位置']);
 const power = blocks.find((group) => group.id === 'commands').rows.find((row) => row.action === 'power:menu');
 addOption('primaryPowerAction', 'shutdown',
   ['Power action', 'Завершение работы', 'Acción de apagado', 'Aktion beim Herunterfahren', 'Ação de energia', '电源操作'],
@@ -137,8 +149,67 @@ blocks.forEach((block, group) => {
   settings.push('  $name: " "');
 });
 
+// Keep stable command IDs separate from the legacy visibility keys. Only
+// ambiguous root captions need a section suffix, independently per language.
+const choices = commands.map(({ entry, group, parent }) => [
+  entry.uid, entry.names.map((name, i) => {
+    if (parent) return `${parent.names[i]} / ${name}`;
+    const duplicate = commands.some(other => !other.parent && other.entry !== entry && other.entry.names[i] === name);
+    return duplicate ? `${name} (${blocks[group].names[i]})` : name;
+  }),
+]);
+choices.unshift(['none', ['None', 'Нет', 'Ninguno', 'Keiner', 'Nenhum', '无']]);
+settings.push('- layoutEnabled: true');
+labels(settings, '  ', '$name', ['Names and placement', 'Имена и расположение', 'Nombres y ubicación', 'Namen und Anordnung', 'Nomes e posição', '名称和位置']);
+labels(settings, '  ', '$description', [
+  'Change display names, quick launch keys, and placement for individual commands',
+  'Изменение видимых названий, клавиш быстрого запуска и расположения отдельных команд',
+  'Cambiar los nombres visibles, las teclas de acceso y la ubicación de comandos individuales',
+  'Anzeigenamen, Zugriffstasten und Position einzelner Befehle ändern',
+  'Alterar os nomes de exibição, as teclas de acesso e a posição de comandos individuais',
+  '更改单个命令的显示名称、访问键和位置',
+]);
+settings.push('- layout:');
+
+function ruleField(id, initial, names, options, hints) {
+  settings.push(`  ${id === 'item' ? '-' : ' '} - ${id}: ${initial}`);
+  labels(settings, '      ', '$name', names);
+  if (hints) labels(settings, '      ', '$description', hints);
+  if (!options) return;
+  locales.forEach((suffix, i) => {
+    settings.push(`      $options${suffix}:`);
+    const used = new Set();
+    for (const [key, translations] of options) {
+      const value = translations[i];
+      if (!value || used.has(value)) throw new Error(`Invalid or repeated label in ${id}${suffix}: ${value}`);
+      used.add(value);
+      settings.push(`        - ${key}: ${JSON.stringify(value)}`);
+    }
+  });
+}
+
+ruleField('item', 'none', ['Menu item', 'Пункт меню', 'Elemento del menú', 'Menüeintrag', 'Item de menu', '菜单项'], choices);
+ruleField('name', '""', ['Display name', 'Видимое имя', 'Nombre visible', 'Anzeigename', 'Nome de exibição', '显示名称'], null, [
+  'Use & before a quick launch letter and && for a literal ampersand',
+  'Знак & перед буквой назначает клавишу быстрого запуска, && выводит знак &',
+  'Use & antes de la tecla de acceso y && para mostrar el signo &',
+  '& vor einem Buchstaben legt die Zugriffstaste fest, && zeigt ein & an',
+  'Use & antes da tecla de acesso e && para exibir o sinal &',
+  '在字母前添加 & 可指定访问键，使用 && 显示 & 符号',
+]);
+ruleField('position', 'default', ['Placement', 'Расположение', 'Ubicación', 'Position', 'Posição', '位置'], [
+  ['default', ['Default', 'По умолчанию', 'Predeterminada', 'Standard', 'Padrão', '默认']],
+  ['before', ['Before item', 'Перед пунктом', 'Antes del elemento', 'Vor dem Eintrag', 'Antes do item', '在该项之前']],
+  ['after', ['After item', 'После пункта', 'Después del elemento', 'Nach dem Eintrag', 'Depois do item', '在该项之后']],
+  ['inside', ['In submenu', 'В подменю', 'En el submenú', 'Im Untermenü', 'No submenu', '在子菜单中']],
+]);
+ruleField('anchor', 'none', ['Relative to', 'Относительно пункта', 'Respecto al elemento', 'Bezugseintrag', 'Em relação ao item', '相对菜单项'],
+  choices);
+ruleField('separator', false, ['Separator before item', 'Разделитель перед пунктом', 'Separador antes del elemento', 'Trennlinie vor dem Eintrag', 'Separador antes do item', '在该项前添加分隔线']);
+settings.push('  $name: " "');
+
 for (const token of ['// GENERATED_SETTINGS', '// GENERATED_CATALOG', '// GENERATED_AVAILABILITY',
-  '// GENERATED_POWER_ACTIONS', '// GENERATED_WORK_QUEUE', '// GENERATED_QUICK_KEYS']) {
+  '// GENERATED_POWER_ACTIONS', '// GENERATED_WORK_QUEUE', '// GENERATED_QUICK_KEYS', '// GENERATED_LAYOUT']) {
   if (source.split(token).length !== 2) throw new Error(`Missing or repeated ${token}`);
 }
 const packed = source
@@ -150,6 +221,7 @@ const packed = source
   .replace('// GENERATED_AVAILABILITY', () => availability)
   .replace('// GENERATED_POWER_ACTIONS', () => powerActions)
   .replace('// GENERATED_WORK_QUEUE', () => workQueue)
+  .replace('// GENERATED_LAYOUT', () => layout)
   .replace('// GENERATED_QUICK_KEYS', () => quickKeys);
 
 if (process.argv.includes('--check')) {

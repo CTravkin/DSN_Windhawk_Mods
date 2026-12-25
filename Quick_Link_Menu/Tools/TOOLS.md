@@ -29,3 +29,8 @@ with Windhawk clang++ for Windows x64 using `-static -ladvapi32 -liphlpapi` to t
 availability, the background work queue, and power command matching.
 Build `Tests/quick-keys-tests.cpp` with Windhawk clang++ using C++23 to test
 submenu selection, cycling, and localized key annotations.
+
+The optional `uid` is the stable ID in both placement lists. Keep existing IDs
+and visibility keys when renaming or moving items. The power branch has no IDs.
+Build `Tests/layout-tests.cpp` with Windhawk clang++ using C++23 to test
+placement dependencies, conflicting rules, visibility and separators.

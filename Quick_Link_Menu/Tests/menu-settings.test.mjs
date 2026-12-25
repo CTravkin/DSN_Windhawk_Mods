@@ -26,7 +26,7 @@ for (const [group, key, value, title, hint] of [
   ['general', 'hideAdminCommands', false, 'Скрытие команд администратора', 'Если выполнение команды запрещено текущему пользователю или повышение прав запрещено, она скрывается'],
   ['general', 'showHandCursor', true, 'Индикация активных команд', 'При наведении на область, нажатие в которой выполняет команду, указатель принимает форму руки'],
   ['commandOptions', null, null, 'Настройки команд', 'Дополнительные параметры конкретных команд'],
-  ['commandOptions', 'terminalAsAdmin', false, 'Терминал от имени администратора', 'Открытие терминала из основного меню запускает его от имени администратора'],
+  ['commandOptions', 'terminalAsAdmin', false, 'Терминал от имени администратора', 'Меняет местами Терминал и Терминал (администратор) независимо от их расположения'],
   ['commandOptions', 'primaryPowerAction', 'shutdown', 'Завершение работы', 'Нажатие на список способов завершения работы выполняет выбранное действие'],
 ]) {
   test(`${[group, key].filter(Boolean).join('.')} has a label and hint in six languages`, () => {
@@ -45,7 +45,7 @@ for (const [group, key, value, title, hint] of [
 }
 
 test('the section title and description belong to the top-level switch', () => {
-  for (const group of ['windowsSettings', 'controlPanel', 'administration', 'commands']) {
+  for (const group of ['windowsSettings', 'controlPanel', 'administration', 'commands', 'layout']) {
     const start = lines.indexOf(`- ${group}Enabled: true`);
     assert.ok(start >= 0, `${group} needs a top-level switch enabled by default`);
     const end = lines.indexOf(`- ${group}:`);
@@ -113,4 +113,41 @@ test('update power commands share their regular command settings', () => {
   const options = setting('commandOptions', 'primaryPowerAction', 'shutdown');
   assert.ok(options.includes('      - none: "None"'));
   assert.ok(!lines.some((line) => /- (updateShutdown|updateRestart):/.test(line)));
+});
+
+test('layout rules use the same unambiguous catalog order in every locale', () => {
+  const choices = catalog.flatMap(group => group.rows.filter(row => row.action !== 'power:menu')
+    .flatMap(row => [row, ...row.children].map(entry => ({ group, row, entry }))));
+  assert.equal(choices.length, 113);
+  const ids = choices.map(({entry}) => entry.uid);
+  assert.equal(new Set(ids).size, 113);
+  assert.ok(ids.every(id => /^[a-z][a-z0-9_]*$/.test(id)));
+  const layout = lines.slice(lines.indexOf('- layout:') + 1);
+  assert.deepEqual(layout.filter(line => /^  (?:- |  )- /.test(line)),
+    ['  - - item: none', '    - name: ""', '    - position: default', '    - anchor: none', '    - separator: false']);
+  assert.ok(!layout.some(line => /customId| - custom:/.test(line)));
+  for (const [i, suffix] of locales.entries()) {
+    assert.equal(layout.filter(line => line.startsWith(`      $name${suffix}: "`)).length, 5);
+    const lists = layout.flatMap((line, index) => {
+      if (line !== `      $options${suffix}:`) return [];
+      const entries = [];
+      for (const option of layout.slice(index + 1)) {
+        if (!option.startsWith('        - ')) break;
+        const [, id, value] = option.match(/^        - (\w+): (.*)$/);
+        entries.push([id, JSON.parse(value)]);
+      }
+      return [entries];
+    });
+    assert.equal(lists.length, 3);
+    assert.deepEqual(lists[0], lists[2]);
+    assert.deepEqual(lists[1].map(([id]) => id), ['default', 'before', 'after', 'inside']);
+    assert.deepEqual(lists[0].map(([id]) => id), ['none', ...ids]);
+    assert.equal(new Set(lists[0].map(([, name]) => name)).size, 114);
+    for (const [n, { group, row, entry }] of choices.entries()) {
+      const name = entry.names[i];
+      const repeated = choices.filter(x => x.row === x.entry && x.entry.names[i] === name).length > 1;
+      assert.equal(lists[0][n+1][1], entry !== row ? row.names[i] + ' / ' + name :
+        repeated ? name + ' (' + group.names[i] + ')' : name);
+    }
+  }
 });

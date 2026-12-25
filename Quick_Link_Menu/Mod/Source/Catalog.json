@@ -12,6 +12,7 @@
     "rows": [
       {
         "id": "system",
+        "uid": "system",
         "glyph": "e770",
         "action": "uri:system",
         "resource": "settings:SettingsPageGroupPCSystem",
@@ -26,6 +27,7 @@
         "children": [
           {
             "id": "display",
+            "uid": "display",
             "glyph": "e770",
             "action": "uri:display",
             "resource": "settings:SettingsPagePCSystemDisplay",
@@ -40,6 +42,7 @@
           },
           {
             "id": "sound",
+            "uid": "sound",
             "glyph": "e767",
             "action": "uri:sound",
             "resource": "settings:SettingsPageAudio",
@@ -54,6 +57,7 @@
           },
           {
             "id": "power",
+            "uid": "power",
             "glyph": "e7e8",
             "action": "uri:powersleep",
             "resource": "settings:SettingsPagePowerAndBattery",
@@ -69,6 +73,7 @@
           },
           {
             "id": "storage",
+            "uid": "storage",
             "glyph": "eda2",
             "action": "uri:storagesense",
             "resource": "settings:SettingsPageStorageSenseStorageOverview",
@@ -83,6 +88,7 @@
           },
           {
             "id": "advanced",
+            "uid": "advanced_system",
             "glyph": "ec7a",
             "action": "uri:developers",
             "resource": "settings:SettingsPageAdvancedSystemSettings",
@@ -98,6 +104,7 @@
           },
           {
             "id": "about",
+            "uid": "about",
             "glyph": "e946",
             "action": "uri:about",
             "resource": "settings:SettingsPageAbout",
@@ -114,6 +121,7 @@
       },
       {
         "id": "devices",
+        "uid": "devices",
         "glyph": "e702",
         "action": "uri:devices",
         "resource": "settings:SettingsPageGroupDevices",
@@ -128,6 +136,7 @@
         "children": [
           {
             "id": "devices",
+            "uid": "device_list",
             "glyph": "e772",
             "action": "uri:connecteddevices",
             "resource": "settings:SettingsPageDevices",
@@ -142,6 +151,7 @@
           },
           {
             "id": "printers",
+            "uid": "printers",
             "glyph": "e749",
             "action": "uri:printers",
             "resource": "settings:SettingsPageDevicesPrinters",
@@ -157,6 +167,7 @@
           },
           {
             "id": "cameras",
+            "uid": "cameras",
             "glyph": "e722",
             "action": "uri:camera",
             "resource": "settings:SettingsPageDevicesCameras",
@@ -172,6 +183,7 @@
           },
           {
             "id": "mouse",
+            "uid": "mouse",
             "glyph": "e962",
             "action": "uri:mousetouchpad",
             "resource": "settings:SettingsPagePCSystemDeviceSettings",
@@ -187,6 +199,7 @@
           },
           {
             "id": "keyboard",
+            "uid": "keyboard",
             "glyph": "e765",
             "action": "uri:devices-keyboard",
             "resource": "settings:SettingsPageDevicesKeyboard",
@@ -204,6 +217,7 @@
       },
       {
         "id": "network",
+        "uid": "network",
         "glyph": "e701",
         "action": "uri:network-status",
         "resource": "settings:SettingsPageGroupNetwork",
@@ -218,6 +232,7 @@
         "children": [
           {
             "id": "ethernet",
+            "uid": "ethernet",
             "glyph": "e839",
             "action": "uri:network-ethernet",
             "resource": "settings:SettingsPageNetworkEthernet",
@@ -232,6 +247,7 @@
           },
           {
             "id": "wifi",
+            "uid": "wifi",
             "glyph": "e701",
             "action": "uri:network-wifi",
             "resource": "settings:SettingsPageNetworkWiFi",
@@ -246,6 +262,7 @@
           },
           {
             "id": "hotspot",
+            "uid": "hotspot",
             "glyph": "e704",
             "action": "uri:network-mobilehotspot",
             "resource": "settings:SettingsPageNetworkMobileHotspot",
@@ -260,6 +277,7 @@
           },
           {
             "id": "vpn",
+            "uid": "vpn",
             "glyph": "e705",
             "action": "uri:network-vpn",
             "resource": "settings:SettingsPageNetworkVPN",
@@ -275,6 +293,7 @@
           },
           {
             "id": "proxy",
+            "uid": "proxy",
             "glyph": "e968",
             "action": "uri:network-proxy",
             "resource": "settings:SettingsPageNetworkProxy",
@@ -289,6 +308,7 @@
           },
           {
             "id": "advancedNetwork",
+            "uid": "advanced_network",
             "glyph": "eda3",
             "action": "uri:network-advancedsettings",
             "resource": "settings:SettingsPageNetworkManageAdapterOptions",
@@ -306,6 +326,7 @@
       },
       {
         "id": "personalization",
+        "uid": "personalization",
         "glyph": "e771",
         "action": "uri:personalization",
         "resource": "settings:SettingsPageGroupPersonalization",
@@ -320,6 +341,7 @@
         "children": [
           {
             "id": "background",
+            "uid": "background",
             "glyph": "eb9f",
             "action": "uri:personalization-background",
             "resource": "settings:SettingsPageBackground",
@@ -334,6 +356,7 @@
           },
           {
             "id": "colors",
+            "uid": "colors",
             "glyph": "e2b1",
             "action": "uri:personalization-colors",
             "resource": "settings:SettingsPageColors",
@@ -348,6 +371,7 @@
           },
           {
             "id": "themes",
+            "uid": "themes",
             "glyph": "e771",
             "action": "uri:themes",
             "resource": "settings:SettingsPageThemes",
@@ -363,6 +387,7 @@
           },
           {
             "id": "lockScreen",
+            "uid": "lock_screen",
             "glyph": "ee3f",
             "action": "uri:lockscreen",
             "resource": "settings:SettingsPageLockScreen",
@@ -377,6 +402,7 @@
           },
           {
             "id": "start",
+            "uid": "start",
             "glyph": "e8fc",
             "action": "uri:personalization-start",
             "resource": "settings:SettingsPageStart",
@@ -391,6 +417,7 @@
           },
           {
             "id": "taskbar",
+            "uid": "taskbar",
             "glyph": "e90e",
             "action": "uri:taskbar",
             "resource": "settings:SettingsPageTaskbar",
@@ -408,6 +435,7 @@
       },
       {
         "id": "apps",
+        "uid": "apps",
         "glyph": "e8a9",
         "action": "category:installed-apps;SystemSettings_StorageSense_AppSizesListFilter_DisplayStringValue",
         "resource": "settings:SettingsPageGroupApps",
@@ -422,6 +450,7 @@
         "children": [
           {
             "id": "installed",
+            "uid": "installed_apps",
             "glyph": "e71d",
             "action": "uri:installed-apps",
             "resource": "settings:SettingsPageInstalledApps",
@@ -436,6 +465,7 @@
           },
           {
             "id": "defaults",
+            "uid": "defaults",
             "glyph": "ec74",
             "action": "uri:defaultapps",
             "resource": "settings:SettingsPageAppsDefaults",
@@ -450,6 +480,7 @@
           },
           {
             "id": "startup",
+            "uid": "startup",
             "glyph": "e7b5",
             "action": "uri:startupapps",
             "resource": "settings:SettingsPageStartup",
@@ -466,6 +497,7 @@
       },
       {
         "id": "accounts",
+        "uid": "accounts",
         "glyph": "e77b",
         "action": "uri:accounts",
         "resource": "settings:SettingsPageGroupAccounts",
@@ -480,6 +512,7 @@
         "children": [
           {
             "id": "signIn",
+            "uid": "sign_in",
             "glyph": "e8d7",
             "action": "uri:signinoptions",
             "resource": "settings:SettingsPageSignInOptions",
@@ -494,6 +527,7 @@
           },
           {
             "id": "backup",
+            "uid": "backup",
             "glyph": "e78c",
             "action": "uri:backup",
             "resource": "app:MicrosoftWindows.Client.CBS_cw5n1h2txyewy!WindowsBackup",
@@ -509,6 +543,7 @@
           },
           {
             "id": "passkeys",
+            "uid": "passkeys",
             "glyph": "ee7e",
             "action": "uri:savedpasskeys",
             "resource": "settings:SettingsPagePasskeysManagement",
@@ -526,6 +561,7 @@
       },
       {
         "id": "timeLanguage",
+        "uid": "time_language",
         "glyph": "e775",
         "action": "category:dateandtime;SystemSettings_DateTime_IsTimeSetAutomaticallyEnabled_ToggleSwitch",
         "resource": "settings:SettingsPageGroupTimeRegion",
@@ -540,6 +576,7 @@
         "children": [
           {
             "id": "dateTime",
+            "uid": "date_time",
             "glyph": "ec92",
             "action": "uri:dateandtime",
             "resource": "settings:SettingsPageTimeRegionDateTime",
@@ -554,6 +591,7 @@
           },
           {
             "id": "language",
+            "uid": "language",
             "glyph": "f2b7",
             "action": "uri:regionlanguage",
             "resource": "settings:SettingsPageTimeRegionLanguage",
@@ -568,6 +606,7 @@
           },
           {
             "id": "typing",
+            "uid": "typing",
             "glyph": "e765",
             "action": "uri:typing",
             "resource": "settings:SettingsPageTimeRegionSpelling",
@@ -586,6 +625,7 @@
       },
       {
         "id": "gaming",
+        "uid": "gaming",
         "glyph": "e7fc",
         "action": "category:gaming-gamemode;SystemSettings_Gaming_GameMode_Toggle_ToggleSwitch",
         "resource": "settings:SettingsPageGroupGaming2",
@@ -602,6 +642,7 @@
       },
       {
         "id": "accessibility",
+        "uid": "accessibility",
         "glyph": "e776",
         "action": "uri:easeofaccess",
         "resource": "settings:SettingsPageGroupEaseOfAccess",
@@ -617,6 +658,7 @@
       },
       {
         "id": "privacy",
+        "uid": "privacy",
         "glyph": "ea18",
         "action": "uri:privacy",
         "resource": "settings:SettingsPageGroupPrivacy",
@@ -633,6 +675,7 @@
       },
       {
         "id": "update",
+        "uid": "update",
         "glyph": "e895",
         "action": "uri:windowsupdate",
         "resource": "settings:SettingsPageGroupRestore",
@@ -669,6 +712,7 @@
     "rows": [
       {
         "id": "security",
+        "uid": "security",
         "glyph": "f760",
         "action": "panel:5",
         "resource": "shell32.dll,-32014",
@@ -683,6 +727,7 @@
         "children": [
           {
             "id": "maintenance",
+            "uid": "maintenance",
             "glyph": "e7c1",
             "action": "control:Microsoft.ActionCenter",
             "resource": "shell:{BB64F8A7-BEE7-4E1A-AB8D-7D8273F7FDB6}",
@@ -698,6 +743,7 @@
           },
           {
             "id": "firewall",
+            "uid": "firewall",
             "glyph": "f5b4",
             "action": "exe:Firewall.cpl",
             "resource": "shell:{4026492F-2F69-46B8-B9BF-5654FC07E423}",
@@ -712,6 +758,7 @@
           },
           {
             "id": "powerOptions",
+            "uid": "powercfg",
             "glyph": "ee63",
             "action": "exe:powercfg.cpl",
             "resource": "shell:{025A5937-A6BE-4686-A844-36FE4BEC8B6D}",
@@ -726,6 +773,7 @@
           },
           {
             "id": "bitlocker",
+            "uid": "bitlocker",
             "glyph": "e72e",
             "action": "control:Microsoft.BitLockerDriveEncryption",
             "resource": "shell:{D9EF8727-CAC2-4E60-809E-86F80A666C91}",
@@ -742,6 +790,7 @@
       },
       {
         "id": "network",
+        "uid": "control_network",
         "glyph": "ee77",
         "action": "panel:3",
         "resource": "shell32.dll,-32010",
@@ -756,6 +805,7 @@
         "children": [
           {
             "id": "sharing",
+            "uid": "sharing",
             "glyph": "ec27",
             "action": "control:Microsoft.NetworkAndSharingCenter",
             "resource": "shell:{8E908FC9-BECC-40F6-915B-F4CA0E70D03D}",
@@ -771,6 +821,7 @@
           },
           {
             "id": "connections",
+            "uid": "ncpa",
             "glyph": "eda3",
             "action": "exe:ncpa.cpl",
             "resource": "twinui.pcshell.dll,-10912",
@@ -785,6 +836,7 @@
           },
           {
             "id": "internetOptions",
+            "uid": "inetcpl",
             "glyph": "e774",
             "action": "exe:inetcpl.cpl",
             "resource": "shell:{A3DD4F92-658A-410F-84FD-6FBBBEF2FFFE}",
@@ -802,6 +854,7 @@
       },
       {
         "id": "hardware",
+        "uid": "hardware",
         "glyph": "e7f3",
         "action": "panel:2",
         "resource": "shell32.dll,-32008",
@@ -816,6 +869,7 @@
         "children": [
           {
             "id": "deviceManager",
+            "uid": "devmgmt",
             "glyph": "e912",
             "action": "exe:mmc.exe;devmgmt.msc",
             "resource": "twinui.pcshell.dll,-10916",
@@ -830,6 +884,7 @@
           },
           {
             "id": "sound",
+            "uid": "mmsys",
             "glyph": "e767",
             "action": "exe:mmsys.cpl",
             "resource": "shell:{F2DDFC82-8F12-4CDD-B7DC-D4FE1425AA4D}",
@@ -844,6 +899,7 @@
           },
           {
             "id": "mouse",
+            "uid": "control_mouse",
             "glyph": "e962",
             "action": "exe:main.cpl",
             "resource": "shell:{6C8EEC18-8D75-41B2-A177-8831D59D2D50}",
@@ -858,6 +914,7 @@
           },
           {
             "id": "keyboard",
+            "uid": "control_keyboard",
             "glyph": "e765",
             "action": "control:keyboard",
             "resource": "shell:{725BE8F7-668E-4C7B-8F90-46BDB0936430}",
@@ -873,6 +930,7 @@
           },
           {
             "id": "controllers",
+            "uid": "joy",
             "glyph": "e7fc",
             "action": "exe:joy.cpl",
             "resource": "joy.cpl,-1076",
@@ -890,6 +948,7 @@
       },
       {
         "id": "programs",
+        "uid": "programs",
         "glyph": "e71d",
         "action": "panel:8",
         "resource": "shell32.dll,-32006",
@@ -904,6 +963,7 @@
         "children": [
           {
             "id": "programsFeatures",
+            "uid": "appwiz",
             "glyph": "e71d",
             "action": "exe:appwiz.cpl",
             "resource": "shell:{7B81BE6A-CE2B-4676-A29E-EB907A5126C5}",
@@ -918,6 +978,7 @@
           },
           {
             "id": "windowsFeatures",
+            "uid": "optionalfeatures",
             "glyph": "e7b8",
             "action": "exe:OptionalFeatures.exe",
             "resource": "appwiz.cpl,-188",
@@ -935,6 +996,7 @@
       },
       {
         "id": "userAccounts",
+        "uid": "user_accounts",
         "glyph": "e716",
         "action": "panel:9",
         "resource": "shell32.dll,-32002",
@@ -949,6 +1011,7 @@
         "children": [
           {
             "id": "credentials",
+            "uid": "credentials",
             "glyph": "f540",
             "action": "control:Microsoft.CredentialManager",
             "resource": "shell:{1206F5F1-0569-412C-8FEC-3204630DFB70}",
@@ -963,6 +1026,7 @@
           },
           {
             "id": "uac",
+            "uid": "uac",
             "glyph": "e7ef",
             "action": "exe:UserAccountControlSettings.exe",
             "resource": "shell32.dll,-24317",
@@ -980,6 +1044,7 @@
       },
       {
         "id": "appearance",
+        "uid": "appearance",
         "glyph": "e7f9",
         "action": "panel:1",
         "resource": "shell32.dll,-32018",
@@ -994,6 +1059,7 @@
         "children": [
           {
             "id": "explorerOptions",
+            "uid": "explorer_options",
             "glyph": "e8b7",
             "action": "control:folders",
             "resource": "shell:{6DFD7C5C-2451-11D3-A299-00C04F8EF6AF}",
@@ -1008,6 +1074,7 @@
           },
           {
             "id": "desktopIcons",
+            "uid": "desktop_icons",
             "glyph": "e7fb",
             "action": "exe:rundll32.exe;shell32.dll,Control_RunDLL desk.cpl,,0",
             "resource": "desk.cpl,-112",
@@ -1022,6 +1089,7 @@
           },
           {
             "id": "colorManagement",
+            "uid": "colorcpl",
             "glyph": "e790",
             "action": "exe:colorcpl.exe",
             "resource": "shell:{B2C761C6-29BC-4F19-9251-E6195265BAF1}",
@@ -1039,6 +1107,7 @@
       },
       {
         "id": "clockRegion",
+        "uid": "clock_region",
         "glyph": "e917",
         "action": "panel:6",
         "resource": "shell32.dll,-32026",
@@ -1053,6 +1122,7 @@
         "children": [
           {
             "id": "dateTime",
+            "uid": "timedate",
             "glyph": "e823",
             "action": "exe:timedate.cpl",
             "resource": "shell:{E2E7934B-DCE5-43C4-9576-7FE4F75E7480}",
@@ -1067,6 +1137,7 @@
           },
           {
             "id": "region",
+            "uid": "intl",
             "glyph": "e774",
             "action": "exe:intl.cpl",
             "resource": "shell:{62D8ED13-C9D0-4CE8-A914-47DD628FB1B0}",
@@ -1084,6 +1155,7 @@
       },
       {
         "id": "accessibility",
+        "uid": "control_accessibility",
         "glyph": "e776",
         "action": "panel:7",
         "resource": "shell32.dll,-32000",
@@ -1121,6 +1193,7 @@
     "rows": [
       {
         "id": "tools",
+        "uid": "tools",
         "glyph": "e90f",
         "action": "control:Microsoft.AdministrativeTools",
         "resource": "tools:Windows Tools",
@@ -1135,6 +1208,7 @@
         "children": [
           {
             "id": "userCertificates",
+            "uid": "certmgr",
             "glyph": "eb95",
             "action": "exe:mmc.exe;certmgr.msc",
             "resource": "certmgr.dll,-246",
@@ -1149,6 +1223,7 @@
           },
           {
             "id": "machineCertificates",
+            "uid": "certlm",
             "glyph": "eb95",
             "action": "exe:mmc.exe;certlm.msc",
             "resource": "certmgr.dll,-193",
@@ -1164,6 +1239,7 @@
           },
           {
             "id": "firewallAdvanced",
+            "uid": "wf",
             "glyph": "f5b4",
             "action": "exe:mmc.exe;WF.msc",
             "resource": "tools:Windows Defender Firewall with Advanced Security",
@@ -1181,6 +1257,7 @@
       },
       {
         "id": "computerManagement",
+        "uid": "compmgmt",
         "glyph": "e977",
         "action": "native:10918",
         "resource": "twinui.pcshell.dll,-10918",
@@ -1195,6 +1272,7 @@
         "children": [
           {
             "id": "sharedFolders",
+            "uid": "fsmgmt",
             "glyph": "e8b7",
             "action": "exe:mmc.exe;fsmgmt.msc",
             "resource": "filemgmt.dll,-3500",
@@ -1209,6 +1287,7 @@
           },
           {
             "id": "localUsers",
+            "uid": "lusrmgr",
             "glyph": "e716",
             "action": "exe:mmc.exe;lusrmgr.msc",
             "resource": "localsec.dll,-5026",
@@ -1223,6 +1302,7 @@
           },
           {
             "id": "wmi",
+            "uid": "wmimgmt",
             "glyph": "ec7a",
             "action": "exe:mmc.exe;WmiMgmt.msc",
             "resource": "wbem\\wbemcntl.dll,-143",
@@ -1240,6 +1320,7 @@
       },
       {
         "id": "diskManagement",
+        "uid": "diskmgmt",
         "glyph": "eda2",
         "action": "native:10917",
         "resource": "twinui.pcshell.dll,-10917",
@@ -1254,6 +1335,7 @@
         "children": [
           {
             "id": "optimize",
+            "uid": "dfrgui",
             "glyph": "f0e2",
             "action": "exe:dfrgui.exe",
             "resource": "tools:dfrgui",
@@ -1268,6 +1350,7 @@
           },
           {
             "id": "cleanup",
+            "uid": "cleanmgr",
             "glyph": "ea99",
             "action": "exe:cleanmgr.exe",
             "resource": "tools:Disk Cleanup",
@@ -1282,6 +1365,7 @@
           },
           {
             "id": "recoveryDrive",
+            "uid": "recoverydrive",
             "glyph": "ebc4",
             "action": "exe:RecoveryDrive.exe",
             "resource": "tools:RecoveryDrive",
@@ -1299,6 +1383,7 @@
       },
       {
         "id": "services",
+        "uid": "services",
         "glyph": "e9f5",
         "action": "exe:mmc.exe;services.msc",
         "resource": "tools:services",
@@ -1313,6 +1398,7 @@
         "children": [
           {
             "id": "taskScheduler",
+            "uid": "taskschd",
             "glyph": "e787",
             "action": "exe:mmc.exe;taskschd.msc",
             "resource": "tools:Task Scheduler",
@@ -1327,6 +1413,7 @@
           },
           {
             "id": "componentServices",
+            "uid": "comexp",
             "glyph": "e950",
             "action": "exe:mmc.exe;comexp.msc",
             "resource": "tools:Component Services",
@@ -1343,6 +1430,7 @@
       },
       {
         "id": "eventViewer",
+        "uid": "eventvwr",
         "glyph": "f0e3",
         "action": "native:10914",
         "resource": "twinui.pcshell.dll,-10914",
@@ -1357,6 +1445,7 @@
         "children": [
           {
             "id": "performance",
+            "uid": "perfmon",
             "glyph": "f42f",
             "action": "exe:perfmon.exe",
             "resource": "tools:Performance Monitor",
@@ -1371,6 +1460,7 @@
           },
           {
             "id": "resources",
+            "uid": "resmon",
             "glyph": "ec49",
             "action": "exe:resmon.exe",
             "resource": "tools:Resource Monitor",
@@ -1385,6 +1475,7 @@
           },
           {
             "id": "reliability",
+            "uid": "reliability",
             "glyph": "e9d9",
             "action": "exe:perfmon.exe;/rel",
             "resource": "werconcpl.dll,-408",
@@ -1400,6 +1491,7 @@
           },
           {
             "id": "systemInfo",
+            "uid": "msinfo32",
             "glyph": "e946",
             "action": "exe:msinfo32.exe",
             "resource": "tools:System Information",
@@ -1414,6 +1506,7 @@
           },
           {
             "id": "memoryDiagnostic",
+            "uid": "mdsched",
             "glyph": "eea0",
             "action": "exe:MdSched.exe",
             "resource": "tools:Memory Diagnostics Tool",
@@ -1431,6 +1524,7 @@
       },
       {
         "id": "registry",
+        "uid": "regedit",
         "glyph": "eca5",
         "action": "exe:regedit.exe",
         "resource": "tools:Registry Editor",
@@ -1445,6 +1539,7 @@
         "children": [
           {
             "id": "systemConfiguration",
+            "uid": "msconfig",
             "glyph": "e912",
             "action": "exe:msconfig.exe",
             "resource": "tools:System Configuration",
@@ -1459,6 +1554,7 @@
           },
           {
             "id": "groupPolicy",
+            "uid": "gpedit",
             "glyph": "e8a6",
             "action": "exe:mmc.exe;gpedit.msc",
             "resource": "gpedit.dll,-337",
@@ -1473,6 +1569,7 @@
           },
           {
             "id": "localSecurity",
+            "uid": "secpol",
             "glyph": "e72e",
             "action": "exe:mmc.exe;secpol.msc",
             "resource": "tools:Security Configuration Management",
@@ -1490,6 +1587,7 @@
       },
       {
         "id": "terminal",
+        "uid": "terminal",
         "glyph": "e756",
         "action": "native:10960",
         "resource": "",
@@ -1504,6 +1602,7 @@
         "children": [
           {
             "id": "terminalAdmin",
+            "uid": "terminal_admin",
             "glyph": "e7ef",
             "action": "native:10961",
             "resource": "",
@@ -1518,6 +1617,7 @@
           },
           {
             "id": "powershell",
+            "uid": "powershell",
             "glyph": "e943",
             "action": "exe:WindowsPowerShell/v1.0/powershell.exe",
             "resource": "twinui.pcshell.dll,-10928",
@@ -1532,6 +1632,7 @@
           },
           {
             "id": "commandPrompt",
+            "uid": "cmd",
             "glyph": "e756",
             "action": "exe:cmd.exe",
             "resource": "twinui.pcshell.dll,-10919",
@@ -1570,6 +1671,7 @@
     "rows": [
       {
         "id": "run",
+        "uid": "run",
         "glyph": "e8ad",
         "action": "native:10925",
         "resource": "",
@@ -1585,6 +1687,7 @@
       },
       {
         "id": "taskManager",
+        "uid": "taskmgr",
         "glyph": "f120",
         "action": "native:10921",
         "resource": "",
@@ -1600,6 +1703,7 @@
       },
       {
         "id": "explorer",
+        "uid": "explorer",
         "glyph": "ec51",
         "action": "native:10923",
         "resource": "",
@@ -1614,6 +1718,7 @@
         "children": [
           {
             "id": "desktop",
+            "uid": "desktop_folder",
             "glyph": "e7fb",
             "action": "folder:B4BFCC3A-DB2C-424C-B029-7FE99A87C641",
             "resource": "shell32.dll,-21769",
@@ -1628,6 +1733,7 @@
           },
           {
             "id": "computer",
+            "uid": "this_pc",
             "glyph": "e7f4",
             "action": "folder:0AC0837C-BBF8-452A-850D-79D08E667CA7",
             "resource": "windows.storage.dll,-9216",
@@ -1642,6 +1748,7 @@
           },
           {
             "id": "personal",
+            "uid": "personal",
             "glyph": "ec25",
             "action": "folder:F3CE0F7C-4901-4ACC-8648-D5D44B04EF8F",
             "resource": "shell32.dll,-22076",
@@ -1656,6 +1763,7 @@
           },
           {
             "id": "documents",
+            "uid": "documents",
             "glyph": "e8a5",
             "action": "folder:FDD39AD0-238F-46AF-ADB4-6C85480369C7",
             "resource": "windows.storage.dll,-21770",
@@ -1671,6 +1779,7 @@
           },
           {
             "id": "pictures",
+            "uid": "pictures",
             "glyph": "e91b",
             "action": "folder:33E28130-4E1E-4676-835A-98395C3BC3BB",
             "resource": "windows.storage.dll,-21779",
@@ -1686,6 +1795,7 @@
           },
           {
             "id": "downloads",
+            "uid": "downloads",
             "glyph": "e896",
             "action": "folder:374DE290-123F-4565-9164-39C4925E467B",
             "resource": "windows.storage.dll,-21798",
@@ -1701,6 +1811,7 @@
           },
           {
             "id": "recycleBin",
+            "uid": "recycle_bin",
             "glyph": "e74d",
             "action": "folder:B7534046-3ECB-4C18-BE4E-64CD4CB7D6AC",
             "resource": "shell32.dll,-8964",
@@ -1717,6 +1828,7 @@
       },
       {
         "id": "find",
+        "uid": "search",
         "glyph": "e721",
         "action": "native:10924",
         "resource": "",
@@ -1733,6 +1845,7 @@
       },
       {
         "id": "desktop",
+        "uid": "desktop",
         "glyph": "e7fb",
         "action": "native:10926",
         "resource": "",

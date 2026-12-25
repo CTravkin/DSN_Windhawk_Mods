@@ -1,6 +1,6 @@
 # Quick Link Menu
 
-**English** · [Русский](README.ru.md) · [DSN Windhawk Mods](../README.md)
+**English** · [Русский](README.ru.md)
 
 Quick Link Menu customizes the native Windows 11 menu opened by **Win+X** or by
 right-clicking the Start button.
@@ -12,7 +12,7 @@ right-clicking the Start button.
 ### Customization and command availability
 
 - **Menu contents.** Hide individual rows, submenu commands, or entire sections.
-  Turning off a section preserves its settings. Turning off a row hides its submenu.
+  Turning off a section preserves its settings. By default, a disabled row hides its submenu.
 - **Automatic filtering.** The mod hides unavailable commands based on the Windows
   edition, installed components, hardware, and system policies. If a main action is
   unavailable, its available shortcuts remain. An empty menu falls back to standard Win+X.
@@ -25,7 +25,27 @@ right-clicking the Start button.
 - **Quick launch keys.** Enable Windows letter shortcuts for supported Win+X
   commands. In **All commands** mode, a letter can open a closed submenu and
   focus the matching item.
-- **Terminal.** The main Terminal action can run as administrator.
+- **Terminal.** Swap Terminal and Terminal (Admin) along with their labels and
+  keys. The submenu stays in place.
+
+### Names and placement
+
+At the bottom of Settings, select a built-in item by its original menu path.
+For example, rename **Task Manager** to `&Tasks` to assign T when quick launch
+keys are enabled. Use `&&` for a literal ampersand. Without a marker the Windows
+shortcut is preserved, if available.
+
+Choose **Before item**, **After item**, or **In submenu** and a reference item.
+Moving **File Explorer** into **System** appends the whole branch. The root
+counts as level one of three. A move that creates a cycle or exceeds the depth
+limit is skipped. The power menu and its actions stay in their original positions.
+
+Rules apply in list order. Later assignments override earlier ones for the same
+property. Empty names and default placement leave earlier assignments intact.
+**Separator before item** adds a line only between visible commands. A disabled
+parent can open a path to an explicitly moved item without running its own
+command or revealing its other hidden children. Turn off **Names and placement**
+to pause all rules, or remove a rule to undo its changes.
 
 ### Menu sections
 
