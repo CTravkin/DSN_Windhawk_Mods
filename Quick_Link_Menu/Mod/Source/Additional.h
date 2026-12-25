@@ -86,6 +86,13 @@ struct Command {
 
 using List = std::vector<std::shared_ptr<Command>>;
 
+const Command* Find(const List& commands, std::wstring_view id) {
+    if (id.empty()) return nullptr;
+    for (const auto& command : commands)
+        if (Equal(command->id, id)) return command.get();
+    return nullptr;
+}
+
 std::wstring FileTitle(PCWSTR file) {
     DWORD unused{};
     const auto size = GetFileVersionInfoSizeW(file, &unused);

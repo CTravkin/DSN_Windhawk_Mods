@@ -235,16 +235,29 @@ settings.push('  $name: " "');
 settings.push('- placementEnabled: true');
 labels(settings, '  ', '$name', ['Placement', 'Расположение', 'Ubicación', 'Anordnung', 'Posição', '位置']);
 labels(settings, '  ', '$description', [
-  'Change the default position of built-in commands',
-  'Изменение предустановленного положения основных команд',
-  'Cambiar la posición predeterminada de los comandos predefinidos',
-  'Standardposition der integrierten Befehle ändern',
-  'Alterar a posição padrão dos comandos predefinidos',
-  '更改内置命令的默认位置',
+  'Change the default position of built-in and additional commands',
+  'Изменение предустановленного положения основных и дополнительных команд',
+  'Cambiar la posición predeterminada de los comandos predefinidos y adicionales',
+  'Standardposition der integrierten und zusätzlichen Befehle ändern',
+  'Alterar a posição padrão dos comandos predefinidos e adicionais',
+  '更改内置命令和附加命令的默认位置',
 ]);
 settings.push('- placement:');
 const builtInLabels = ['Built-in command', 'Предустановленная команда', 'Comando predefinido', 'Integrierter Befehl', 'Comando predefinido', '内置命令'];
-ruleField('item', 'none', builtInLabels, choices);
+const customLabels = ['Additional command', 'Дополнительная команда', 'Comando adicional', 'Zusätzlicher Befehl', 'Comando adicional', '附加命令'];
+ruleField('item', 'none', builtInLabels, choices, [
+  'The selection is ignored if an additional command identifier is specified',
+  'Выбранный пункт игнорируется, если указан идентификатор дополнительной команды',
+  'La selección se ignora si se indica el identificador de un comando adicional',
+  'Bei Angabe einer Kennung für einen zusätzlichen Befehl wird die Auswahl ignoriert',
+  'A seleção é ignorada quando há um identificador de comando adicional',
+  '指定附加命令标识符后，将忽略所选项',
+]);
+ruleField('custom', '""', customLabels, null, [
+  'Identifier of a custom command', 'Идентификатор пользовательской команды',
+  'Identificador de un comando personalizado', 'Kennung eines eigenen Befehls',
+  'Identificador de um comando personalizado', '自定义命令的标识符',
+]);
 ruleField('position', 'default', ['Position', 'Положение', 'Posición', 'Position', 'Posição', '相对位置'], [
   ['default', ['Default', 'По умолчанию', 'Predeterminada', 'Standard', 'Padrão', '默认']],
   ['before', ['Before item', 'Перед пунктом', 'Antes del elemento', 'Vor dem Eintrag', 'Antes do item', '在该项之前']],
@@ -254,6 +267,7 @@ ruleField('position', 'default', ['Position', 'Положение', 'Posición',
 ]);
 settings.push('    - related:');
 ruleField('item', 'none', builtInLabels, choices, null, true);
+ruleField('custom', '""', customLabels, null, null, true);
 labels(settings, '      ', '$name', ['Related item', 'Связанный пункт', 'Elemento relacionado', 'Bezugseintrag', 'Item relacionado', '关联项']);
 ruleField('separator', false, ['Separator', 'Разделитель', 'Separador', 'Trennlinie', 'Separador', '分隔线'], null, [
   'Adds a separator before the command if there isn’t one already',

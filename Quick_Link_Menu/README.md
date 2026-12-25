@@ -59,7 +59,15 @@ Enter a **Path** to add a program, shortcut, folder, document, URL or protocol.
 and environment variables. A custom **Display name** can include a quick launch
 key using &. Automatic names use Windows labels, Explorer names or the web host.
 If the label is unavailable, the identifier or file name is used. Unavailable
-targets stay in the menu. Additional commands appear in list order at the bottom.
+targets stay in the menu.
+
+Use an **Identifier** to refer to an additional command on either side of a
+placement rule. It overrides the built-in selection. Missing references skip the
+rule. Matching ignores case and surrounding spaces. The first entry with an
+identifier owns it. Later duplicates remain independent and are logged.
+Leave the path empty to create a submenu with a name or identifier and visible
+children. A parent with a path keeps its action. Commands without placement
+appear together at the bottom in list order.
 
 ### Menu sections
 

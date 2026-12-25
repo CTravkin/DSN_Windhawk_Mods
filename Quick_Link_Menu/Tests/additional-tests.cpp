@@ -11,6 +11,13 @@
 
 int main() {
     using namespace Additional;
+    List commands{std::make_shared<Command>(), std::make_shared<Command>()};
+    commands[0]->id = Trim(L"  Мои утилиты / C++  ");
+    commands[1]->id = L"МОИ УТИЛИТЫ / c++";
+    assert(Find(commands, L"мои утилиты / c++") == commands.front().get());
+    std::swap(commands[0], commands[1]);
+    assert(Find(commands, L"Мои утилиты / C++") == commands.front().get());
+    assert(!Find(commands, L"unknown") && !Find(commands, L""));
     assert(Fallback(L"Z:\\gone\\snapin.msc", L"") == L"snapin");
     assert(RowIndex(L"additional[43].command.path") == 43);
     assert(RowIndex(L"additional[0].id") == 0);

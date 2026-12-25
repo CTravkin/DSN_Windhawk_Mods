@@ -145,27 +145,29 @@ test('layout rules use the same unambiguous catalog order in every locale', () =
   const layout = [...lines.slice(start + 1, end), ...lines.slice(lines.indexOf('- placementEnabled: true'))];
   const fields = block => block.filter(line => /^  (?:- |  |    )- /.test(line));
   assert.deepEqual(fields(lines.slice(start + 1, end)), ['  - - item: none', '    - name: ""']);
-  assert.deepEqual(fields(lines.slice(placement + 1)), ['  - - item: none', '    - position: default',
-    '    - related:', '      - item: none', '    - separator: false']);
+  assert.deepEqual(fields(lines.slice(placement + 1)), ['  - - item: none', '    - custom: ""', '    - position: default',
+    '    - related:', '      - item: none', '      - custom: ""', '    - separator: false']);
   assert.doesNotMatch(source, /L"layout(?:Enabled|\[)|^- layout(?:Enabled)?:/m);
   for (const key of ['commandOverridesEnabled', 'commandOverrides[%d].item', 'commandOverrides[%d].name',
-    'placementEnabled', 'placement[%d].item', 'placement[%d].position', 'placement[%d].related.item',
+    'placementEnabled', 'placement[%d].item', 'placement[%d].position', 'placement[%d].related.item', 'placement[%d].custom', 'placement[%d].related.custom',
     'placement[%d].separator']) assert.ok(source.includes('L"' + key + '"'), key);
   for (const [i, suffix] of locales.entries()) {
     const labels = key => layout.filter(line => line.trimStart().startsWith(key + suffix + ': "'))
       .map(line => JSON.parse(line.slice(line.indexOf('"')))).filter(name => name.trim());
     const names = labels('$name');
     const hints = labels('$description');
-    assert.equal(names.length, 8);
-    assert.equal(hints.length, 3);
+    assert.equal(names.length, 10);
+    assert.equal(hints.length, 5);
     if (suffix === ':ru-RU') {
       assert.ok(lines.includes('  $name:ru-RU: "Настройка команд"'));
       assert.ok(lines.includes('  $description:ru-RU: "Изменение параметров предустановленных пунктов меню"'));
       assert.deepEqual(names, ['Команда', 'Видимое имя', 'Расположение', 'Предустановленная команда',
-        'Положение', 'Предустановленная команда', 'Связанный пункт', 'Разделитель']);
+        'Дополнительная команда', 'Положение', 'Предустановленная команда', 'Дополнительная команда', 'Связанный пункт', 'Разделитель']);
       assert.deepEqual(hints, [
         'Первый знак & перед буквой или цифрой назначает клавишу быстрого запуска',
-        'Изменение предустановленного положения основных команд',
+        'Изменение предустановленного положения основных и дополнительных команд',
+        'Выбранный пункт игнорируется, если указан идентификатор дополнительной команды',
+        'Идентификатор пользовательской команды',
         'Устанавливается перед командой, если в этом месте нет разделителя',
       ]);
     }

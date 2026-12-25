@@ -144,6 +144,17 @@ int main() {
     const auto positions = Arrange(menu, {}, std::span(groups).first(4), fail);
     assert(positions.nodes[2].name.empty() && positions.nodes[0].children == full.nodes[0].children);
 
+    constexpr Id tool{L"tool",Source::Custom}, folder{L"menu",Source::Custom};
+    constexpr Item mixed[] = {{a,-1,0},{b,-1,0},{u,-1,1},{tool,-1,1},{folder,-1,1}};
+    const Rule attached[] = {{tool,After,u},{u,After,b},{a,FirstChild,folder},{folder,LastChild,tool}};
+    const auto placed = Arrange(mixed, {}, attached, fail);
+    assert(placed.roots == List({1,2,3}) && placed.nodes[3].children == List({4}));
+    assert(placed.nodes[4].children == List({0}) && placed.nodes[0].group == 0);
+    assert(!NeedsSeparator(0, placed.nodes[2]) && !NeedsSeparator(0, placed.nodes[3]));
+    const auto bottom = Arrange(mixed, {}, std::span(attached).first(1), fail);
+    assert(bottom.roots == List({0,1,2,3,4}) && NeedsSeparator(0, bottom.nodes[2]));
+    assert(!NeedsSeparator(1, bottom.nodes[3]) && !NeedsSeparator(-1, bottom.nodes[2]));
+
     // A chain may use the entire configurable catalog. Reversing the rule
     // order must not change a compatible tree or the innermost command.
     for (int count : {5, 8, 12, 20, 113}) {

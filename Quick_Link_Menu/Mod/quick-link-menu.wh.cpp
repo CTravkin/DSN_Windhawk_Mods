@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.2.2
+// @version         2.3.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion
 // ==/WindhawkMod==
-// Build: 66
+// Build: 67
 
 // ==WindhawkModReadme==
 /*
@@ -79,7 +79,15 @@ Enter a **Path** to add a program, shortcut, folder, document, URL or protocol.
 and environment variables. A custom **Display name** can include a quick launch
 key using &. Automatic names use Windows labels, Explorer names or the web host.
 If the label is unavailable, the identifier or file name is used. Unavailable
-targets stay in the menu. Additional commands appear in list order at the bottom.
+targets stay in the menu.
+
+Use an **Identifier** to refer to an additional command on either side of a
+placement rule. It overrides the built-in selection. Missing references skip the
+rule. Matching ignores case and surrounding spaces. The first entry with an
+identifier owns it. Later duplicates remain independent and are logged.
+Leave the path empty to create a submenu with a name or identifier and visible
+children. A parent with a path keeps its action. Commands without placement
+appear together at the bottom in list order.
 
 ### Menu sections
 
@@ -2100,12 +2108,12 @@ and Terminal and power actions under **Special settings**.
   $name:de-DE: "Anordnung"
   $name:pt-BR: "Posição"
   $name:zh-CN: "位置"
-  $description: "Change the default position of built-in commands"
-  $description:ru-RU: "Изменение предустановленного положения основных команд"
-  $description:es-ES: "Cambiar la posición predeterminada de los comandos predefinidos"
-  $description:de-DE: "Standardposition der integrierten Befehle ändern"
-  $description:pt-BR: "Alterar a posição padrão dos comandos predefinidos"
-  $description:zh-CN: "更改内置命令的默认位置"
+  $description: "Change the default position of built-in and additional commands"
+  $description:ru-RU: "Изменение предустановленного положения основных и дополнительных команд"
+  $description:es-ES: "Cambiar la posición predeterminada de los comandos predefinidos y adicionales"
+  $description:de-DE: "Standardposition der integrierten und zusätzlichen Befehle ändern"
+  $description:pt-BR: "Alterar a posição padrão dos comandos predefinidos e adicionais"
+  $description:zh-CN: "更改内置命令和附加命令的默认位置"
 - placement:
   - - item: none
       $name: "Built-in command"
@@ -2114,6 +2122,12 @@ and Terminal and power actions under **Special settings**.
       $name:de-DE: "Integrierter Befehl"
       $name:pt-BR: "Comando predefinido"
       $name:zh-CN: "内置命令"
+      $description: "The selection is ignored if an additional command identifier is specified"
+      $description:ru-RU: "Выбранный пункт игнорируется, если указан идентификатор дополнительной команды"
+      $description:es-ES: "La selección se ignora si se indica el identificador de un comando adicional"
+      $description:de-DE: "Bei Angabe einer Kennung für einen zusätzlichen Befehl wird die Auswahl ignoriert"
+      $description:pt-BR: "A seleção é ignorada quando há um identificador de comando adicional"
+      $description:zh-CN: "指定附加命令标识符后，将忽略所选项"
       $options:
         - none: "None"
         - system: "System"
@@ -2804,6 +2818,19 @@ and Terminal and power actions under **Special settings**.
         - recycle_bin: "文件资源管理器 / 回收站"
         - search: "搜索"
         - desktop: "桌面"
+    - custom: ""
+      $name: "Additional command"
+      $name:ru-RU: "Дополнительная команда"
+      $name:es-ES: "Comando adicional"
+      $name:de-DE: "Zusätzlicher Befehl"
+      $name:pt-BR: "Comando adicional"
+      $name:zh-CN: "附加命令"
+      $description: "Identifier of a custom command"
+      $description:ru-RU: "Идентификатор пользовательской команды"
+      $description:es-ES: "Identificador de un comando personalizado"
+      $description:de-DE: "Kennung eines eigenen Befehls"
+      $description:pt-BR: "Identificador de um comando personalizado"
+      $description:zh-CN: "自定义命令的标识符"
     - position: default
       $name: "Position"
       $name:ru-RU: "Положение"
@@ -3545,6 +3572,13 @@ and Terminal and power actions under **Special settings**.
           - recycle_bin: "文件资源管理器 / 回收站"
           - search: "搜索"
           - desktop: "桌面"
+      - custom: ""
+        $name: "Additional command"
+        $name:ru-RU: "Дополнительная команда"
+        $name:es-ES: "Comando adicional"
+        $name:de-DE: "Zusätzlicher Befehl"
+        $name:pt-BR: "Comando adicional"
+        $name:zh-CN: "附加命令"
       $name: "Related item"
       $name:ru-RU: "Связанный пункт"
       $name:es-ES: "Elemento relacionado"
@@ -4432,6 +4466,13 @@ struct Command {
 
 using List = std::vector<std::shared_ptr<Command>>;
 
+const Command* Find(const List& commands, std::wstring_view id) {
+    if (id.empty()) return nullptr;
+    for (const auto& command : commands)
+        if (Equal(command->id, id)) return command.get();
+    return nullptr;
+}
+
 std::wstring FileTitle(PCWSTR file) {
     DWORD unused{};
     const auto size = GetFileVersionInfoSizeW(file, &unused);
@@ -4703,6 +4744,10 @@ Additional::List ReadAdditional() {
         if (command->id.empty() && command->name.empty() && command->path.empty()) continue;
         command->arguments = read(L"additional[%d].command.arguments");
         command->directory = Additional::Expand(read(L"additional[%d].command.directory"));
+        if (Additional::Find(commands, command->id)) {
+            Wh_Log(L"Duplicate additional command identifier at row %d. Keeping the first entry", i + 1);
+            command->id.clear();
+        }
         command->caption = Additional::Fallback(command->path, command->id);
         commands.push_back(std::move(command));
     }
@@ -4731,10 +4776,18 @@ Layout::Tree ReadLayout(const Additional::List& additional) {
         }
     }
     if (Wh_GetIntSetting(L"placementEnabled")) {
+        const auto resolve = [&](PCWSTR builtIn, PCWSTR identifier, int row) -> Id {
+            const auto value = Additional::Trim(identifier);
+            if (value.empty()) return lookup(builtIn);
+            if (const auto* found = Additional::Find(additional, value)) return {found->id, Source::Custom};
+            Wh_Log(L"Unresolved additional command in placement row %d", row + 1);
+            return {};
+        };
         for (int i = 0; ; ++i) {
             const auto selected = WindhawkUtils::StringSetting::make(L"placement[%d].item", i);
             if (!*selected.get()) break;
-            const auto id = lookup(selected.get());
+            const auto custom = WindhawkUtils::StringSetting::make(L"placement[%d].custom", i);
+            const auto id = resolve(selected.get(), custom.get(), i);
             if (id.value.empty()) continue;
             const auto position = WindhawkUtils::StringSetting::make(L"placement[%d].position", i);
             const std::wstring_view value = position.get();
@@ -4743,12 +4796,18 @@ Layout::Tree ReadLayout(const Additional::List& additional) {
                               value == L"after" ? Position::After :
                               value == L"before" ? Position::Before : Position::Default;
             const auto anchor = WindhawkUtils::StringSetting::make(L"placement[%d].related.item", i);
-            rules.push_back({id, mode, lookup(anchor.get()), {},
+            const auto related = WindhawkUtils::StringSetting::make(L"placement[%d].related.custom", i);
+            Id target{};
+            if (mode != Position::Default) {
+                target = resolve(anchor.get(), related.get(), i);
+                if (target.value.empty()) continue;
+            }
+            rules.push_back({id, mode, target, {},
                              Wh_GetIntSetting(L"placement[%d].separator", i) != 0});
         }
     }
     return Arrange(items, {}, rules, [](int index, PCWSTR reason) {
-        Wh_Log(L"Skipped placement of %s: %s", catalog[index].uid, reason);
+        Wh_Log(L"Skipped placement of command %d: %s", index + 1, reason);
     });
 }
 
