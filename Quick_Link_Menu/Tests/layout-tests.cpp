@@ -77,6 +77,23 @@ int main() {
     const Rule groups[] = {{d,LastChild,parent},{c,LastChild,parent},{b,FirstChild,parent},
                            {a,FirstChild,parent},{b,Default,{},L"&Beta"},{x,Default,{},L"",true}};
     const auto fail = [](int, auto) { assert(false); };
+    const Rule redundant[] = {{a,Before,b},{b,After,c},{c,Before,a}};
+    std::array permutation{0,1,2};
+    do {
+        const Rule rules[] = {redundant[permutation[0]], redundant[permutation[1]], redundant[permutation[2]]};
+        const auto result = Arrange(base, {}, rules, fail);
+        assert(result.roots == List({2,0,1,3,4}));
+        for (int i : {0,1,2}) assert(result.nodes[i].moved);
+    } while (std::next_permutation(permutation.begin(), permutation.end()));
+    const Rule reorder[] = {{c,FirstChild,a},{a,After,c}};
+    List invalid;
+    const auto restored = Arrange(branches, {}, reorder, [&](int i, auto) { invalid.push_back(i); });
+    assert(invalid == List({0}) && restored.nodes[0].children == List({2,1}));
+    assert(restored.nodes[2].moved && !restored.nodes[0].moved);
+    const Rule withChildren[] = {{b,After,c},{c,Before,b},{x,LastChild,b}};
+    const auto siblings = Arrange(branches, {}, withChildren, fail);
+    assert(siblings.roots == List({0}) && siblings.nodes[0].children == List({2,1}));
+    assert(siblings.nodes[1].children == List({3}));
     const auto full = Arrange(menu, {}, groups, fail);
     assert(full.roots == List({0}) && full.nodes[0].children == List({2,1,5,6,4,3}));
     assert(full.nodes[2].name == L"&Beta" && full.nodes[2].moved);

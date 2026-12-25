@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.1.0
+// @version         2.1.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite
 // ==/WindhawkMod==
-// Build: 58
+// Build: 59
 
 // ==WindhawkModReadme==
 /*
@@ -4054,39 +4054,108 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
     apply(initial, false);
     apply(overrides, true);
 
-    // Resolve all links together. A later move can lift an entire subtree
-    // out of the way of an earlier move. Retry only the weakest conflicting
-    // link, retaining earlier alternatives for the same command.
-    std::vector<int> path;
-    std::vector<int> seen(count);
-    const auto resolveConflict = [&]() {
+    // Anchor references are not necessarily ordering constraints in the
+    // same direction. A ring of sibling links with both directions has a
+    // valid linear order. Emit it as one block at a member's catalog slot.
+    std::vector<std::vector<int>> blocks(count);
+    std::vector<Link> selected(count);
+    std::vector<bool> inBlock(count);
+    std::vector<size_t> choice(count);
+    for (int i = 0; i < count; ++i) choice[i] = links[i].size() - 1;
+    const auto orderRing = [&](std::span<const int> ring) {
+        std::vector<int> degree(count, -1);
+        for (int i : ring) degree[i] = 0;
+        for (int i : ring) {
+            const auto& link = selected[i];
+            if (link.position == Position::Before) ++degree[link.anchor];
+            else if (link.position == Position::After) ++degree[i];
+            else return false; // Actual containment cycle.
+        }
+        std::vector<int> sorted;
+        while (sorted.size() < ring.size()) {
+            const auto ready = std::ranges::find(degree, 0);
+            if (ready == degree.end()) return false;
+            const int i = static_cast<int>(ready - degree.begin());
+            sorted.push_back(i);
+            degree[i] = -1;
+            if (selected[i].position == Position::Before) --degree[selected[i].anchor];
+            for (int j : ring)
+                if (selected[j].position == Position::After && selected[j].anchor == i)
+                    --degree[j];
+        }
+        // The reference cycle itself has no external anchor. Prefer the
+        // earliest catalog slot whose parent does not depend on this ring.
+        int slot = count;
+        for (int i : ring) {
+            int parent = items[i].parent;
+            for (int n = 0; parent >= 0 && n < count; ++n) parent = selected[parent].anchor;
+            if (parent < 0 && i < slot) slot = i;
+        }
+        if (slot == count) return false;
+        blocks[slot] = std::move(sorted);
+        for (int i : ring) {
+            inBlock[i] = i != slot;
+            selected[i].anchor = i == slot ? items[i].parent : slot;
+            selected[i].position = Position::Default;
+            selected[i].priority = 0;
+        }
+        return true;
+    };
+
+    // Resolve all moves together so a descendant can first leave its
+    // original branch. Only retry a weaker alternative on an actual cycle.
+    std::vector<int> path, seen(count);
+    const auto conflict = [&]() -> int {
+        for (int i = 0; i < count; ++i) {
+            selected[i] = links[i][choice[i]];
+            blocks[i].clear();
+            inBlock[i] = false;
+        }
+        std::ranges::fill(seen, -1);
         for (int start = 0; start < count; ++start) {
             path.clear();
-            std::ranges::fill(seen, -1);
             int current = start;
-            while (current >= 0 && seen[current] < 0) {
+            while (current >= 0 && seen[current] == -1) {
                 seen[current] = static_cast<int>(path.size());
                 path.push_back(current);
-                current = links[current].back().anchor;
+                current = selected[current].anchor;
             }
-            if (current < 0) continue;
-            const int first = seen[current];
-            int weakest = -1;
-            for (int i = first; i < static_cast<int>(path.size()); ++i) {
-                const auto id = path[i];
-                const auto rank = links[id].back().priority;
-                if (rank && (weakest < 0 || rank < links[weakest].back().priority))
-                    weakest = id;
+            if (current >= 0 && seen[current] >= 0) {
+                auto ring = std::span(path).subspan(seen[current]);
+                if (!orderRing(ring)) {
+                    int weakest = -1;
+                    for (int i : ring) {
+                        if (choice[i] && (weakest < 0 || selected[i].priority < selected[weakest].priority))
+                            weakest = i;
+                    }
+                    return weakest;
+                }
             }
-            // The caller supplies an acyclic base catalog.
-            if (weakest < 0) return false;
-            reject(weakest, L"circular placement");
-            links[weakest].pop_back();
-            return true;
+            for (int i : path) seen[i] = -2;
         }
-        return false;
+        return -1;
     };
-    while (resolveConflict()) {}
+    std::vector<std::pair<int, size_t>> skipped;
+    for (;;) {
+        const int i = conflict();
+        if (i < 0) break;
+        skipped.emplace_back(i, choice[i]--);
+    }
+    // Falling back can expose an impossible parent move. Once that move
+    // is gone, earlier child positions may be valid again.
+    std::ranges::sort(skipped, [&](auto a, auto b) {
+        return links[a.first][a.second].priority > links[b.first][b.second].priority;
+    });
+    for (auto [i, candidate] : skipped) {
+        if (candidate <= choice[i]) continue;
+        const auto previous = choice[i];
+        choice[i] = candidate;
+        if (conflict() >= 0) {
+            choice[i] = previous;
+            reject(i, L"circular placement");
+        }
+    }
+    if (!skipped.empty()) conflict();
 
     struct Attachments {
         std::vector<int> before, after, first, children, last;
@@ -4095,12 +4164,13 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
     std::vector<int> order;
     for (int i = 0; i < count; ++i) order.push_back(i);
     std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
-        return links[a].back().priority < links[b].back().priority;
+        return selected[a].priority < selected[b].priority;
     });
     std::vector<int> roots;
     for (int i : order) {
-        const auto& link = links[i].back();
+        const auto& link = selected[i];
         tree.nodes[i].moved = link.customPlacement;
+        if (inBlock[i]) continue; // Emitted by the ring's catalog slot.
         if (link.anchor < 0) roots.push_back(i);
         else {
             auto& anchor = attached[link.anchor];
@@ -4113,7 +4183,7 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
             }
         }
     }
-    const auto emit = [&](auto&& self, int i, int group, std::vector<int>& list) -> void {
+    const auto emitItem = [&](auto&& self, int i, int group, std::vector<int>& list) {
         auto& node = tree.nodes[i];
         node.group = group;
         for (int child : attached[i].before) self(self, child, group, list);
@@ -4122,6 +4192,10 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
         for (int child : attached[i].children) self(self, child, group, node.children);
         for (int child : attached[i].last) self(self, child, group, node.children);
         for (int child : attached[i].after) self(self, child, group, list);
+    };
+    const auto emit = [&](auto&& self, int i, int group, std::vector<int>& list) -> void {
+        if (blocks[i].empty()) emitItem(self, i, group, list);
+        else for (int member : blocks[i]) emitItem(self, member, group, list);
     };
     for (int root : roots) emit(emit, root, items[root].group, tree.roots);
     return tree;
