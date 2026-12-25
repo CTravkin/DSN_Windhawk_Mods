@@ -113,7 +113,7 @@ labels(settings, '  ', '$description', ['Global settings for the menu and its co
 settings.push('- commandOptions:');
 addOption('terminalAsAdmin', false,
   ['Terminal as administrator', 'Терминал от имени администратора', 'Terminal como administrador', 'Terminal als Administrator', 'Terminal como administrador', '以管理员身份运行终端'],
-  ['Swap Terminal and Terminal (Administrator) wherever they are placed', 'Меняет местами Терминал и Терминал (администратор) независимо от их расположения', 'Intercambia Terminal y Terminal (administrador) en cualquier ubicación', 'Tauscht Terminal und Terminal (Administrator) unabhängig von ihrer Position', 'Troca o Terminal e o Terminal (administrador) de lugar, independentemente da posição', '无论位于何处，交换终端和终端（管理员）的位置']);
+  ['Swap the positions of Terminal and Terminal (Administrator)', 'Изменение взаимного расположения команд «Терминал» и «Терминал (Администратор)»', 'Intercambia las posiciones de Terminal y Terminal (administrador)', 'Vertauscht die Positionen von Terminal und Terminal (Administrator)', 'Troca as posições de Terminal e Terminal (administrador)', '交换终端和终端（管理员）的位置']);
 const power = blocks.find((group) => group.id === 'commands').rows.find((row) => row.action === 'power:menu');
 addOption('primaryPowerAction', 'shutdown',
   ['Power action', 'Завершение работы', 'Acción de apagado', 'Aktion beim Herunterfahren', 'Ação de energia', '电源操作'],
@@ -162,50 +162,76 @@ choices.unshift(['none', ['None', 'Нет', 'Ninguno', 'Keiner', 'Nenhum', '无'
 settings.push('- layoutEnabled: true');
 labels(settings, '  ', '$name', ['Names and placement', 'Имена и расположение', 'Nombres y ubicación', 'Namen und Anordnung', 'Nomes e posição', '名称和位置']);
 labels(settings, '  ', '$description', [
-  'Change display names, quick launch keys, and placement for individual commands',
-  'Изменение видимых названий, клавиш быстрого запуска и расположения отдельных команд',
-  'Cambiar los nombres visibles, las teclas de acceso y la ubicación de comandos individuales',
-  'Anzeigenamen, Zugriffstasten und Position einzelner Befehle ändern',
-  'Alterar os nomes de exibição, as teclas de acesso e a posição de comandos individuais',
-  '更改单个命令的显示名称、访问键和位置',
+  'Change the display names and placement of individual commands\nChanges apply in order. Later changes override earlier ones',
+  'Изменение видимых названий и расположения отдельных команд\nИзменения применяются последовательно; изменения, расположенные ниже, переопределяют предыдущие',
+  'Cambiar los nombres visibles y la ubicación de comandos individuales\nLos cambios se aplican en orden. Los posteriores prevalecen sobre los anteriores',
+  'Anzeigenamen und Anordnung einzelner Befehle ändern\nÄnderungen werden der Reihe nach angewendet. Spätere Änderungen haben Vorrang',
+  'Alterar os nomes de exibição e a posição de comandos individuais\nAs alterações são aplicadas em ordem. As posteriores substituem as anteriores',
+  '更改单个命令的显示名称和位置\n更改按顺序应用，后面的更改会覆盖前面的更改',
 ]);
 settings.push('- layout:');
 
-function ruleField(id, initial, names, options, hints) {
-  settings.push(`  ${id === 'item' ? '-' : ' '} - ${id}: ${initial}`);
-  labels(settings, '      ', '$name', names);
-  if (hints) labels(settings, '      ', '$description', hints);
+function ruleField(id, initial, names, options, hints, nested = false) {
+  const prefix = nested ? '      ' : id === 'item' ? '  - ' : '    ';
+  const indent = nested ? '        ' : '      ';
+  settings.push(`${prefix}- ${id}: ${initial}`);
+  labels(settings, indent, '$name', names);
+  if (hints) labels(settings, indent, '$description', hints);
   if (!options) return;
   locales.forEach((suffix, i) => {
-    settings.push(`      $options${suffix}:`);
+    settings.push(`${indent}$options${suffix}:`);
     const used = new Set();
     for (const [key, translations] of options) {
       const value = translations[i];
       if (!value || used.has(value)) throw new Error(`Invalid or repeated label in ${id}${suffix}: ${value}`);
       used.add(value);
-      settings.push(`        - ${key}: ${JSON.stringify(value)}`);
+      settings.push(`${indent}  - ${key}: ${JSON.stringify(value)}`);
     }
   });
 }
 
-ruleField('item', 'none', ['Menu item', 'Пункт меню', 'Elemento del menú', 'Menüeintrag', 'Item de menu', '菜单项'], choices);
-ruleField('name', '""', ['Display name', 'Видимое имя', 'Nombre visible', 'Anzeigename', 'Nome de exibição', '显示名称'], null, [
-  'Use & before a quick launch letter and && for a literal ampersand',
-  'Знак & перед буквой назначает клавишу быстрого запуска, && выводит знак &',
-  'Use & antes de la tecla de acceso y && para mostrar el signo &',
-  '& vor einem Buchstaben legt die Zugriffstaste fest, && zeigt ein & an',
-  'Use & antes da tecla de acesso e && para exibir o sinal &',
-  '在字母前添加 & 可指定访问键，使用 && 显示 & 符号',
+ruleField('item', 'none', ['Command', 'Команда', 'Comando', 'Befehl', 'Comando', '命令'], choices, [
+  'Select a menu item or command from the predefined list',
+  'Выбор пункта меню или команды из предустановленного набора',
+  'Seleccionar un elemento del menú o un comando de la lista predefinida',
+  'Menüeintrag oder Befehl aus der vorgegebenen Liste auswählen',
+  'Selecionar um item de menu ou comando da lista predefinida',
+  '从预设列表中选择菜单项或命令',
 ]);
-ruleField('position', 'default', ['Placement', 'Расположение', 'Ubicación', 'Position', 'Posição', '位置'], [
+ruleField('name', '""', ['Display name', 'Видимое имя', 'Nombre visible', 'Anzeigename', 'Nome de exibição', '显示名称'], null, [
+  'The first & before a letter or digit assigns the quick launch key',
+  'Первый знак & перед буквой или цифрой назначает клавишу быстрого запуска',
+  'El primer signo & antes de una letra o un dígito asigna la tecla de acceso',
+  'Das erste & vor einem Buchstaben oder einer Ziffer legt die Zugriffstaste fest',
+  'O primeiro & antes de uma letra ou de um dígito define a tecla de acesso',
+  '第一个位于字母或数字前的 & 用于指定访问键',
+]);
+settings.push('    - placement:');
+ruleField('position', 'default', ['Position', 'Положение', 'Posición', 'Position', 'Posição', '相对位置'], [
   ['default', ['Default', 'По умолчанию', 'Predeterminada', 'Standard', 'Padrão', '默认']],
   ['before', ['Before item', 'Перед пунктом', 'Antes del elemento', 'Vor dem Eintrag', 'Antes do item', '在该项之前']],
   ['after', ['After item', 'После пункта', 'Después del elemento', 'Nach dem Eintrag', 'Depois do item', '在该项之后']],
   ['inside', ['In submenu', 'В подменю', 'En el submenú', 'Im Untermenü', 'No submenu', '在子菜单中']],
+], null, true);
+ruleField('anchor', 'none', ['Menu item', 'Пункт меню', 'Elemento del menú', 'Menüeintrag', 'Item de menu', '菜单项'],
+  choices, null, true);
+labels(settings, '      ', '$name', ['Placement', 'Расположение', 'Ubicación', 'Anordnung', 'Localização', '位置']);
+labels(settings, '      ', '$description', [
+  'Set the position of the command relative to other menu items',
+  'Определение положения команды относительно других пунктов меню',
+  'Definir la posición del comando respecto a otros elementos del menú',
+  'Position des Befehls relativ zu anderen Menüeinträgen festlegen',
+  'Definir a posição do comando em relação aos outros itens do menu',
+  '设置命令相对于其他菜单项的位置',
 ]);
-ruleField('anchor', 'none', ['Relative to', 'Относительно пункта', 'Respecto al elemento', 'Bezugseintrag', 'Em relação ao item', '相对菜单项'],
-  choices);
-ruleField('separator', false, ['Separator before item', 'Разделитель перед пунктом', 'Separador antes del elemento', 'Trennlinie vor dem Eintrag', 'Separador antes do item', '在该项前添加分隔线']);
+ruleField('separator', false, ['Separator', 'Разделитель', 'Separador', 'Trennlinie', 'Separador', '分隔线'], null, [
+  'Adds a separator before the command if there isn’t one already',
+  'Устанавливается перед командой, если там нет другого разделителя',
+  'Se añade antes del comando si no hay otro separador',
+  'Wird vor dem Befehl eingefügt, wenn dort noch keine Trennlinie vorhanden ist',
+  'Adiciona um separador antes do comando se ainda não houver um',
+  '如果命令前没有分隔线，则添加一条',
+]);
 settings.push('  $name: " "');
 
 for (const token of ['// GENERATED_SETTINGS', '// GENERATED_CATALOG', '// GENERATED_AVAILABILITY',

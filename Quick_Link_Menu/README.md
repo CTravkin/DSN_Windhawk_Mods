@@ -30,12 +30,13 @@ right-clicking the Start button.
 
 ### Names and placement
 
-At the bottom of Settings, select a built-in item by its original menu path.
+Under **Command**, select a built-in item by its original menu path.
 For example, rename **Task Manager** to `&Tasks` to assign T when quick launch
 keys are enabled. Use `&&` for a literal ampersand. Without a marker the Windows
 shortcut is preserved, if available.
 
-Choose **Before item**, **After item**, or **In submenu** and a reference item.
+Under **Placement**, choose **Before item**, **After item**, or **In submenu**
+for **Position**, then select the reference **Menu item**.
 Moving **File Explorer** into **System** appends the whole branch.
 There is no fixed nesting limit. Windows may overlap earlier menus near the
 edge of the screen. Moves that create a cycle are skipped. The power menu
@@ -43,7 +44,7 @@ and its actions stay in their original positions.
 
 Rules apply in list order. Later assignments override earlier ones for the same
 property. Empty names and default placement leave earlier assignments intact.
-**Separator before item** adds a line only between visible commands. A disabled
+**Separator** adds a line before the command only if needed. A disabled
 parent can open a path to an explicitly moved item without running its own
 command or revealing its other hidden children. Turn off **Names and placement**
 to pause all rules, or remove a rule to undo its changes.

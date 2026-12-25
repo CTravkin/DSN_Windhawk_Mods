@@ -26,7 +26,7 @@ for (const [group, key, value, title, hint] of [
   ['general', 'hideAdminCommands', false, 'Скрытие команд администратора', 'Если выполнение команды запрещено текущему пользователю или повышение прав запрещено, она скрывается'],
   ['general', 'showHandCursor', true, 'Индикация активных команд', 'При наведении на область, нажатие в которой выполняет команду, указатель принимает форму руки'],
   ['commandOptions', null, null, 'Настройки команд', 'Дополнительные параметры конкретных команд'],
-  ['commandOptions', 'terminalAsAdmin', false, 'Терминал от имени администратора', 'Меняет местами Терминал и Терминал (администратор) независимо от их расположения'],
+  ['commandOptions', 'terminalAsAdmin', false, 'Терминал от имени администратора', 'Изменение взаимного расположения команд «Терминал» и «Терминал (Администратор)»'],
   ['commandOptions', 'primaryPowerAction', 'shutdown', 'Завершение работы', 'Нажатие на список способов завершения работы выполняет выбранное действие'],
 ]) {
   test(`${[group, key].filter(Boolean).join('.')} has a label and hint in six languages`, () => {
@@ -123,17 +123,41 @@ test('layout rules use the same unambiguous catalog order in every locale', () =
   assert.equal(new Set(ids).size, 113);
   assert.ok(ids.every(id => /^[a-z][a-z0-9_]*$/.test(id)));
   const layout = lines.slice(lines.indexOf('- layout:') + 1);
-  assert.deepEqual(layout.filter(line => /^  (?:- |  )- /.test(line)),
-    ['  - - item: none', '    - name: ""', '    - position: default', '    - anchor: none', '    - separator: false']);
-  assert.ok(!layout.some(line => /customId| - custom:/.test(line)));
+  assert.deepEqual(layout.filter(line => /^  (?:- |  |    )- /.test(line)),
+    ['  - - item: none', '    - name: ""', '    - placement:', '      - position: default',
+      '      - anchor: none', '    - separator: false']);
+  for (const field of ['position', 'anchor']) {
+    assert.ok(source.includes(`L"layout[%d].placement.${field}"`));
+  }
   for (const [i, suffix] of locales.entries()) {
-    assert.equal(layout.filter(line => line.startsWith(`      $name${suffix}: "`)).length, 5);
+    const names = layout.filter(line => line.trimStart().startsWith(`$name${suffix}: "`))
+      .map(line => JSON.parse(line.slice(line.indexOf('"')))).filter(name => name.trim());
+    assert.equal(names.length, 6);
+    const descriptions = layout.filter(line => line.startsWith(`      $description${suffix}: "`))
+      .map(line => JSON.parse(line.slice(line.indexOf('"'))));
+    assert.equal(descriptions.length, 4);
+    assert.ok(descriptions.every(text => text.trim()));
+    const section = lines.slice(lines.indexOf('- layoutEnabled: true'), lines.indexOf('- layout:'))
+      .find(line => line.startsWith(`  $description${suffix}: "`));
+    const hint = JSON.parse(section.slice(section.indexOf('"')));
+    assert.equal(hint.split('\n').length, 2);
+    if (suffix === ':ru-RU') {
+      assert.equal(hint, 'Изменение видимых названий и расположения отдельных команд\nИзменения применяются последовательно; изменения, расположенные ниже, переопределяют предыдущие');
+      assert.deepEqual(names, ['Команда', 'Видимое имя', 'Положение', 'Пункт меню', 'Расположение', 'Разделитель']);
+      assert.deepEqual(descriptions, [
+        'Выбор пункта меню или команды из предустановленного набора',
+        'Первый знак & перед буквой или цифрой назначает клавишу быстрого запуска',
+        'Определение положения команды относительно других пунктов меню',
+        'Устанавливается перед командой, если там нет другого разделителя',
+      ]);
+    }
     const lists = layout.flatMap((line, index) => {
-      if (line !== `      $options${suffix}:`) return [];
+      if (line.trimStart() !== `$options${suffix}:`) return [];
       const entries = [];
       for (const option of layout.slice(index + 1)) {
-        if (!option.startsWith('        - ')) break;
-        const [, id, value] = option.match(/^        - (\w+): (.*)$/);
+        const match = option.match(/^ {8,10}- (\w+): (.*)$/);
+        if (!match) break;
+        const [, id, value] = match;
         entries.push([id, JSON.parse(value)]);
       }
       return [entries];

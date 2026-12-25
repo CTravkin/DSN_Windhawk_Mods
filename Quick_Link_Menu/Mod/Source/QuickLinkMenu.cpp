@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.0.3
+// @version         2.0.4
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite
 // ==/WindhawkMod==
-// Build: 55
+// Build: 56
 
 // ==WindhawkModReadme==
 /*
@@ -50,12 +50,13 @@ right-clicking the Start button.
 
 ### Names and placement
 
-At the bottom of Settings, select a built-in item by its original menu path.
+Under **Command**, select a built-in item by its original menu path.
 For example, rename **Task Manager** to `&Tasks` to assign T when quick launch
 keys are enabled. Use `&&` for a literal ampersand. Without a marker the Windows
 shortcut is preserved, if available.
 
-Choose **Before item**, **After item**, or **In submenu** and a reference item.
+Under **Placement**, choose **Before item**, **After item**, or **In submenu**
+for **Position**, then select the reference **Menu item**.
 Moving **File Explorer** into **System** appends the whole branch.
 There is no fixed nesting limit. Windows may overlap earlier menus near the
 edge of the screen. Moves that create a cycle are skipped. The power menu
@@ -63,7 +64,7 @@ and its actions stay in their original positions.
 
 Rules apply in list order. Later assignments override earlier ones for the same
 property. Empty names and default placement leave earlier assignments intact.
-**Separator before item** adds a line only between visible commands. A disabled
+**Separator** adds a line before the command only if needed. A disabled
 parent can open a path to an explicitly moved item without running its own
 command or revealing its other hidden children. Turn off **Names and placement**
 to pause all rules, or remove a rule to undo its changes.
@@ -361,12 +362,12 @@ Layout::Tree ReadLayout() {
             const auto id = lookup(selected.get());
             if (id.value.empty()) continue;
             const auto name = WindhawkUtils::StringSetting::make(L"layout[%d].name", i);
-            const auto placement = WindhawkUtils::StringSetting::make(L"layout[%d].position", i);
+            const auto placement = WindhawkUtils::StringSetting::make(L"layout[%d].placement.position", i);
             const std::wstring_view value = placement.get();
             const auto position = value == L"inside" ? Position::Inside :
                                   value == L"after" ? Position::After :
                                   value == L"before" ? Position::Before : Position::Default;
-            const auto anchor = WindhawkUtils::StringSetting::make(L"layout[%d].anchor", i);
+            const auto anchor = WindhawkUtils::StringSetting::make(L"layout[%d].placement.anchor", i);
             rules.push_back({id, position, lookup(anchor.get()), name.get(),
                              Wh_GetIntSetting(L"layout[%d].separator", i) != 0});
         }

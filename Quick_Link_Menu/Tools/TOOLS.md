@@ -32,5 +32,8 @@ submenu selection, cycling, and localized key annotations.
 
 The optional `uid` is the stable ID in both placement lists. Keep existing IDs
 and visibility keys when renaming or moving items. The power branch has no IDs.
+Each `layout` entry contains the command, its display name, a `placement` group
+with `position` and `anchor`, and a separate separator switch. Keep the two
+nested keys in sync with `ReadLayout` and the generated settings tests.
 Build `Tests/layout-tests.cpp` with Windhawk clang++ using C++23 to test
 placement dependencies, conflicting rules, visibility and separators.
