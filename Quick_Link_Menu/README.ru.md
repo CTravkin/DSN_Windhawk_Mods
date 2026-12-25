@@ -102,6 +102,12 @@ Quick Link Menu настраивает штатное меню Windows 11, ко�
 ### Подписи и значки
 
 Мод использует системные подписи на языке Windows и значки Segoe Fluent Icons.
+
+Поле **Значок** принимает имя или код Segoe Fluent Icons (`Folder`, `E8B7`), путь к PNG или ICO, программе или библиотеке с необязательным индексом (`shell32.dll,3`). Режим `auto` подбирает значок по типу команды, `explorer` берет его из Проводника, `none` скрывает. Пустое поле сохраняет встроенный значок, для дополнительных команд действует `auto`. Примеры пар для светлой и темной тем — `Folder | explorer` и `C:\Icons\Light.png | C:\Icons\Dark.png`. Пока источник недоступен, используется значок по типу команды. После загрузки достаточно снова открыть меню.
+
+Поддерживаемые имена без учета регистра
+
+AppIconDefault, Apps, OpenInNewWindow, Package, ProvisioningPackage, Download, CommandPrompt, Code, Go, DeveloperTools, BulletedList, ViewAll, GlobalNavButton, Folder, FolderOpen, FileExplorer, HardDrive, ThisPC, TVMonitor, OpenFile, Globe, Link, World, Settings, Processing, Manage, Repair, System, Document, Page, PageList, ZipFolder, Library, Photo, Picture, Camera, Audio, MusicNote, MusicAlbum, Movies, Slideshow, Video, Unknown, AllApps, Work, OpenLocal, PreviewLink, FolderList, PhotoCollection, Headphone, Play, SwitchApps, Admin, Diagnostic, PC1, Website, FolderFill, GridViewSmall.
 Для переходов в «Параметры» используются значки соответствующих страниц,
 если они есть в шрифте.
 

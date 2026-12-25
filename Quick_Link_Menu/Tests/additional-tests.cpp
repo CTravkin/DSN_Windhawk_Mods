@@ -3,13 +3,44 @@
 #include <algorithm>
 #include <cassert>
 #include <memory>
+#include <optional>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
 #include "../Mod/Source/Additional.h"
 
+#include "../Mod/Source/Icons.h"
+
 int main() {
+    using namespace Icons;
+    assert(Parse(L"  FoLder  ").glyph == 0xe8b7 && Parse(L"E8b7").glyph == 0xe8b7);
+    assert(Parse(L"nOnE").kind == Kind::None && Parse(L"Unlisted").kind == Kind::Automatic);
+    Pair pair(L" AuTo | Explorer ");
+    assert(pair.light.kind == Kind::Automatic && pair.dark->kind == Kind::Explorer);
+    auto file = Parse(L"C:\\My Icons\\a,b.dll, 3");
+    assert(file.index == 3 && file.path == L"C:\\My Icons\\a,b.dll");
+    assert(Parse(L"shell32.dll,-123").index == -123 && !Pair(L"none").dark);
+    assert(Automatic(L"app.exe") == 0xecaa);
+    assert(Automatic(L"setup.exe") == 0xe7b8);
+    assert(Automatic(L"cmd.exe") == 0xe756);
+    assert(Automatic(L"run.ps1") == 0xe943);
+    assert(Automatic(L"") == 0xe8fd);
+    assert(Automatic(L"C:\\folder\\") == 0xe8b7);
+    assert(Automatic(L"C:\\") == 0xeda2);
+    assert(Automatic(L"a.lnk") == 0xe8e5);
+    assert(Automatic(L"https://example.com") == 0xe774);
+    assert(Automatic(L"a.url") == 0xeb41);
+    assert(Automatic(L"mailto:example") == 0xe71b);
+    assert(Automatic(L"ms-settings:") == 0xe713);
+    assert(Automatic(L"admin.msc") == 0xe90f);
+    assert(Automatic(L"control.exe") == 0xe912);
+    assert(Automatic(L"a.pdf") == 0xf106);
+    assert(Automatic(L"a.zip") == 0xf012);
+    assert(Automatic(L"a.png") == 0xe91b);
+    assert(Automatic(L"a.mp3") == 0xe8d6);
+    assert(Automatic(L"a.mp4") == 0xe8b2);
+    assert(Automatic(L"a.xyz") == 0xe7c3);
     using namespace Additional;
     List commands{std::make_shared<Command>(), std::make_shared<Command>()};
     commands[0]->id = Trim(L"  Мои утилиты / C++  ");

@@ -1060,7 +1060,7 @@
           {
             "id": "explorerOptions",
             "uid": "explorer_options",
-            "glyph": "e8b7",
+            "glyph": "ec50",
             "action": "control:folders",
             "resource": "shell:{6DFD7C5C-2451-11D3-A299-00C04F8EF6AF}",
             "names": [
@@ -1138,7 +1138,7 @@
           {
             "id": "region",
             "uid": "intl",
-            "glyph": "e774",
+            "glyph": "e909",
             "action": "exe:intl.cpl",
             "resource": "shell:{62D8ED13-C9D0-4CE8-A914-47DD628FB1B0}",
             "names": [
@@ -1273,7 +1273,7 @@
           {
             "id": "sharedFolders",
             "uid": "fsmgmt",
-            "glyph": "e8b7",
+            "glyph": "e838",
             "action": "exe:mmc.exe;fsmgmt.msc",
             "resource": "filemgmt.dll,-3500",
             "names": [
@@ -1764,7 +1764,7 @@
           {
             "id": "documents",
             "uid": "documents",
-            "glyph": "e8a5",
+            "glyph": "f106",
             "action": "folder:FDD39AD0-238F-46AF-ADB4-6C85480369C7",
             "resource": "windows.storage.dll,-21770",
             "names": [

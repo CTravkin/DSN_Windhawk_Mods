@@ -37,6 +37,7 @@ Each `placement` entry contains `item`, `position`, `related.item` and `separato
 Keep the two independent switches and their lists in sync with `ReadLayout`
 and the generated settings tests.
 The `additional` list stores the identifier, name and three launch fields.
+`Icons.h` parses icon sources and selects automatic glyphs.
 `Additional.h` contains target and name helpers. Test them with
 `Tests/additional-tests.cpp`, C++23, `-static -lversion -lshlwapi`.
 Build `Tests/layout-tests.cpp` with Windhawk clang++ using C++23 to test

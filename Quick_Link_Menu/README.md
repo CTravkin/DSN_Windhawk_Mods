@@ -95,6 +95,12 @@ that entry.
 ### Labels and icons
 
 The menu uses Windows labels in the system display language and Segoe Fluent Icons.
+
+**Icon** accepts a Segoe Fluent Icons name or hex code (`Folder`, `E8B7`), a PNG or ICO path, or an EXE or DLL with an optional index (`shell32.dll,3`). Use `auto` for the command type, `explorer` for the shell icon or `none` to hide it. A blank field keeps the built-in icon or uses `auto` for additional commands. Use `Folder | explorer` or `C:\Icons\Light.png | C:\Icons\Dark.png` for light and dark themes, respectively. Until a source is available, the type icon is used. Reopen the menu after loading.
+
+Supported names (case-insensitive) include all of the following.
+
+AppIconDefault, Apps, OpenInNewWindow, Package, ProvisioningPackage, Download, CommandPrompt, Code, Go, DeveloperTools, BulletedList, ViewAll, GlobalNavButton, Folder, FolderOpen, FileExplorer, HardDrive, ThisPC, TVMonitor, OpenFile, Globe, Link, World, Settings, Processing, Manage, Repair, System, Document, Page, PageList, ZipFolder, Library, Photo, Picture, Camera, Audio, MusicNote, MusicAlbum, Movies, Slideshow, Video, Unknown, AllApps, Work, OpenLocal, PreviewLink, FolderList, PhotoCollection, Headphone, Play, SwitchApps, Admin, Diagnostic, PC1, Website, FolderFill, GridViewSmall.
 Settings shortcuts use the matching Windows icons where available.
 
 Windhawk settings are available in English, Russian, Spanish, German, Brazilian

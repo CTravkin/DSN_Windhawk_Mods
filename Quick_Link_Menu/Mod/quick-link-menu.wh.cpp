@@ -7,16 +7,16 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.3.1
+// @version         2.4.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
 // @license         MIT
 // @include         explorer.exe
 // @architecture    x86-64
-// @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion
+// @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 68
+// Build: 69
 
 // ==WindhawkModReadme==
 /*
@@ -114,6 +114,12 @@ that entry.
 ### Labels and icons
 
 The menu uses Windows labels in the system display language and Segoe Fluent Icons.
+
+**Icon** accepts a Segoe Fluent Icons name or hex code (`Folder`, `E8B7`), a PNG or ICO path, or an EXE or DLL with an optional index (`shell32.dll,3`). Use `auto` for the command type, `explorer` for the shell icon or `none` to hide it. A blank field keeps the built-in icon or uses `auto` for additional commands. Use `Folder | explorer` or `C:\Icons\Light.png | C:\Icons\Dark.png` for light and dark themes, respectively. Until a source is available, the type icon is used. Reopen the menu after loading.
+
+Supported names (case-insensitive) include all of the following.
+
+AppIconDefault, Apps, OpenInNewWindow, Package, ProvisioningPackage, Download, CommandPrompt, Code, Go, DeveloperTools, BulletedList, ViewAll, GlobalNavButton, Folder, FolderOpen, FileExplorer, HardDrive, ThisPC, TVMonitor, OpenFile, Globe, Link, World, Settings, Processing, Manage, Repair, System, Document, Page, PageList, ZipFolder, Library, Photo, Picture, Camera, Audio, MusicNote, MusicAlbum, Movies, Slideshow, Video, Unknown, AllApps, Work, OpenLocal, PreviewLink, FolderList, PhotoCollection, Headphone, Play, SwitchApps, Admin, Diagnostic, PC1, Website, FolderFill, GridViewSmall.
 Settings shortcuts use the matching Windows icons where available.
 
 Windhawk settings are available in English, Russian, Spanish, German, Brazilian
@@ -2031,6 +2037,19 @@ and Terminal and power actions under **Special settings**.
       $description:de-DE: "Das erste & vor einem Buchstaben oder einer Ziffer legt die Zugriffstaste fest"
       $description:pt-BR: "O primeiro & antes de uma letra ou de um dígito define a tecla de acesso"
       $description:zh-CN: "第一个位于字母或数字前的 & 用于指定访问键"
+    - icon: ""
+      $name: "Icon"
+      $name:ru-RU: "Значок"
+      $name:es-ES: "Icono"
+      $name:de-DE: "Symbol"
+      $name:pt-BR: "Ícone"
+      $name:zh-CN: "图标"
+      $description: "System names, codes and file paths are supported\nauto — use the command type\nexplorer — icon from File Explorer\nnone — hide the icon"
+      $description:ru-RU: "Поддерживаются системные имена, коды и пути к файлам\nauto — назначение по типу команды\nexplorer — иконка из Проводника\nnone — отображение без значка"
+      $description:es-ES: "Se admiten nombres del sistema, códigos y rutas de archivos\nauto — según el tipo de comando\nexplorer — icono del Explorador de archivos\nnone — sin icono"
+      $description:de-DE: "Systemnamen, Codes und Dateipfade werden unterstützt\nauto — nach Befehlstyp\nexplorer — Symbol aus dem Explorer\nnone — ohne Symbol"
+      $description:pt-BR: "Aceita nomes do sistema, códigos e caminhos de arquivos\nauto — pelo tipo de comando\nexplorer — ícone do Explorador de Arquivos\nnone — sem ícone"
+      $description:zh-CN: "支持系统名称、代码和文件路径\nauto — 根据命令类型选择\nexplorer — 使用文件资源管理器图标\nnone — 不显示图标"
   $name: " "
 - additionalEnabled: true
   $name: "Additional commands"
@@ -2072,6 +2091,19 @@ and Terminal and power actions under **Special settings**.
       $description:de-DE: "Das erste & vor einem Buchstaben oder einer Ziffer legt die Zugriffstaste fest"
       $description:pt-BR: "O primeiro & antes de uma letra ou de um dígito define a tecla de acesso"
       $description:zh-CN: "第一个位于字母或数字前的 & 用于指定访问键"
+    - icon: auto
+      $name: "Icon"
+      $name:ru-RU: "Значок"
+      $name:es-ES: "Icono"
+      $name:de-DE: "Symbol"
+      $name:pt-BR: "Ícone"
+      $name:zh-CN: "图标"
+      $description: "System names, codes and file paths are supported\nauto — use the command type\nexplorer — icon from File Explorer\nnone — hide the icon"
+      $description:ru-RU: "Поддерживаются системные имена, коды и пути к файлам\nauto — назначение по типу команды\nexplorer — иконка из Проводника\nnone — отображение без значка"
+      $description:es-ES: "Se admiten nombres del sistema, códigos y rutas de archivos\nauto — según el tipo de comando\nexplorer — icono del Explorador de archivos\nnone — sin icono"
+      $description:de-DE: "Systemnamen, Codes und Dateipfade werden unterstützt\nauto — nach Befehlstyp\nexplorer — Symbol aus dem Explorer\nnone — ohne Symbol"
+      $description:pt-BR: "Aceita nomes do sistema, códigos e caminhos de arquivos\nauto — pelo tipo de comando\nexplorer — ícone do Explorador de Arquivos\nnone — sem ícone"
+      $description:zh-CN: "支持系统名称、代码和文件路径\nauto — 根据命令类型选择\nexplorer — 使用文件资源管理器图标\nnone — 不显示图标"
     - command:
       - path: ""
         $name: "Path"
@@ -2825,12 +2857,6 @@ and Terminal and power actions under **Special settings**.
       $name:de-DE: "Zusätzlicher Befehl"
       $name:pt-BR: "Comando adicional"
       $name:zh-CN: "附加命令"
-      $description: "Identifier of a custom command"
-      $description:ru-RU: "Идентификатор пользовательской команды"
-      $description:es-ES: "Identificador de un comando personalizado"
-      $description:de-DE: "Kennung eines eigenen Befehls"
-      $description:pt-BR: "Identificador de um comando personalizado"
-      $description:zh-CN: "自定义命令的标识符"
     - position: default
       $name: "Position"
       $name:ru-RU: "Положение"
@@ -3606,6 +3632,7 @@ and Terminal and power actions under **Special settings**.
 #include <dwrite.h>
 #include <shellapi.h>
 #include <ipifcons.h>
+#include <wincodec.h>
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <netioapi.h>
@@ -3623,6 +3650,9 @@ and Terminal and power actions under **Special settings**.
 #include <winrt/Windows.UI.Xaml.Documents.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
+#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 
 #include <algorithm>
 #include <array>
@@ -3799,7 +3829,7 @@ constexpr CatalogItem catalog[] = {
      {L"Change User Account Control settings", L"Изменение параметров контроля учетных записей", L"Cambiar configuración de Control de cuentas de usuario", L"Einstellungen der Benutzerkontensteuerung ändern", L"Alterar configurações de Controle de Conta de Usuário", L"更改用户帐户控制设置"}},
     {L"controlPanel.appearanceVisible", L"appearance", 1, -1, 0xe7f9, L"panel:1", L"shell32.dll,-32018",
      {L"Appearance and Personalization", L"Оформление и персонализация", L"Apariencia y personalización", L"Darstellung und Anpassung", L"Aparência e Personalização", L"外观和个性化"}},
-    {L"controlPanel.appearance.explorerOptions", L"explorer_options", 1, 64, 0xe8b7, L"control:folders", L"shell:{6DFD7C5C-2451-11D3-A299-00C04F8EF6AF}",
+    {L"controlPanel.appearance.explorerOptions", L"explorer_options", 1, 64, 0xec50, L"control:folders", L"shell:{6DFD7C5C-2451-11D3-A299-00C04F8EF6AF}",
      {L"File Explorer Options", L"Параметры Проводника", L"Opciones del Explorador de archivos", L"Explorer-Optionen", L"Opções do Explorador de Arquivos", L"文件资源管理器选项"}},
     {L"controlPanel.appearance.desktopIcons", L"desktop_icons", 1, 64, 0xe7fb, L"exe:rundll32.exe;shell32.dll,Control_RunDLL desk.cpl,,0", L"desk.cpl,-112",
      {L"Desktop Icon Settings", L"Параметры значков рабочего стола", L"Configuración de iconos de escritorio", L"Desktopsymboleinstellungen", L"Configurações dos Ícones da Área de Trabalho", L"桌面图标设置"}},
@@ -3809,7 +3839,7 @@ constexpr CatalogItem catalog[] = {
      {L"Clock and Region", L"Часы и регион", L"Reloj y región", L"Zeit und Region", L"Relógio e Região", L"时钟和区域"}},
     {L"controlPanel.clockRegion.dateTime", L"timedate", 1, 68, 0xe823, L"exe:timedate.cpl", L"shell:{E2E7934B-DCE5-43C4-9576-7FE4F75E7480}",
      {L"Date and Time", L"Дата и время", L"Fecha y hora", L"Datum und Uhrzeit", L"Data e Hora", L"日期和时间"}},
-    {L"controlPanel.clockRegion.region", L"intl", 1, 68, 0xe774, L"exe:intl.cpl", L"shell:{62D8ED13-C9D0-4CE8-A914-47DD628FB1B0}",
+    {L"controlPanel.clockRegion.region", L"intl", 1, 68, 0xe909, L"exe:intl.cpl", L"shell:{62D8ED13-C9D0-4CE8-A914-47DD628FB1B0}",
      {L"Region", L"Региональные стандарты", L"Región", L"Region", L"Região", L"区域"}},
     {L"controlPanel.accessibility", L"control_accessibility", 1, -1, 0xe776, L"panel:7", L"shell32.dll,-32000",
      {L"Ease of Access", L"Специальные возможности", L"Accesibilidad", L"Erleichterte Bedienung", L"Facilidade de Acesso", L"轻松使用"}},
@@ -3823,7 +3853,7 @@ constexpr CatalogItem catalog[] = {
      {L"Windows Defender Firewall with Advanced Security", L"Монитор брандмауэра Защитника Windows в режиме повышенной безопасности", L"Windows Defender Firewall con seguridad avanzada", L"Windows Defender Firewall mit erweiterter Sicherheit", L"Windows Defender Firewall com Segurança Avançada", L"高级安全 Windows Defender 防火墙"}},
     {L"administration.computerManagementVisible", L"compmgmt", 2, -1, 0xe977, L"native:10918", L"twinui.pcshell.dll,-10918",
      {L"Computer Management", L"Управление компьютером", L"Administración de equipos", L"Computerverwaltung", L"Gerenciamento do Computador", L"计算机管理"}},
-    {L"administration.computerManagement.sharedFolders", L"fsmgmt", 2, 76, 0xe8b7, L"exe:mmc.exe;fsmgmt.msc", L"filemgmt.dll,-3500",
+    {L"administration.computerManagement.sharedFolders", L"fsmgmt", 2, 76, 0xe838, L"exe:mmc.exe;fsmgmt.msc", L"filemgmt.dll,-3500",
      {L"Shared Folders", L"Общие папки", L"Carpetas compartidas", L"Freigegebene Ordner", L"Pastas compartilhadas", L"共享文件夹"}},
     {L"administration.computerManagement.localUsers", L"lusrmgr", 2, 76, 0xe716, L"exe:mmc.exe;lusrmgr.msc", L"localsec.dll,-5026",
      {L"Local Users and Groups", L"Локальные пользователи и группы", L"Usuarios y grupos locales", L"Lokale Benutzer und Gruppen", L"Usuários e Grupos Locais", L"本地用户和组"}},
@@ -3883,7 +3913,7 @@ constexpr CatalogItem catalog[] = {
      {L"This PC", L"Этот компьютер", L"Este equipo", L"Dieser PC", L"Este Computador", L"此电脑"}},
     {L"commands.explorer.personal", L"personal", 3, 103, 0xec25, L"folder:F3CE0F7C-4901-4ACC-8648-D5D44B04EF8F", L"shell32.dll,-22076",
      {L"Personal Folder", L"Личная папка", L"Carpeta personal", L"Persönlicher Ordner", L"Pasta Pessoal", L"个人文件夹"}},
-    {L"commands.explorer.documents", L"documents", 3, 103, 0xe8a5, L"folder:FDD39AD0-238F-46AF-ADB4-6C85480369C7", L"windows.storage.dll,-21770",
+    {L"commands.explorer.documents", L"documents", 3, 103, 0xf106, L"folder:FDD39AD0-238F-46AF-ADB4-6C85480369C7", L"windows.storage.dll,-21770",
      {L"Documents", L"Документы", L"Documentos", L"Dokumente", L"Documentos", L"文档"}},
     {L"commands.explorer.pictures", L"pictures", 3, 103, 0xe91b, L"folder:33E28130-4E1E-4676-835A-98395C3BC3BB", L"windows.storage.dll,-21779",
      {L"Pictures", L"Изображения", L"Imágenes", L"Bilder", L"Imagens", L"图片"}},
@@ -4459,7 +4489,7 @@ int RowIndex(std::wstring_view field) {
 }
 
 struct Command {
-    std::wstring id, name, path, arguments, directory;
+    std::wstring id, name, path, arguments, directory, icon;
     std::mutex lock;
     std::wstring caption;
 };
@@ -4505,6 +4535,168 @@ std::wstring ApplicationName(PCWSTR target, ASSOCF flags) {
     return {};
 }
 } // namespace Additional
+namespace Icons {
+using Additional::Equal;
+using Additional::Trim;
+
+wchar_t Automatic(const std::wstring& path, bool folder = false) {
+    if (path.empty()) return 0xe8fd;
+    const auto scheme = Additional::Scheme(path);
+    if (Equal(scheme, L"ms-settings")) return 0xe713;
+    if (Equal(scheme, L"http") || Equal(scheme, L"https")) return 0xe774;
+    if (Equal(scheme, L"shell")) return 0xe8b7;
+    if (!scheme.empty()) return 0xe71b;
+    if (path.size() <= 3 && path.size() >= 2 && path[1] == L':' &&
+        (path.size() == 2 || path[2] == L'\\' || path[2] == L'/')) return 0xeda2;
+    if (folder || path.back() == L'\\' || path.back() == L'/') return 0xe8b7;
+    const auto file = PathFindFileNameW(path.c_str());
+    const auto ext = PathFindExtensionW(file);
+    const auto matches = [](PCWSTR value, std::wstring_view list) {
+        while (!list.empty()) {
+            const auto end = list.find(L' ');
+            if (Equal(value, list.substr(0, end))) return true;
+            if (end == list.npos) break;
+            list.remove_prefix(end + 1);
+        }
+        return false;
+    };
+    if (matches(file, L"cmd.exe pwsh.exe powershell.exe wt.exe conhost.exe wsl.exe cmd pwsh powershell wt wsl")) return 0xe756;
+    if (matches(file, L"control.exe control") || Equal(ext,L".cpl")) return 0xe912;
+    if (matches(file, L"setup.exe install.exe") || matches(ext,L".msi .msp .msix .appx .appxbundle .msixbundle")) return 0xe7b8;
+    if (matches(ext,L".exe .com") || (!*ext && PathIsFileSpecW(path.c_str()))) return 0xecaa;
+    if (matches(ext,L".cmd .bat .ps1 .vbs .vbe .js .wsf .py .sh")) return 0xe943;
+    if (Equal(ext,L".lnk")) return 0xe8e5;
+    if (Equal(ext,L".url")) return 0xeb41;
+    if (Equal(ext,L".msc")) return 0xe90f;
+    if (matches(ext,L".txt .rtf .pdf .doc .docx .ppt .pptx .xls .xlsx .odt .ods .odp .md .csv .htm .html")) return 0xf106;
+    if (matches(ext,L".zip .7z .rar .cab .tar .gz .bz2 .xz .iso")) return 0xf012;
+    if (matches(ext,L".png .jpg .jpeg .gif .bmp .tif .tiff .ico .webp .heic .svg .avif")) return 0xe91b;
+    if (matches(ext,L".mp3 .wav .flac .aac .ogg .wma .m4a .opus")) return 0xe8d6;
+    if (matches(ext,L".mp4 .mkv .avi .wmv .webm .mov .m4v .mpeg")) return 0xe8b2;
+    return 0xe7c3;
+}
+
+enum class Kind { Automatic, None, Glyph, Explorer, File };
+struct Source {
+    Kind kind{};
+    wchar_t glyph{};
+    std::wstring path;
+    int index{};
+};
+
+Source Parse(std::wstring value) {
+    value = Trim(value);
+    if (value.empty() || Equal(value, L"auto")) return {};
+    if (Equal(value, L"none")) return {Kind::None};
+    if (Equal(value, L"explorer")) return {Kind::Explorer};
+    static constexpr struct { PCWSTR name; wchar_t code; } symbols[] = {
+        {L"AppIconDefault", 0xecaa},
+        {L"Apps", 0xed35},
+        {L"OpenInNewWindow", 0xe8a7},
+        {L"Package", 0xe7b8},
+        {L"ProvisioningPackage", 0xe835},
+        {L"Download", 0xe896},
+        {L"CommandPrompt", 0xe756},
+        {L"Code", 0xe943},
+        {L"Go", 0xe8ad},
+        {L"DeveloperTools", 0xec7a},
+        {L"BulletedList", 0xe8fd},
+        {L"ViewAll", 0xe8a9},
+        {L"GlobalNavButton", 0xe700},
+        {L"Folder", 0xe8b7},
+        {L"FolderOpen", 0xe838},
+        {L"FileExplorer", 0xec50},
+        {L"HardDrive", 0xeda2},
+        {L"ThisPC", 0xec4e},
+        {L"TVMonitor", 0xe7f4},
+        {L"OpenFile", 0xe8e5},
+        {L"Globe", 0xe774},
+        {L"Link", 0xe71b},
+        {L"World", 0xe909},
+        {L"Settings", 0xe713},
+        {L"Processing", 0xe9f5},
+        {L"Manage", 0xe912},
+        {L"Repair", 0xe90f},
+        {L"System", 0xe770},
+        {L"Document", 0xe8a5},
+        {L"Page", 0xe7c3},
+        {L"PageList", 0xf106},
+        {L"ZipFolder", 0xf012},
+        {L"Library", 0xe8f1},
+        {L"Photo", 0xe91b},
+        {L"Picture", 0xe8b9},
+        {L"Camera", 0xe722},
+        {L"Audio", 0xe8d6},
+        {L"MusicNote", 0xec4f},
+        {L"MusicAlbum", 0xe93c},
+        {L"Movies", 0xe8b2},
+        {L"Slideshow", 0xe786},
+        {L"Video", 0xe714},
+        {L"Unknown", 0xe9ce},
+        {L"AllApps", 0xe71d},
+        {L"Work", 0xe821},
+        {L"OpenLocal", 0xe8da},
+        {L"PreviewLink", 0xe8a1},
+        {L"FolderList", 0xf2ce},
+        {L"PhotoCollection", 0xe7aa},
+        {L"Headphone", 0xe7f6},
+        {L"Play", 0xe768},
+        {L"SwitchApps", 0xe8f9},
+        {L"Admin", 0xe7ef},
+        {L"Diagnostic", 0xe9d9},
+        {L"PC1", 0xe977},
+        {L"Website", 0xeb41},
+        {L"FolderFill", 0xe8d5},
+        {L"GridViewSmall", 0xf232},
+    };
+    for (auto [name, glyph] : symbols)
+        if (Equal(name, value)) return {Kind::Glyph, glyph};
+    if (value.size() == 4 && value.find_first_not_of(L"0123456789ABCDEFabcdef") == value.npos) {
+        const auto code = wcstoul(value.c_str(), nullptr, 16);
+        if (code >= 0xe000 && code <= 0xf8ff) return {Kind::Glyph, static_cast<wchar_t>(code)};
+    }
+    int index{};
+    if (const auto comma = value.rfind(L','); comma != value.npos) {
+        const auto suffix = Trim(value.substr(comma + 1));
+        wchar_t* end{};
+        const auto number = wcstoll(suffix.c_str(), &end, 10);
+        if (!suffix.empty() && !*end && number >= INT_MIN && number <= INT_MAX) {
+            index = static_cast<int>(number);
+            value.resize(comma);
+        }
+    }
+    value = Additional::Expand(value);
+    if (value.empty() || !*PathFindExtensionW(value.c_str())) return {};
+    return {Kind::File, 0, std::move(value), index};
+}
+
+struct Pair {
+    Source light;
+    std::optional<Source> dark;
+    explicit Pair(std::wstring const& value) {
+        const auto bar = value.find(L'|');
+        light = Parse(value.substr(0, bar));
+        if (bar != value.npos) dark = Parse(value.substr(bar + 1));
+    }
+};
+} // namespace Icons
+
+constexpr UINT iconSize = 32;
+using Pixels = std::array<BYTE, iconSize * iconSize * 4>;
+struct IconValue {
+    wchar_t glyph{};
+    std::shared_ptr<const Pixels> pixels;
+};
+struct IconEntry {
+    std::wstring text;
+    std::mutex lock;
+    IconValue light, dark;
+    IconEntry(std::wstring value, wchar_t fallback) : text(std::move(value)) {
+        Icons::Pair pair(text);
+        light.glyph = pair.light.kind == Icons::Kind::None ? 0 : fallback;
+        dark.glyph = !pair.dark ? light.glyph : pair.dark->kind == Icons::Kind::None ? 0 : fallback;
+    }
+};
 
 enum class HoverMode { Immediate, Delayed, Arrow, ArrowClick };
 enum class HoverZone { Outside, Body, Arrow };
@@ -4517,6 +4709,7 @@ struct Settings {
     bool terminalAsAdmin{};
     std::shared_ptr<const Layout::Tree> layout;
     Additional::List additional;
+    std::vector<std::shared_ptr<IconEntry>> icons;
     std::wstring primaryPowerAction;
     std::array<bool, std::size(sectionEnabledKeys)> enabledSections{};
     std::array<bool, std::size(catalog)> enabled{};
@@ -4740,6 +4933,7 @@ Additional::List ReadAdditional() {
         auto command = std::make_shared<Additional::Command>();
         command->id = Additional::Trim(read(L"additional[%d].id"));
         command->name = read(L"additional[%d].name");
+        command->icon = read(L"additional[%d].icon");
         command->path = Additional::Expand(read(L"additional[%d].command.path"));
         if (command->id.empty() && command->name.empty() && command->path.empty()) continue;
         command->arguments = read(L"additional[%d].command.arguments");
@@ -4754,7 +4948,8 @@ Additional::List ReadAdditional() {
     return commands;
 }
 
-Layout::Tree ReadLayout(const Additional::List& additional) {
+Layout::Tree ReadLayout(Settings& next) {
+    auto const& additional = next.additional;
     using namespace Layout;
     std::vector<Item> items;
     for (const auto& entry : catalog) items.push_back({{entry.uid}, entry.parent, entry.group});
@@ -4772,6 +4967,12 @@ Layout::Tree ReadLayout(const Additional::List& additional) {
             const auto id = lookup(selected.get());
             if (id.value.empty()) continue;
             const auto name = WindhawkUtils::StringSetting::make(L"commandOverrides[%d].name", i);
+            const auto icon = WindhawkUtils::StringSetting::make(L"commandOverrides[%d].icon", i);
+            if (auto text = Additional::Trim(icon.get()); !text.empty()) {
+                const auto found = std::ranges::find(catalog, id.value, &CatalogItem::uid);
+                if (found != std::end(catalog))
+                    next.icons[found - catalog] = std::make_shared<IconEntry>(text, found->glyph);
+            }
             if (*name.get()) rules.push_back({id, Position::Default, {}, name.get()});
         }
     }
@@ -4815,7 +5016,10 @@ void LoadSettings() {
 
     Settings next;
     next.additional = ReadAdditional();
-    next.layout = std::make_shared<const Layout::Tree>(ReadLayout(next.additional));
+    next.icons.resize(std::size(catalog));
+    for (auto const& row : next.additional)
+        next.icons.push_back(std::make_shared<IconEntry>(row->icon, Icons::Automatic(row->path)));
+    next.layout = std::make_shared<const Layout::Tree>(ReadLayout(next));
     const auto value = WindhawkUtils::StringSetting::make(L"general.submenuHover");
     const std::wstring_view option = value.get();
     next.mode = option == L"delayed" ? HoverMode::Delayed :
@@ -5046,21 +5250,28 @@ std::wstring Caption(Destination const& destination) {
     return item.names[DisplayLanguage()];
 }
 
-std::wstring AdditionalTitle(std::wstring const& path) {
+const CatalogItem* KnownTarget(std::wstring const& path) {
     using Additional::Equal;
-    if (auto host = Additional::Host(path); !host.empty()) return host;
     const auto scheme = Additional::Scheme(path);
     const auto resource = path.substr(scheme.size() + (scheme.empty() ? 0 : 1));
     for (const auto& item : catalog) {
         const auto [kind, target] = Split(item.action, L':');
         if (kind == L"uri" && Equal(scheme, L"ms-settings") && Equal(target, resource))
-            return Caption({&item});
+            return &item;
         if (kind != L"exe" || !scheme.empty()) continue;
         const auto [program, arg] = Split(target, L';');
         const auto file = arg.empty() ? program : arg;
         if (!arg.empty() && !arg.ends_with(L".msc")) continue;
-        if (Equal(path, file) || Equal(path, ProgramPath(file))) return Caption({&item});
+        if (Equal(path, file) || Equal(path, ProgramPath(file))) return &item;
     }
+    return nullptr;
+}
+
+std::wstring AdditionalTitle(std::wstring const& path) {
+    using Additional::Equal;
+    if (auto host = Additional::Host(path); !host.empty()) return host;
+    if (auto item = KnownTarget(path)) return Caption({item});
+    const auto scheme = Additional::Scheme(path);
     if (Equal(scheme, L"shell") || path.starts_with(L"::")) return ShellName(ShellId(path));
     if (!scheme.empty()) {
         if (Equal(scheme, L"ms-settings")) return {};
@@ -5087,7 +5298,125 @@ std::wstring AdditionalTitle(std::wstring const& path) {
     return ShellName(ShellId(path));
 }
 
+bool IconFontHasGlyph(wchar_t glyph) noexcept;
+
+HICON ExplorerIcon(CatalogItem const* item, std::wstring path) {
+    Pidl pidl;
+    if (item) {
+        const auto [kind, target] = Split(item->action, L':');
+        const auto [resource, id] = Split(item->resource, L':');
+        if (kind == L"folder") pidl = FolderId(target);
+        else if (kind == L"panel") pidl = ShellId(ControlPath(target));
+        else if (resource == L"shell") pidl = ShellId(L"::" + std::wstring(id));
+        else if (kind == L"exe") {
+            const auto [exe, args] = Split(target, L';');
+            path = ProgramPath(args.ends_with(L".msc") ? args : exe);
+        } else if (kind == L"uri" || kind == L"category") path = L"ms-settings:" + std::wstring(Split(target,L';').first);
+        else if (target == L"10918") path = SystemPath(L"compmgmt.msc");
+        else if (target == L"10917") path = SystemPath(L"diskmgmt.msc");
+        else if (target == L"10914") path = SystemPath(L"eventvwr.msc");
+        else if (target == L"10921") path = SystemPath(L"taskmgr.exe");
+        else if (target == L"10923") path = SystemPath(L"explorer.exe", true);
+        else if (target == L"10960" || target == L"10961")
+            pidl = ShellId(L"shell:AppsFolder\\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App");
+        else if (target == L"10926") pidl = ShellId(L"shell:Desktop");
+    }
+    if (!pidl && !path.empty()) {
+        if (PathIsFileSpecW(path.c_str()) && Additional::Scheme(path).empty()) path = ProgramPath(path);
+        if (!Additional::Scheme(path).empty() || path.starts_with(L"::")) pidl = ShellId(path);
+    }
+    if (!pidl && path.empty()) return nullptr;
+    SHFILEINFOW info{};
+    SHGetFileInfoW(pidl ? reinterpret_cast<PCWSTR>(pidl.get()) : path.c_str(), 0, &info, sizeof(info),
+                   SHGFI_ICON | (pidl ? SHGFI_PIDL : 0));
+    return info.hIcon;
+}
+
+std::shared_ptr<const Pixels> ReadPixels(Icons::Source const& spec, CatalogItem const* item,
+                                         std::wstring const& target) {
+    auto factory = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
+    winrt::com_ptr<IWICBitmapSource> source;
+    const auto ext = PathFindExtensionW(spec.path.c_str());
+    if (spec.kind == Icons::Kind::File && Additional::Equal(ext, L".png")) {
+        winrt::com_ptr<IWICBitmapDecoder> decoder;
+        winrt::check_hresult(factory->CreateDecoderFromFilename(spec.path.c_str(), nullptr, GENERIC_READ,
+            WICDecodeMetadataCacheOnDemand, decoder.put()));
+        winrt::com_ptr<IWICBitmapFrameDecode> frame;
+        winrt::check_hresult(decoder->GetFrame(0, frame.put()));
+        source = frame;
+    } else {
+        HICON icon{};
+        if (spec.kind == Icons::Kind::Explorer) icon = ExplorerIcon(item, target);
+        else {
+            auto path = spec.path;
+            if (PathIsFileSpecW(path.c_str())) path = SystemPath(path);
+            ExtractIconExW(path.c_str(), spec.index, &icon, nullptr, 1);
+        }
+        if (!icon) return {};
+        winrt::com_ptr<IWICBitmap> bitmap;
+        const auto result = factory->CreateBitmapFromHICON(icon, bitmap.put());
+        DestroyIcon(icon);
+        winrt::check_hresult(result);
+        source = bitmap;
+    }
+    winrt::com_ptr<IWICBitmapScaler> scaled;
+    winrt::check_hresult(factory->CreateBitmapScaler(scaled.put()));
+    winrt::check_hresult(scaled->Initialize(source.get(), iconSize, iconSize, WICBitmapInterpolationModeFant));
+    winrt::com_ptr<IWICFormatConverter> converter;
+    winrt::check_hresult(factory->CreateFormatConverter(converter.put()));
+    winrt::check_hresult(converter->Initialize(scaled.get(), GUID_WICPixelFormat32bppPBGRA,
+        WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom));
+    auto pixels = std::make_shared<Pixels>();
+    winrt::check_hresult(converter->CopyPixels(nullptr, iconSize * 4, pixels->size(), pixels->data()));
+    return pixels;
+}
+
+void WarmIcon(IconEntry& entry, const CatalogItem* item, const Additional::Command* row) {
+    const std::wstring path = row ? row->path : L"";
+    wchar_t fallback = item ? item->glyph : Icons::Automatic(path);
+    if (row && !path.empty()) {
+        if (const auto* known = KnownTarget(path)) fallback = known->glyph;
+        else if (Additional::Scheme(path).empty() && !PathIsFileSpecW(path.c_str()) &&
+                 !PathIsUNCW(path.c_str()) && PathIsDirectoryW(path.c_str()))
+            fallback = Icons::Automatic(path, true);
+    }
+    const auto load = [&](Icons::Source const& spec) -> IconValue {
+        if (spec.kind == Icons::Kind::None) return {};
+        if (spec.kind == Icons::Kind::Glyph && IconFontHasGlyph(spec.glyph)) return {spec.glyph};
+        if (spec.kind == Icons::Kind::File || spec.kind == Icons::Kind::Explorer) {
+            try { return {fallback, ReadPixels(spec, item, path)}; }
+            catch (...) { /* Keep the command usable with its automatic glyph. */ }
+        }
+        return {fallback};
+    };
+    const Icons::Pair pair(entry.text);
+    auto light = load(pair.light);
+    auto dark = pair.dark ? load(*pair.dark) : light;
+    const std::lock_guard guard(entry.lock);
+    entry.light = std::move(light);
+    entry.dark = std::move(dark);
+}
+
+void WarmIcons() {
+    auto work = std::make_unique<Settings>(ReadSettings());
+    auto* context = work.release();
+    if (!moduleWorkQueue.Submit([](PTP_CALLBACK_INSTANCE, PVOID context) noexcept {
+        std::unique_ptr<Settings> snapshot(static_cast<Settings*>(context));
+        if (unloading || FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return;
+        for (size_t i = 0; !unloading && i < snapshot->icons.size(); ++i) {
+            if (auto const& entry = snapshot->icons[i]) {
+                const bool builtin = i < std::size(catalog);
+                try { WarmIcon(*entry, builtin ? &catalog[i] : nullptr,
+                               builtin ? nullptr : snapshot->additional[i - std::size(catalog)].get()); }
+                catch (...) { Wh_Log(L"Unable to prepare icon for row %zu", i); }
+            }
+        }
+        CoUninitialize();
+    }, context)) delete context;
+}
+
 void WarmAdditionalTitles() {
+    WarmIcons();
     auto commands = ReadSettings().additional;
     if (commands.empty()) return;
     auto work = std::make_unique<Additional::List>(std::move(commands));
@@ -5577,6 +5906,47 @@ C::FontIcon MakeIcon(wchar_t glyph) {
     icon.FontSize(16);
     icon.Glyph(winrt::hstring(std::wstring_view(&glyph, 1)));
     return icon;
+}
+
+bool DarkMenu(C::MenuFlyout const& menu) {
+    try {
+        if (auto root = menu.XamlRoot()) {
+            if (auto content = root.Content().try_as<X::FrameworkElement>())
+                return content.ActualTheme() == X::ElementTheme::Dark;
+        }
+        namespace V = winrt::Windows::UI::ViewManagement;
+        const auto bg = V::UISettings().GetColorValue(V::UIColorType::Background);
+        return bg.R + bg.G + bg.B < 384;
+    } catch (...) { return false; }
+}
+
+C::IconElement RowIcon(const std::shared_ptr<IconEntry>& entry, wchar_t glyph, bool dark) {
+    IconValue icon{glyph};
+    if (entry) {
+        const std::lock_guard guard(entry->lock);
+        icon = dark ? entry->dark : entry->light;
+    }
+    if (icon.pixels) {
+        try {
+            X::Media::Imaging::WriteableBitmap bitmap(iconSize, iconSize);
+            auto buffer = bitmap.PixelBuffer();
+            if (buffer.Capacity() < icon.pixels->size()) throw winrt::hresult_error(E_FAIL);
+            std::copy(icon.pixels->begin(), icon.pixels->end(), buffer.data());
+            bitmap.Invalidate();
+            X::Media::ImageBrush brush;
+            brush.ImageSource(bitmap);
+            X::Media::RectangleGeometry bounds;
+            bounds.Rect({0, 0, 16, 16});
+            C::PathIcon image;
+            image.Data(bounds);
+            image.Foreground(brush);
+            image.Width(16);
+            image.Height(16);
+            return image;
+        } catch (...) { /* Use the font fallback. */ }
+    }
+    if (icon.glyph) return MakeIcon(icon.glyph);
+    return nullptr;
 }
 
 struct StockPowerAction {
@@ -6562,12 +6932,12 @@ void Restore() noexcept {
 }
 
 C::MenuFlyoutItem CreateLeaf(MenuSession& pending, Destination const& destination,
-                             std::wstring caption = {}) {
+                             std::wstring caption = {}, C::IconElement icon = nullptr) {
     if (caption.empty()) caption = Caption(destination);
     if (caption.empty()) return nullptr;
     C::MenuFlyoutItem leaf;
     leaf.Text(caption);
-    if (destination.item && destination.item->glyph) leaf.Icon(MakeIcon(destination.item->glyph));
+    if (icon) leaf.Icon(icon);
     auto owner = &pending;
     pending.clicks.push_back(leaf.Click(winrt::auto_revoke, [owner, destination](auto const&, auto const&) {
         if (unloading || session.get() != owner) return;
@@ -6638,6 +7008,7 @@ struct MenuBuilder {
     StockMenu const& stock;
     AvailabilitySnapshot const& availability;
     bool recognizedPowerMenu;
+    bool dark;
 
     void PopulatePower(RenderedRow& row, Layout::Node const& node) const {
         if (!recognizedPowerMenu) {
@@ -6645,7 +7016,8 @@ struct MenuBuilder {
             return;
         }
         const auto add = [&](Destination const& action) {
-            if (auto leaf = CreateLeaf(pending, action)) row.children.push_back({leaf, action});
+            if (auto leaf = CreateLeaf(pending, action, {}, RowIcon(nullptr, action.item->glyph, dark)))
+                row.children.push_back({leaf, action});
         };
         for (int child : node.children) {
             const auto& item = catalog[child];
@@ -6720,14 +7092,15 @@ struct MenuBuilder {
                 Caption(row.destination.item ? row.destination : Destination{item});
         }
         if (row.name.text.empty()) return {};
+        const auto glyph = row.destination.item ? row.destination.item->glyph : (item ? item->glyph : 0);
+        auto icon = RowIcon(settings.icons[action], glyph, dark);
         if (row.children.empty()) {
-            row.element = CreateLeaf(pending, row.destination, row.name.text);
+            row.element = CreateLeaf(pending, row.destination, row.name.text, icon);
             return row;
         }
         C::MenuFlyoutSubItem split;
         split.Text(row.name.text);
-        const auto glyph = row.destination.item ? row.destination.item->glyph : (item ? item->glyph : 0);
-        if (glyph) split.Icon(MakeIcon(glyph));
+        if (icon) split.Icon(icon);
         for (auto const& child : row.children) {
             if (child.separator) split.Items().Append(C::MenuFlyoutSeparator());
             split.Items().Append(child.element);
@@ -6765,7 +7138,7 @@ void TryPatchMenu(C::MenuFlyout const& menu) {
     pending->quickKeys = snapshot.quickKeys;
     if (snapshot.showHandCursor) pending->commandCursor = LoadCursorW(nullptr, IDC_HAND);
 
-    const MenuBuilder builder{*pending, snapshot, stock, availability, recognizedPowerMenu};
+    const MenuBuilder builder{*pending, snapshot, stock, availability, recognizedPowerMenu, DarkMenu(menu)};
     std::vector<C::MenuFlyoutItemBase> visible;
     int previousGroup = -1;
     for (int index : snapshot.layout->roots) {

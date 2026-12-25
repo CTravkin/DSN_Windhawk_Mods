@@ -118,16 +118,16 @@ test('update power commands share their regular command settings', () => {
 test('additional commands use independent empty fields and a localized launch group', () => {
   const block = lines.slice(lines.indexOf('- additional:') + 1, lines.indexOf('- placementEnabled: true'));
   assert.deepEqual(block.filter(line => /^  (?:- |  |    )- /.test(line)),
-    ['  - - id: ""', '    - name: ""', '    - command:', '      - path: ""',
+    ['  - - id: ""', '    - name: ""', '    - icon: auto', '    - command:', '      - path: ""',
       '      - arguments: ""', '      - directory: ""']);
-  for (const field of ['id','name','command.path','command.arguments','command.directory'])
+  for (const field of ['id','name','icon','command.path','command.arguments','command.directory'])
     assert.ok(source.includes('L"additional[%d].' + field + '"'));
   for (const suffix of locales) {
     const names = block.filter(line => line.trimStart().startsWith('$name' + suffix + ': "'))
       .map(line => JSON.parse(line.slice(line.indexOf('"')))).filter(name => name.trim());
-    assert.equal(names.length, 6);
+    assert.equal(names.length, 7);
     if (suffix === ':ru-RU') assert.deepEqual(names,
-      ['Идентификатор', 'Видимое имя', 'Путь', 'Аргументы', 'Рабочая папка', 'Команда']);
+      ['Идентификатор', 'Видимое имя', 'Значок', 'Путь', 'Аргументы', 'Рабочая папка', 'Команда']);
   }
 });
 
@@ -144,7 +144,7 @@ test('layout rules use the same unambiguous catalog order in every locale', () =
   const end = lines.indexOf('- additionalEnabled: true');
   const layout = [...lines.slice(start + 1, end), ...lines.slice(lines.indexOf('- placementEnabled: true'))];
   const fields = block => block.filter(line => /^  (?:- |  |    )- /.test(line));
-  assert.deepEqual(fields(lines.slice(start + 1, end)), ['  - - item: none', '    - name: ""']);
+  assert.deepEqual(fields(lines.slice(start + 1, end)), ['  - - item: none', '    - name: ""', '    - icon: ""']);
   assert.deepEqual(fields(lines.slice(placement + 1)), ['  - - item: none', '    - custom: ""', '    - position: default',
     '    - related:', '      - item: none', '      - custom: ""', '    - separator: false']);
   assert.doesNotMatch(source, /L"layout(?:Enabled|\[)|^- layout(?:Enabled)?:/m);
@@ -156,18 +156,18 @@ test('layout rules use the same unambiguous catalog order in every locale', () =
       .map(line => JSON.parse(line.slice(line.indexOf('"')))).filter(name => name.trim());
     const names = labels('$name');
     const hints = labels('$description');
-    assert.equal(names.length, 10);
+    assert.equal(names.length, 11);
     assert.equal(hints.length, 5);
     if (suffix === ':ru-RU') {
       assert.ok(lines.includes('  $name:ru-RU: "Настройка команд"'));
       assert.ok(lines.includes('  $description:ru-RU: "Изменение параметров предустановленных пунктов меню"'));
-      assert.deepEqual(names, ['Команда', 'Видимое имя', 'Расположение', 'Предустановленная команда',
+      assert.deepEqual(names, ['Команда', 'Видимое имя', 'Значок', 'Расположение', 'Предустановленная команда',
         'Дополнительная команда', 'Положение', 'Предустановленная команда', 'Дополнительная команда', 'Связанный пункт', 'Разделитель']);
       assert.deepEqual(hints, [
         'Первый знак & перед буквой или цифрой назначает клавишу быстрого запуска',
+        "Поддерживаются системные имена, коды и пути к файлам\nauto — назначение по типу команды\nexplorer — иконка из Проводника\nnone — отображение без значка",
         'Изменение предустановленного положения основных и дополнительных команд',
         'Выбранный пункт игнорируется, если указан идентификатор дополнительной команды',
-        'Идентификатор пользовательской команды',
         'Устанавливается перед командой, если в этом месте нет разделителя',
       ]);
     }

@@ -9,6 +9,7 @@ const powerActions = readFileSync(localFile('../Mod/Source/PowerActions.h'), 'ut
 const workQueue = readFileSync(localFile('../Mod/Source/ModuleWorkQueue.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const quickKeys = readFileSync(localFile('../Mod/Source/QuickKeys.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const layout = readFileSync(localFile('../Mod/Source/Layout.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+const icons = readFileSync(localFile('../Mod/Source/Icons.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const additional = readFileSync(localFile('../Mod/Source/Additional.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const target = localFile('../Mod/quick-link-menu.wh.cpp');
 const locales = ['', ':ru-RU', ':es-ES', ':de-DE', ':pt-BR', ':zh-CN'];
@@ -202,7 +203,18 @@ function displayNameField() {
     '第一个位于字母或数字前的 & 用于指定访问键',
   ]);
 }
+function iconField(initial) {
+  ruleField('icon', initial, ['Icon', 'Значок', 'Icono', 'Symbol', 'Ícone', '图标'], null, [
+    "System names, codes and file paths are supported\nauto — use the command type\nexplorer — icon from File Explorer\nnone — hide the icon",
+    "Поддерживаются системные имена, коды и пути к файлам\nauto — назначение по типу команды\nexplorer — иконка из Проводника\nnone — отображение без значка",
+    "Se admiten nombres del sistema, códigos y rutas de archivos\nauto — según el tipo de comando\nexplorer — icono del Explorador de archivos\nnone — sin icono",
+    "Systemnamen, Codes und Dateipfade werden unterstützt\nauto — nach Befehlstyp\nexplorer — Symbol aus dem Explorer\nnone — ohne Symbol",
+    "Aceita nomes do sistema, códigos e caminhos de arquivos\nauto — pelo tipo de comando\nexplorer — ícone do Explorador de Arquivos\nnone — sem ícone",
+    "支持系统名称、代码和文件路径\nauto — 根据命令类型选择\nexplorer — 使用文件资源管理器图标\nnone — 不显示图标",
+  ]);
+}
 displayNameField();
+iconField('""');
 settings.push('  $name: " "');
 
 settings.push('- additionalEnabled: true');
@@ -225,6 +237,7 @@ ruleField('id', '""', ['Identifier', 'Идентификатор', 'Identificado
   '在设置中使用的唯一命令名称',
 ]);
 displayNameField();
+iconField('auto');
 settings.push('    - command:');
 ruleField('path', '""', ['Path', 'Путь', 'Ruta', 'Pfad', 'Caminho', '路径'], null, null, true);
 ruleField('arguments', '""', ['Arguments', 'Аргументы', 'Argumentos', 'Argumente', 'Argumentos', '参数'], null, null, true);
@@ -253,11 +266,7 @@ ruleField('item', 'none', builtInLabels, choices, [
   'A seleção é ignorada quando há um identificador de comando adicional',
   '指定附加命令标识符后，将忽略所选项',
 ]);
-ruleField('custom', '""', customLabels, null, [
-  'Identifier of a custom command', 'Идентификатор пользовательской команды',
-  'Identificador de un comando personalizado', 'Kennung eines eigenen Befehls',
-  'Identificador de um comando personalizado', '自定义命令的标识符',
-]);
+ruleField('custom', '""', customLabels);
 ruleField('position', 'default', ['Position', 'Положение', 'Posición', 'Position', 'Posição', '相对位置'], [
   ['default', ['Default', 'По умолчанию', 'Predeterminada', 'Standard', 'Padrão', '默认']],
   ['before', ['Before item', 'Перед пунктом', 'Antes del elemento', 'Vor dem Eintrag', 'Antes do item', '在该项之前']],
@@ -280,7 +289,7 @@ ruleField('separator', false, ['Separator', 'Разделитель', 'Separador
 settings.push('  $name: " "');
 
 for (const token of ['// GENERATED_SETTINGS', '// GENERATED_CATALOG', '// GENERATED_AVAILABILITY',
-  '// GENERATED_POWER_ACTIONS', '// GENERATED_WORK_QUEUE', '// GENERATED_QUICK_KEYS', '// GENERATED_LAYOUT', '// GENERATED_ADDITIONAL']) {
+  '// GENERATED_POWER_ACTIONS', '// GENERATED_WORK_QUEUE', '// GENERATED_QUICK_KEYS', '// GENERATED_LAYOUT', '// GENERATED_ADDITIONAL', '// GENERATED_ICONS']) {
   if (source.split(token).length !== 2) throw new Error(`Missing or repeated ${token}`);
 }
 const packed = source
@@ -294,6 +303,7 @@ const packed = source
   .replace('// GENERATED_WORK_QUEUE', () => workQueue)
   .replace('// GENERATED_LAYOUT', () => layout)
   .replace('// GENERATED_ADDITIONAL', () => additional)
+  .replace('// GENERATED_ICONS', () => icons)
   .replace('// GENERATED_QUICK_KEYS', () => quickKeys);
 
 if (process.argv.includes('--check')) {

@@ -79,7 +79,7 @@ int RowIndex(std::wstring_view field) {
 }
 
 struct Command {
-    std::wstring id, name, path, arguments, directory;
+    std::wstring id, name, path, arguments, directory, icon;
     std::mutex lock;
     std::wstring caption;
 };
