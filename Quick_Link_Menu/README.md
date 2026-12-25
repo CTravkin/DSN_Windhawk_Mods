@@ -113,7 +113,8 @@ icons. Other icons depend on the command type.
 - Documents, archives, images, audio, video, and other files.
 
 While an icon source is unavailable, the automatic icon is used. Reopen the menu
-after the icon loads.
+after the icon loads. Network icon files and Explorer icons for network paths
+use automatic icons. A local icon file still works for a network command.
 
 ### Rules and limits
 

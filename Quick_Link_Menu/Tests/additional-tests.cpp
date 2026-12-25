@@ -15,6 +15,22 @@
 #include "../Mod/Source/Elevation.h"
 
 int main() {
+    const auto mapped = [](wchar_t letter) { return letter == L'Z' || letter == L'z'; };
+    assert(Icons::NetworkPath(L"\\\\server\\share\\test.png", mapped));
+    assert(Icons::NetworkPath(L"//server/share", mapped));
+    assert(Icons::NetworkPath(L"\\\\?\\UNC\\server\\share", mapped));
+    assert(Icons::NetworkPath(L"file://server/share/folder", mapped));
+    assert(Icons::NetworkPath(L"Z:\\icons\\test.ico", mapped));
+    assert(Icons::NetworkPath(L"\\\\?\\z:\\icons\\test.ico", mapped));
+    assert(!Icons::NetworkPath(L"\\\\?\\C:\\icons\\test.ico", mapped));
+    assert(!Icons::NetworkPath(L"C:\\icons\\test.ico", mapped));
+    assert(!Icons::NetworkPath(L"https://example.org/", mapped));
+    assert(!Icons::CanLoadPixels(Icons::Parse(L"explorer"), true));
+    assert(Icons::CanLoadPixels(Icons::Parse(L"explorer"), false));
+    const Icons::Pair mixedSources(L"shell32.dll,3 | \\\\server\\share\\icon.png");
+    assert(Icons::CanLoadPixels(mixedSources.light, true));
+    assert(!Icons::CanLoadPixels(*mixedSources.dark, false));
+    assert(!Icons::CanLoadPixels(*mixedSources.dark, true));
     assert(Elevation::Supported(L"cmd.exe") && Elevation::Supported(L"test.MSC"));
     assert(!Elevation::Supported(L"ms-settings:display") && !Elevation::Supported(L"https://site/test.exe"));
     assert(!Elevation::Supported(L"C:\\Tools") && !Elevation::Supported(L"report.pdf"));

@@ -133,6 +133,34 @@ Source Parse(std::wstring value) {
     return {Kind::File, 0, std::move(value), index};
 }
 
+// Do not resolve network resources during menu warm-up. In particular, never
+// probe the target to determine if it is a directory on a disconnected share.
+template<class IsMapped>
+bool NetworkPath(std::wstring_view path, IsMapped mapped) {
+    if (path.empty()) return false;
+    const auto slash = [](wchar_t c) { return c == L'\\' || c == L'/'; };
+    // File URIs may name remote shares, including escaped forms.
+    if (Equal(Additional::Scheme(path), L"file")) return true;
+    if (path.size() >= 2 && slash(path[0]) && slash(path[1])) {
+        // Keep extended local drive paths. Other device and UNC paths use auto.
+        if (path.size() < 6 || path[2] != L'?' || !slash(path[3]) || path[5] != L':') return true;
+        path.remove_prefix(4);
+    }
+    return path.size() >= 2 && path[1] == L':' && mapped(path[0]);
+}
+
+bool NetworkPath(std::wstring_view path) {
+    return NetworkPath(path, [](wchar_t drive) {
+        const wchar_t root[] = {drive, L':', L'\\', 0};
+        return PathIsNetworkPathW(root) || GetDriveTypeW(root) == DRIVE_REMOTE;
+    });
+}
+
+bool CanLoadPixels(const Source& spec, bool networkTarget) {
+    if (spec.kind == Kind::Explorer) return !networkTarget;
+    return spec.kind == Kind::File && !NetworkPath(spec.path);
+}
+
 struct Pair {
     Source light;
     std::optional<Source> dark;

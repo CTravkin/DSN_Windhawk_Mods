@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.5.5
+// @version         2.5.6
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 76
+// Build: 77
 
 // ==WindhawkModReadme==
 /*
@@ -136,7 +136,8 @@ icons. Other icons depend on the command type.
 - Documents, archives, images, audio, video, and other files.
 
 While an icon source is unavailable, the automatic icon is used. Reopen the menu
-after the icon loads.
+after the icon loads. Network icon files and Explorer icons for network paths
+use automatic icons. A local icon file still works for a network command.
 
 ### Rules and limits
 
@@ -4728,6 +4729,34 @@ Source Parse(std::wstring value) {
     return {Kind::File, 0, std::move(value), index};
 }
 
+// Do not resolve network resources during menu warm-up. In particular, never
+// probe the target to determine if it is a directory on a disconnected share.
+template<class IsMapped>
+bool NetworkPath(std::wstring_view path, IsMapped mapped) {
+    if (path.empty()) return false;
+    const auto slash = [](wchar_t c) { return c == L'\\' || c == L'/'; };
+    // File URIs may name remote shares, including escaped forms.
+    if (Equal(Additional::Scheme(path), L"file")) return true;
+    if (path.size() >= 2 && slash(path[0]) && slash(path[1])) {
+        // Keep extended local drive paths. Other device and UNC paths use auto.
+        if (path.size() < 6 || path[2] != L'?' || !slash(path[3]) || path[5] != L':') return true;
+        path.remove_prefix(4);
+    }
+    return path.size() >= 2 && path[1] == L':' && mapped(path[0]);
+}
+
+bool NetworkPath(std::wstring_view path) {
+    return NetworkPath(path, [](wchar_t drive) {
+        const wchar_t root[] = {drive, L':', L'\\', 0};
+        return PathIsNetworkPathW(root) || GetDriveTypeW(root) == DRIVE_REMOTE;
+    });
+}
+
+bool CanLoadPixels(const Source& spec, bool networkTarget) {
+    if (spec.kind == Kind::Explorer) return !networkTarget;
+    return spec.kind == Kind::File && !NetworkPath(spec.path);
+}
+
 struct Pair {
     Source light;
     std::optional<Source> dark;
@@ -5321,7 +5350,7 @@ const CatalogItem* KnownTarget(std::wstring const& path) {
     const auto scheme = Additional::Scheme(path);
     const auto resource = path.substr(scheme.size() + (scheme.empty() ? 0 : 1));
     const bool shell = Equal(scheme, L"shell") || path.starts_with(L"::");
-    const bool localPath = scheme.empty() && !PathIsFileSpecW(path.c_str()) && !PathIsUNCW(path.c_str());
+    const bool localPath = scheme.empty() && !PathIsFileSpecW(path.c_str());
     const auto pidl = shell || (localPath && PathIsDirectoryW(path.c_str())) ? ShellId(path) : Pidl{};
     for (const auto& item : catalog) {
         const auto [kind, target] = Split(item.action, L':');
@@ -5455,16 +5484,17 @@ std::shared_ptr<const Pixels> ReadPixels(Icons::Source const& spec, CatalogItem 
 void WarmIcon(IconEntry& entry, const CatalogItem* item, const Additional::Command* row) {
     const std::wstring path = row ? row->path : L"";
     wchar_t fallback = item ? item->glyph : Icons::Automatic(path);
-    if (row && !path.empty()) {
+    const bool networkTarget = Icons::NetworkPath(path);
+    if (row && !path.empty() && !networkTarget) {
         if (const auto* known = KnownTarget(path)) fallback = known->glyph;
         else if (Additional::Scheme(path).empty() && !PathIsFileSpecW(path.c_str()) &&
-                 !PathIsUNCW(path.c_str()) && PathIsDirectoryW(path.c_str()))
+                 PathIsDirectoryW(path.c_str()))
             fallback = Icons::Automatic(path, true);
     }
     const auto load = [&](Icons::Source const& spec) -> IconValue {
         if (spec.kind == Icons::Kind::None) return {};
         if (spec.kind == Icons::Kind::Glyph && IconFontHasGlyph(spec.glyph)) return {spec.glyph};
-        if (spec.kind == Icons::Kind::File || spec.kind == Icons::Kind::Explorer) {
+        if (Icons::CanLoadPixels(spec, networkTarget)) {
             try { return {fallback, ReadPixels(spec, item, path)}; }
             catch (...) { /* Keep the command usable with its automatic glyph. */ }
         }
@@ -5514,7 +5544,7 @@ void WarmAdditionalTitles() {
         if (unloading || FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return;
         for (auto const& row : *rows) {
             if (unloading) break;
-            if (!row->name.empty() || row->path.empty() || PathIsUNCW(row->path.c_str())) continue;
+            if (!row->name.empty() || row->path.empty() || Icons::NetworkPath(row->path)) continue;
             try {
                 auto title = AdditionalTitle(row->path);
                 if (!title.empty()) {
