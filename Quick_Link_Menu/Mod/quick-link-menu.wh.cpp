@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.5.6
+// @version         2.5.7
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 77
+// Build: 78
 
 // ==WindhawkModReadme==
 /*
@@ -5595,17 +5595,83 @@ DWORD LaunchElevated(SHELLEXECUTEINFOW info) {
     return LaunchWithShell(info);
 }
 
-DWORD LaunchCommand(SHELLEXECUTEINFOW info, bool elevate) {
-    return Elevation::Run(elevate, [&] { return LaunchElevated(info); },
-                          [&] { return LaunchWithShell(info); });
+// Shell handlers and consent prompts can block. A launch owns only data, never
+// XAML objects. Its STA holds a module reference through thread exit so teardown
+// need not wait for an external handler or an unanswered prompt.
+std::atomic<unsigned> launchGeneration{};
+
+struct ShellLaunch {
+    std::wstring file, arguments;
+    bool elevate;
+    std::shared_ptr<const Additional::Command> custom;
+    unsigned generation;
+    HMODULE module{};
+
+    bool Current() const {
+        const std::lock_guard guard(settingsLock);
+        return !unloading && generation == launchGeneration &&
+               (!custom || std::ranges::find(settings.additional, custom) != settings.additional.end());
+    }
+
+    DWORD Execute() const {
+        SHELLEXECUTEINFOW info{};
+        info.fMask = SEE_MASK_NOASYNC; // The worker has no message loop.
+        info.lpVerb = custom ? nullptr : L"open";
+        info.lpFile = custom ? custom->path.c_str() : file.c_str();
+        const auto& args = custom ? custom->arguments : arguments;
+        if (!args.empty()) info.lpParameters = args.c_str();
+        if (custom && !custom->directory.empty()) info.lpDirectory = custom->directory.c_str();
+        return Elevation::Run(elevate,
+            [&]() -> DWORD { return Current() ? LaunchElevated(info) : ERROR_CANCELLED; },
+            [&]() -> DWORD { return Current() ? LaunchWithShell(info) : ERROR_CANCELLED; });
+    }
+};
+
+DWORD WINAPI LaunchThread(void* context) noexcept {
+    const auto module = static_cast<ShellLaunch*>(context)->module;
+    {
+        std::unique_ptr<ShellLaunch> launch(static_cast<ShellLaunch*>(context));
+        const auto hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        DWORD error = static_cast<DWORD>(hr);
+        if (SUCCEEDED(hr)) {
+            try { error = launch->Execute(); }
+            catch (...) { error = ERROR_GEN_FAILURE; }
+            CoUninitialize();
+        }
+        if (error && error != ERROR_CANCELLED) {
+            // Synchronize the final Windhawk call with Wh_ModBeforeUninit.
+            const std::lock_guard guard(settingsLock);
+            if (!unloading && launch->generation == launchGeneration)
+                Wh_Log(L"Win+X launch failed (error 0x%08lX)", error);
+        }
+    }
+    FreeLibraryAndExitThread(module, 0);
 }
 
-DWORD Launch(PCWSTR target, PCWSTR arguments = nullptr, bool elevate = false) {
+DWORD QueueLaunch(ShellLaunch request) {
+    if (!request.Current()) return ERROR_CANCELLED;
+    auto launch = std::make_unique<ShellLaunch>(std::move(request));
+    HMODULE module{};
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<PCWSTR>(&LaunchThread), &module)) return GetLastError();
+    launch->module = module;
+    auto* context = launch.release();
+    const auto thread = CreateThread(nullptr, 0, LaunchThread, context, 0, nullptr);
+    if (!thread) {
+        const auto error = GetLastError();
+        delete context;
+        FreeLibrary(module);
+        return error;
+    }
+    CloseHandle(thread);
+    return ERROR_SUCCESS;
+}
+
+DWORD LaunchSettings(PCWSTR target) {
     SHELLEXECUTEINFOW info{};
     info.lpVerb = L"open";
     info.lpFile = target;
-    info.lpParameters = arguments;
-    return LaunchCommand(info, elevate);
+    return LaunchWithShell(info);
 }
 
 DWORD LaunchPidl(Pidl const& target) {
@@ -5707,22 +5773,15 @@ bool ShiftRequested(MenuSession const& active) {
 bool RequiresAdministrator(std::wstring_view kind, std::wstring_view target);
 
 void RunDestination(MenuSession& active, Destination destination, bool elevate) {
+    const auto generation = launchGeneration.load();
+    if (unloading) return;
     const auto navigationGeneration = ++settingsNavigationGeneration;
     if (destination.custom) {
-        // Settings can change between a key press and its deferred launch.
-        {
-            const std::lock_guard guard(settingsLock);
-            if (std::ranges::find(settings.additional, destination.custom) == settings.additional.end()) return;
-        }
-        const auto& command = *destination.custom;
-        if (command.path.empty()) return;
+        if (destination.custom->path.empty()) return;
         auto menu = active.menu;
         menu.Hide();
-        SHELLEXECUTEINFOW info{};
-        info.lpFile = command.path.c_str();
-        if (!command.arguments.empty()) info.lpParameters = command.arguments.c_str();
-        if (!command.directory.empty()) info.lpDirectory = command.directory.c_str();
-        const DWORD error = LaunchCommand(info, elevate && Elevation::Supported(command.path));
+        const bool asAdmin = elevate && Elevation::Supported(destination.custom->path);
+        const DWORD error = QueueLaunch({{}, {}, asAdmin, destination.custom, generation});
         if (error && error != ERROR_CANCELLED) Wh_Log(L"Additional command failed (Win32 error %lu)", error);
         return;
     }
@@ -5735,14 +5794,11 @@ void RunDestination(MenuSession& active, Destination destination, bool elevate) 
             } else if (auto file = NativeFile(id); !file.empty() && id != L"10923") {
                 const auto program = SystemPath(file.ends_with(L".msc") ? L"mmc.exe" : file);
                 const auto args = file.ends_with(L".msc") ? L"\"" + SystemPath(file) + L"\"" : L"";
-                SHELLEXECUTEINFOW info{};
-                info.lpFile = program.c_str();
-                info.lpParameters = args.empty() ? nullptr : args.c_str();
-                const DWORD error = LaunchElevated(info);
-                if (!Elevation::CanRetry(error)) {
-                    menu.Hide();
-                    return;
-                }
+                menu.Hide();
+                const DWORD error = QueueLaunch({program, args, true, {}, generation});
+                if (error && error != ERROR_CANCELLED)
+                    Wh_Log(L"Could not schedule Win+X launch (Win32 error %lu)", error);
+                return;
             }
         }
         if (auto invoke = GetProvider<AV::IInvokeProvider>(destination.original, AP::PatternInterface::Invoke)) {
@@ -5760,7 +5816,7 @@ void RunDestination(MenuSession& active, Destination destination, bool elevate) 
     if (kind == L"uri" || kind == L"category") {
         const auto [page, pageElementId] = Split(target, L';');
         const auto address = L"ms-settings:" + std::wstring(page);
-        error = Launch(address.c_str());
+        error = LaunchSettings(address.c_str());
         if (error == ERROR_SUCCESS && kind == L"category") {
             auto route = std::make_unique<SettingsRoute>();
             route->generation = navigationGeneration;
@@ -5782,7 +5838,7 @@ void RunDestination(MenuSession& active, Destination destination, bool elevate) 
     } else if (kind == L"control") {
         const auto command = target.starts_with(L"Microsoft.") ? L"/name " + std::wstring(target) :
                                                                   std::wstring(target);
-        error = Launch(SystemPath(L"control.exe").c_str(), command.c_str(), elevate);
+        error = QueueLaunch({SystemPath(L"control.exe"), command, elevate, {}, generation});
     } else if (kind == L"exe") {
         const auto [program, argument] = Split(target, L';');
         const auto path = ProgramPath(program);
@@ -5790,10 +5846,9 @@ void RunDestination(MenuSession& active, Destination destination, bool elevate) 
         if (argument.ends_with(L".msc")) parameters = L"\"" + SystemPath(argument) + L"\"";
         if (program.ends_with(L".cpl")) {
             parameters = L"\"" + path + L"\"";
-            error = Launch(SystemPath(L"control.exe").c_str(), parameters.c_str(), elevate);
+            error = QueueLaunch({SystemPath(L"control.exe"), std::move(parameters), elevate, {}, generation});
         } else {
-            error = Launch(path.c_str(), parameters.empty() ? nullptr : parameters.c_str(),
-                           elevate && !RequiresAdministrator(kind, target));
+            error = QueueLaunch({path, std::move(parameters), elevate && !RequiresAdministrator(kind, target), {}, generation});
         }
     }
     if (error != ERROR_SUCCESS && error != ERROR_CANCELLED)
@@ -7601,6 +7656,17 @@ BOOL Wh_ModInit() {
     const HWND window = FindWindowW(L"Shell_TrayWnd", nullptr);
     DWORD pid{};
     if (window && GetWindowThreadProcessId(window, &pid) && pid != GetCurrentProcessId()) return FALSE;
+    // A launch can keep this DLL mapped across a quick disable/enable.
+    {
+        const std::lock_guard guard(settingsLock);
+        ++launchGeneration;
+        unloading = false;
+    }
+    taskbarStartupTimer = nullptr;
+    taskbarFastRetryDeadline = 0;
+    subclassPresent = false;
+    trayWindow = subclassRetryWindow = nullptr;
+    trayThread = 0;
     setupMessage = RegisterWindowMessageW(L"Windhawk.QuickLinkMenu.Setup");
     if (!setupMessage) return FALSE;
     LoadSettings();
@@ -7627,7 +7693,11 @@ void Wh_ModSettingsChanged() {
 }
 
 void Wh_ModBeforeUninit() {
-    unloading = true;
+    {
+        const std::lock_guard guard(settingsLock);
+        unloading = true;
+        ++launchGeneration;
+    }
     if (taskbarStartupTimer) {
         AcquireSRWLockExclusive(&taskbarStartupLock);
         SetThreadpoolTimer(taskbarStartupTimer, nullptr, 0, 0);
