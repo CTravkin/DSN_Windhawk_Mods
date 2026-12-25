@@ -64,6 +64,9 @@ key using &. Automatic names use Windows labels, Explorer names or the web host.
 If the label is unavailable, the identifier or file name is used. Unavailable
 targets stay in the menu.
 
+The mod passes the working directory to Windows. When run as administrator,
+`cmd.exe` may start in `%SystemRoot%\System32` even if a different folder is set.
+
 Use an **Identifier** to refer to an additional command on either side of a
 placement rule. It overrides the built-in selection. Missing references skip the
 rule. Matching ignores case and surrounding spaces. The first entry with an
