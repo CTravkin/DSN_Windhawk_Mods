@@ -127,6 +127,13 @@ test('update power commands share their regular command settings', () => {
   assert.ok(!lines.some((line) => /- (updateShutdown|updateRestart):/.test(line)));
 });
 
+test('File Explorer and its options both use the outline glyph', () => {
+  const items = catalog.flatMap(section => section.rows.flatMap(row => [row, ...row.children]));
+  for (const id of ['explorer', 'explorer_options']) {
+    assert.equal(items.find(item => item.uid === id)?.glyph, 'ec50');
+  }
+});
+
 test('additional commands use independent empty fields and a localized launch group', () => {
   const block = lines.slice(lines.indexOf('- additional:') + 1, lines.indexOf('- placementEnabled: true'));
   assert.deepEqual(block.filter(line => /^  (?:- |  |    )- /.test(line)),

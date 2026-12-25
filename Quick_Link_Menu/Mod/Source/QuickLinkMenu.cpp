@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.5.4
+// @version         2.5.8
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 75
+// Build: 79
 
 // ==WindhawkModReadme==
 /*
@@ -30,7 +30,7 @@ to the native Windows 11 menu. Press **Win+X** or right-click Start to open it.
 
 ## Features
 
-![Windows 11 Win+X and three Quick Link Menu configurations showing the System, Shut down, and Event Viewer submenus](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/3b4e177fc36ebff3d3904821c6b85d9e9032583d/Quick_Link_Menu/Assets/Previews/Comparison.png)
+![Windows 11 Win+X and four Quick Link Menu configurations, including the Development, Projects and Windhawk submenus](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/8303023184b05fabde05eeefc608f13bf2ee134c/Quick_Link_Menu/Assets/Previews/Comparison.png)
 
 ### Menu sections
 
@@ -136,10 +136,12 @@ icons. Other icons depend on the command type.
 - Documents, archives, images, audio, video, and other files.
 
 While an icon source is unavailable, the automatic icon is used. Reopen the menu
-after the icon loads.
+after the icon loads. Network icon files and Explorer icons for network paths
+use automatic icons. A local icon file still works for a network command.
 
 ### Rules and limits
 
+- Each list accepts up to 64 consecutive blank rows. A longer gap ends the list.
 - Disabling a section preserves its settings. Later rules override earlier values
   for the same property. Blank names and **Default** positions preserve earlier assignments.
 - Identifiers override built-in selections on either side of a rule.
@@ -429,169 +431,7 @@ void OnRow(RowInteraction* row, Function&& function) noexcept {
     }
 }
 
-// Windhawk returns the same empty string for an empty row and a missing
-// field. Enumerate row numbers only; read all values through the engine.
-std::vector<int> AdditionalRows() {
-    std::vector<int> indices;
-    const auto observe = [&](std::wstring_view field) {
-        if (const int row = Additional::RowIndex(field); row >= 0) indices.push_back(row);
-    };
-    // Use the loaded engine's storage root, including per-user installs.
-    std::wstring ini(32768, 0);
-    const auto engine = GetModuleHandleW(L"windhawk.dll");
-    const auto size = engine ? GetModuleFileNameW(engine, ini.data(), static_cast<DWORD>(ini.size())) : 0;
-    std::wstring storage;
-    if (size && size < ini.size()) {
-        ini.resize(size);
-        ini.resize(ini.find_last_of(L"\\/"));
-        ini.resize(ini.find_last_of(L"\\/") + 1);
-        ini += L"engine.ini";
-        if (!GetPrivateProfileIntW(L"Storage", L"Portable", 0, ini.c_str())) {
-            storage.resize(32768);
-            const auto n = GetPrivateProfileStringW(L"Storage", L"RegistryKey", L"", storage.data(),
-                                                    static_cast<DWORD>(storage.size()), ini.c_str());
-            storage.resize(n);
-        }
-    }
-    HMODULE module{};
-    std::wstring file(32768, 0);
-    if (storage.empty() && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           reinterpret_cast<PCWSTR>(&AdditionalRows), &module)) {
-        const auto length = GetModuleFileNameW(module, file.data(), static_cast<DWORD>(file.size()));
-        if (length && length < file.size()) {
-            file.resize(length);
-            // Portable Windhawk stores Engine\Mods\<id>.ini beside the architecture directories.
-            file.resize(file.find_last_of(L"\\/"));
-            file.resize(file.find_last_of(L"\\/") + 1);
-            file += WH_MOD_ID;
-            file += L".ini";
-            if (GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES) {
-                std::vector<wchar_t> keys(4096);
-                for (;;) {
-                    const auto n = GetPrivateProfileStringW(L"Settings", nullptr, L"", keys.data(),
-                                                             static_cast<DWORD>(keys.size()), file.c_str());
-                    if (n < keys.size() - 2) break;
-                    keys.resize(keys.size() * 2);
-                }
-                for (auto* p = keys.data(); *p; p += wcslen(p) + 1) observe(p);
-            }
-        }
-    }
-    if (indices.empty()) {
-        if (storage.empty()) storage = L"HKLM\\SOFTWARE\\Windhawk\\Engine";
-        const auto split = storage.find(L'\\');
-        const auto root = storage.substr(0, split);
-        const auto hive = (root == L"HKCU" || root == L"HKEY_CURRENT_USER") ? HKEY_CURRENT_USER :
-                          (root == L"HKU" || root == L"HKEY_USERS") ? HKEY_USERS : HKEY_LOCAL_MACHINE;
-        const auto path = (split == storage.npos ? std::wstring{} : storage.substr(split + 1) + L"\\") +
-                          L"Mods\\" + WH_MOD_ID + L"\\Settings";
-        HKEY key{};
-        if (RegOpenKeyExW(hive, path.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS) {
-            for (DWORD index = 0;; ++index) {
-                wchar_t field[256]{};
-                DWORD length = ARRAYSIZE(field);
-                const auto result = RegEnumValueW(key, index, field, &length, nullptr, nullptr, nullptr, nullptr);
-                if (result == ERROR_MORE_DATA) continue;
-                if (result != ERROR_SUCCESS) break;
-                observe(field);
-            }
-            RegCloseKey(key);
-        }
-    }
-    std::ranges::sort(indices);
-    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
-    return indices;
-}
-
-Additional::List ReadAdditional() {
-    Additional::List commands;
-    if (!Wh_GetIntSetting(L"additionalEnabled")) return commands;
-    for (int i : AdditionalRows()) {
-        const auto read = [i](PCWSTR key) {
-            const auto text = WindhawkUtils::StringSetting::make(key, i);
-            return std::wstring(text.get());
-        };
-        auto command = std::make_shared<Additional::Command>();
-        command->id = Additional::Trim(read(L"additional[%d].id"));
-        command->name = read(L"additional[%d].name");
-        command->icon = read(L"additional[%d].icon");
-        command->path = Additional::Expand(read(L"additional[%d].command.path"));
-        if (command->id.empty() && command->name.empty() && command->path.empty()) continue;
-        command->arguments = read(L"additional[%d].command.arguments");
-        command->directory = Additional::Expand(read(L"additional[%d].command.directory"));
-        if (Additional::Find(commands, command->id)) {
-            Wh_Log(L"Duplicate additional command identifier at row %d. Keeping the first entry", i + 1);
-            command->id.clear();
-        }
-        command->caption = Additional::Fallback(command->path, command->id);
-        commands.push_back(std::move(command));
-    }
-    return commands;
-}
-
-Layout::Tree ReadLayout(Settings& next) {
-    auto const& additional = next.additional;
-    using namespace Layout;
-    std::vector<Item> items;
-    for (const auto& entry : catalog) items.push_back({{entry.uid}, entry.parent, entry.group});
-    for (auto const& command : additional)
-        items.push_back({{command->id, Source::Custom}, -1, static_cast<int>(std::size(sectionEnabledKeys))});
-    const auto lookup = [&](std::wstring_view value) -> Id {
-        for (auto const& item : items) if (item.id.source == Source::Builtin && item.id.value == value) return item.id;
-        return {};
-    };
-    std::vector<Rule> rules;
-    if (Wh_GetIntSetting(L"commandOverridesEnabled")) {
-        for (int i = 0; ; ++i) {
-            const auto selected = WindhawkUtils::StringSetting::make(L"commandOverrides[%d].item", i);
-            if (!*selected.get()) break; // "none" is an empty row, not the end of the list.
-            const auto id = lookup(selected.get());
-            if (id.value.empty()) continue;
-            const auto name = WindhawkUtils::StringSetting::make(L"commandOverrides[%d].name", i);
-            const auto icon = WindhawkUtils::StringSetting::make(L"commandOverrides[%d].icon", i);
-            if (auto text = Additional::Trim(icon.get()); !text.empty()) {
-                const auto found = std::ranges::find(catalog, id.value, &CatalogItem::uid);
-                if (found != std::end(catalog))
-                    next.icons[found - catalog] = std::make_shared<IconEntry>(text, found->glyph);
-            }
-            if (*name.get()) rules.push_back({id, Position::Default, {}, name.get()});
-        }
-    }
-    if (Wh_GetIntSetting(L"placementEnabled")) {
-        const auto resolve = [&](PCWSTR builtIn, PCWSTR identifier, int row) -> Id {
-            const auto value = Additional::Trim(identifier);
-            if (value.empty()) return lookup(builtIn);
-            if (const auto* found = Additional::Find(additional, value)) return {found->id, Source::Custom};
-            Wh_Log(L"Unresolved additional command in placement row %d", row + 1);
-            return {};
-        };
-        for (int i = 0; ; ++i) {
-            const auto selected = WindhawkUtils::StringSetting::make(L"placement[%d].item", i);
-            if (!*selected.get()) break;
-            const auto custom = WindhawkUtils::StringSetting::make(L"placement[%d].custom", i);
-            const auto id = resolve(selected.get(), custom.get(), i);
-            if (id.value.empty()) continue;
-            const auto position = WindhawkUtils::StringSetting::make(L"placement[%d].position", i);
-            const std::wstring_view value = position.get();
-            const auto mode = value == L"first" ? Position::FirstChild :
-                              value == L"last" ? Position::LastChild :
-                              value == L"after" ? Position::After :
-                              value == L"before" ? Position::Before : Position::Default;
-            const auto anchor = WindhawkUtils::StringSetting::make(L"placement[%d].related.item", i);
-            const auto related = WindhawkUtils::StringSetting::make(L"placement[%d].related.custom", i);
-            Id target{};
-            if (mode != Position::Default) {
-                target = resolve(anchor.get(), related.get(), i);
-                if (target.value.empty() && !Additional::Trim(related.get()).empty()) continue;
-            }
-            rules.push_back({id, mode, target, {},
-                             Wh_GetIntSetting(L"placement[%d].separator", i) != 0});
-        }
-    }
-    return Arrange(items, {}, rules, [](int index, PCWSTR reason) {
-        Wh_Log(L"Skipped placement of command %d: %s", index + 1, reason);
-    });
-}
+// GENERATED_COMMAND_SETTINGS
 
 void LoadSettings() {
 
@@ -849,7 +689,7 @@ const CatalogItem* KnownTarget(std::wstring const& path) {
     const auto scheme = Additional::Scheme(path);
     const auto resource = path.substr(scheme.size() + (scheme.empty() ? 0 : 1));
     const bool shell = Equal(scheme, L"shell") || path.starts_with(L"::");
-    const bool localPath = scheme.empty() && !PathIsFileSpecW(path.c_str()) && !PathIsUNCW(path.c_str());
+    const bool localPath = scheme.empty() && !PathIsFileSpecW(path.c_str());
     const auto pidl = shell || (localPath && PathIsDirectoryW(path.c_str())) ? ShellId(path) : Pidl{};
     for (const auto& item : catalog) {
         const auto [kind, target] = Split(item.action, L':');
@@ -983,16 +823,17 @@ std::shared_ptr<const Pixels> ReadPixels(Icons::Source const& spec, CatalogItem 
 void WarmIcon(IconEntry& entry, const CatalogItem* item, const Additional::Command* row) {
     const std::wstring path = row ? row->path : L"";
     wchar_t fallback = item ? item->glyph : Icons::Automatic(path);
-    if (row && !path.empty()) {
+    const bool networkTarget = Icons::NetworkPath(path);
+    if (row && !path.empty() && !networkTarget) {
         if (const auto* known = KnownTarget(path)) fallback = known->glyph;
         else if (Additional::Scheme(path).empty() && !PathIsFileSpecW(path.c_str()) &&
-                 !PathIsUNCW(path.c_str()) && PathIsDirectoryW(path.c_str()))
+                 PathIsDirectoryW(path.c_str()))
             fallback = Icons::Automatic(path, true);
     }
     const auto load = [&](Icons::Source const& spec) -> IconValue {
         if (spec.kind == Icons::Kind::None) return {};
         if (spec.kind == Icons::Kind::Glyph && IconFontHasGlyph(spec.glyph)) return {spec.glyph};
-        if (spec.kind == Icons::Kind::File || spec.kind == Icons::Kind::Explorer) {
+        if (Icons::CanLoadPixels(spec, networkTarget)) {
             try { return {fallback, ReadPixels(spec, item, path)}; }
             catch (...) { /* Keep the command usable with its automatic glyph. */ }
         }
@@ -1042,7 +883,7 @@ void WarmAdditionalTitles() {
         if (unloading || FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return;
         for (auto const& row : *rows) {
             if (unloading) break;
-            if (!row->name.empty() || row->path.empty() || PathIsUNCW(row->path.c_str())) continue;
+            if (!row->name.empty() || row->path.empty() || Icons::NetworkPath(row->path)) continue;
             try {
                 auto title = AdditionalTitle(row->path);
                 if (!title.empty()) {
@@ -1093,17 +934,83 @@ DWORD LaunchElevated(SHELLEXECUTEINFOW info) {
     return LaunchWithShell(info);
 }
 
-DWORD LaunchCommand(SHELLEXECUTEINFOW info, bool elevate) {
-    return Elevation::Run(elevate, [&] { return LaunchElevated(info); },
-                          [&] { return LaunchWithShell(info); });
+// Shell handlers and consent prompts can block. A launch owns only data, never
+// XAML objects. Its STA holds a module reference through thread exit so teardown
+// need not wait for an external handler or an unanswered prompt.
+std::atomic<unsigned> launchGeneration{};
+
+struct ShellLaunch {
+    std::wstring file, arguments;
+    bool elevate;
+    std::shared_ptr<const Additional::Command> custom;
+    unsigned generation;
+    HMODULE module{};
+
+    bool Current() const {
+        const std::lock_guard guard(settingsLock);
+        return !unloading && generation == launchGeneration &&
+               (!custom || std::ranges::find(settings.additional, custom) != settings.additional.end());
+    }
+
+    DWORD Execute() const {
+        SHELLEXECUTEINFOW info{};
+        info.fMask = SEE_MASK_NOASYNC; // The worker has no message loop.
+        info.lpVerb = custom ? nullptr : L"open";
+        info.lpFile = custom ? custom->path.c_str() : file.c_str();
+        const auto& args = custom ? custom->arguments : arguments;
+        if (!args.empty()) info.lpParameters = args.c_str();
+        if (custom && !custom->directory.empty()) info.lpDirectory = custom->directory.c_str();
+        return Elevation::Run(elevate,
+            [&]() -> DWORD { return Current() ? LaunchElevated(info) : ERROR_CANCELLED; },
+            [&]() -> DWORD { return Current() ? LaunchWithShell(info) : ERROR_CANCELLED; });
+    }
+};
+
+DWORD WINAPI LaunchThread(void* context) noexcept {
+    const auto module = static_cast<ShellLaunch*>(context)->module;
+    {
+        std::unique_ptr<ShellLaunch> launch(static_cast<ShellLaunch*>(context));
+        const auto hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        DWORD error = static_cast<DWORD>(hr);
+        if (SUCCEEDED(hr)) {
+            try { error = launch->Execute(); }
+            catch (...) { error = ERROR_GEN_FAILURE; }
+            CoUninitialize();
+        }
+        if (error && error != ERROR_CANCELLED) {
+            // Synchronize the final Windhawk call with Wh_ModBeforeUninit.
+            const std::lock_guard guard(settingsLock);
+            if (!unloading && launch->generation == launchGeneration)
+                Wh_Log(L"Win+X launch failed (error 0x%08lX)", error);
+        }
+    }
+    FreeLibraryAndExitThread(module, 0);
 }
 
-DWORD Launch(PCWSTR target, PCWSTR arguments = nullptr, bool elevate = false) {
+DWORD QueueLaunch(ShellLaunch request) {
+    if (!request.Current()) return ERROR_CANCELLED;
+    auto launch = std::make_unique<ShellLaunch>(std::move(request));
+    HMODULE module{};
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<PCWSTR>(&LaunchThread), &module)) return GetLastError();
+    launch->module = module;
+    auto* context = launch.release();
+    const auto thread = CreateThread(nullptr, 0, LaunchThread, context, 0, nullptr);
+    if (!thread) {
+        const auto error = GetLastError();
+        delete context;
+        FreeLibrary(module);
+        return error;
+    }
+    CloseHandle(thread);
+    return ERROR_SUCCESS;
+}
+
+DWORD LaunchSettings(PCWSTR target) {
     SHELLEXECUTEINFOW info{};
     info.lpVerb = L"open";
     info.lpFile = target;
-    info.lpParameters = arguments;
-    return LaunchCommand(info, elevate);
+    return LaunchWithShell(info);
 }
 
 DWORD LaunchPidl(Pidl const& target) {
@@ -1205,22 +1112,15 @@ bool ShiftRequested(MenuSession const& active) {
 bool RequiresAdministrator(std::wstring_view kind, std::wstring_view target);
 
 void RunDestination(MenuSession& active, Destination destination, bool elevate) {
+    const auto generation = launchGeneration.load();
+    if (unloading) return;
     const auto navigationGeneration = ++settingsNavigationGeneration;
     if (destination.custom) {
-        // Settings can change between a key press and its deferred launch.
-        {
-            const std::lock_guard guard(settingsLock);
-            if (std::ranges::find(settings.additional, destination.custom) == settings.additional.end()) return;
-        }
-        const auto& command = *destination.custom;
-        if (command.path.empty()) return;
+        if (destination.custom->path.empty()) return;
         auto menu = active.menu;
         menu.Hide();
-        SHELLEXECUTEINFOW info{};
-        info.lpFile = command.path.c_str();
-        if (!command.arguments.empty()) info.lpParameters = command.arguments.c_str();
-        if (!command.directory.empty()) info.lpDirectory = command.directory.c_str();
-        const DWORD error = LaunchCommand(info, elevate && Elevation::Supported(command.path));
+        const bool asAdmin = elevate && Elevation::Supported(destination.custom->path);
+        const DWORD error = QueueLaunch({{}, {}, asAdmin, destination.custom, generation});
         if (error && error != ERROR_CANCELLED) Wh_Log(L"Additional command failed (Win32 error %lu)", error);
         return;
     }
@@ -1233,14 +1133,11 @@ void RunDestination(MenuSession& active, Destination destination, bool elevate) 
             } else if (auto file = NativeFile(id); !file.empty() && id != L"10923") {
                 const auto program = SystemPath(file.ends_with(L".msc") ? L"mmc.exe" : file);
                 const auto args = file.ends_with(L".msc") ? L"\"" + SystemPath(file) + L"\"" : L"";
-                SHELLEXECUTEINFOW info{};
-                info.lpFile = program.c_str();
-                info.lpParameters = args.empty() ? nullptr : args.c_str();
-                const DWORD error = LaunchElevated(info);
-                if (!Elevation::CanRetry(error)) {
-                    menu.Hide();
-                    return;
-                }
+                menu.Hide();
+                const DWORD error = QueueLaunch({program, args, true, {}, generation});
+                if (error && error != ERROR_CANCELLED)
+                    Wh_Log(L"Could not schedule Win+X launch (Win32 error %lu)", error);
+                return;
             }
         }
         if (auto invoke = GetProvider<AV::IInvokeProvider>(destination.original, AP::PatternInterface::Invoke)) {
@@ -1258,7 +1155,7 @@ void RunDestination(MenuSession& active, Destination destination, bool elevate) 
     if (kind == L"uri" || kind == L"category") {
         const auto [page, pageElementId] = Split(target, L';');
         const auto address = L"ms-settings:" + std::wstring(page);
-        error = Launch(address.c_str());
+        error = LaunchSettings(address.c_str());
         if (error == ERROR_SUCCESS && kind == L"category") {
             auto route = std::make_unique<SettingsRoute>();
             route->generation = navigationGeneration;
@@ -1280,7 +1177,7 @@ void RunDestination(MenuSession& active, Destination destination, bool elevate) 
     } else if (kind == L"control") {
         const auto command = target.starts_with(L"Microsoft.") ? L"/name " + std::wstring(target) :
                                                                   std::wstring(target);
-        error = Launch(SystemPath(L"control.exe").c_str(), command.c_str(), elevate);
+        error = QueueLaunch({SystemPath(L"control.exe"), command, elevate, {}, generation});
     } else if (kind == L"exe") {
         const auto [program, argument] = Split(target, L';');
         const auto path = ProgramPath(program);
@@ -1288,10 +1185,9 @@ void RunDestination(MenuSession& active, Destination destination, bool elevate) 
         if (argument.ends_with(L".msc")) parameters = L"\"" + SystemPath(argument) + L"\"";
         if (program.ends_with(L".cpl")) {
             parameters = L"\"" + path + L"\"";
-            error = Launch(SystemPath(L"control.exe").c_str(), parameters.c_str(), elevate);
+            error = QueueLaunch({SystemPath(L"control.exe"), std::move(parameters), elevate, {}, generation});
         } else {
-            error = Launch(path.c_str(), parameters.empty() ? nullptr : parameters.c_str(),
-                           elevate && !RequiresAdministrator(kind, target));
+            error = QueueLaunch({path, std::move(parameters), elevate && !RequiresAdministrator(kind, target), {}, generation});
         }
     }
     if (error != ERROR_SUCCESS && error != ERROR_CANCELLED)
@@ -2745,6 +2641,17 @@ BOOL Wh_ModInit() {
     const HWND window = FindWindowW(L"Shell_TrayWnd", nullptr);
     DWORD pid{};
     if (window && GetWindowThreadProcessId(window, &pid) && pid != GetCurrentProcessId()) return FALSE;
+    // A launch can keep this DLL mapped across a quick disable/enable.
+    {
+        const std::lock_guard guard(settingsLock);
+        ++launchGeneration;
+        unloading = false;
+    }
+    taskbarStartupTimer = nullptr;
+    taskbarFastRetryDeadline = 0;
+    subclassPresent = false;
+    trayWindow = subclassRetryWindow = nullptr;
+    trayThread = 0;
     setupMessage = RegisterWindowMessageW(L"Windhawk.QuickLinkMenu.Setup");
     if (!setupMessage) return FALSE;
     LoadSettings();
@@ -2771,7 +2678,11 @@ void Wh_ModSettingsChanged() {
 }
 
 void Wh_ModBeforeUninit() {
-    unloading = true;
+    {
+        const std::lock_guard guard(settingsLock);
+        unloading = true;
+        ++launchGeneration;
+    }
     if (taskbarStartupTimer) {
         AcquireSRWLockExclusive(&taskbarStartupLock);
         SetThreadpoolTimer(taskbarStartupTimer, nullptr, 0, 0);

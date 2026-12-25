@@ -41,5 +41,7 @@ their lists in sync with the settings reader and tests.
 `Elevation.h` handles elevation requests, cancellation and fallback.
 `Additional.h` contains target and name helpers. Test them with
 `Tests/additional-tests.cpp`, C++23, `-static -lversion -lshlwapi`.
+Build `Tests/command-settings-tests.cpp` with the same flags to verify sparse rows,
+custom command placement, and the 64-row gap limit in `CommandSettings.h`.
 Build `Tests/layout-tests.cpp` with Windhawk clang++ using C++23 to test
 placement dependencies, conflicting rules, visibility and separators.

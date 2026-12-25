@@ -7,7 +7,7 @@ to the native Windows 11 menu. Press **Win+X** or right-click Start to open it.
 
 ## Features
 
-![Windows 11 Win+X and three Quick Link Menu configurations showing the System, Shut down, and Event Viewer submenus](Assets/Previews/Comparison.png)
+![Windows 11 Win+X and four Quick Link Menu configurations, including the Development, Projects and Windhawk submenus](Assets/Previews/Comparison.png)
 
 ### Menu sections
 
@@ -113,10 +113,12 @@ icons. Other icons depend on the command type.
 - Documents, archives, images, audio, video, and other files.
 
 While an icon source is unavailable, the automatic icon is used. Reopen the menu
-after the icon loads.
+after the icon loads. Network icon files and Explorer icons for network paths
+use automatic icons. A local icon file still works for a network command.
 
 ### Rules and limits
 
+- Each list accepts up to 64 consecutive blank rows. A longer gap ends the list.
 - Disabling a section preserves its settings. Later rules override earlier values
   for the same property. Blank names and **Default** positions preserve earlier assignments.
 - Identifiers override built-in selections on either side of a rule.

@@ -15,6 +15,22 @@
 #include "../Mod/Source/Elevation.h"
 
 int main() {
+    const auto mapped = [](wchar_t letter) { return letter == L'Z' || letter == L'z'; };
+    assert(Icons::NetworkPath(L"\\\\server\\share\\test.png", mapped));
+    assert(Icons::NetworkPath(L"//server/share", mapped));
+    assert(Icons::NetworkPath(L"\\\\?\\UNC\\server\\share", mapped));
+    assert(Icons::NetworkPath(L"file://server/share/folder", mapped));
+    assert(Icons::NetworkPath(L"Z:\\icons\\test.ico", mapped));
+    assert(Icons::NetworkPath(L"\\\\?\\z:\\icons\\test.ico", mapped));
+    assert(!Icons::NetworkPath(L"\\\\?\\C:\\icons\\test.ico", mapped));
+    assert(!Icons::NetworkPath(L"C:\\icons\\test.ico", mapped));
+    assert(!Icons::NetworkPath(L"https://example.org/", mapped));
+    assert(!Icons::CanLoadPixels(Icons::Parse(L"explorer"), true));
+    assert(Icons::CanLoadPixels(Icons::Parse(L"explorer"), false));
+    const Icons::Pair mixedSources(L"shell32.dll,3 | \\\\server\\share\\icon.png");
+    assert(Icons::CanLoadPixels(mixedSources.light, true));
+    assert(!Icons::CanLoadPixels(*mixedSources.dark, false));
+    assert(!Icons::CanLoadPixels(*mixedSources.dark, true));
     assert(Elevation::Supported(L"cmd.exe") && Elevation::Supported(L"test.MSC"));
     assert(!Elevation::Supported(L"ms-settings:display") && !Elevation::Supported(L"https://site/test.exe"));
     assert(!Elevation::Supported(L"C:\\Tools") && !Elevation::Supported(L"report.pdf"));
@@ -73,10 +89,6 @@ int main() {
     assert(Find(commands, L"Мои утилиты / C++") == commands.front().get());
     assert(!Find(commands, L"unknown") && !Find(commands, L""));
     assert(Fallback(L"Z:\\gone\\snapin.msc", L"") == L"snapin");
-    assert(RowIndex(L"additional[43].command.path") == 43);
-    assert(RowIndex(L"additional[0].id") == 0);
-    assert(RowIndex(L"additional[].id") < 0 && RowIndex(L"additional[-1].name") < 0);
-    assert(RowIndex(L"additional[9999999999].id") < 0 && RowIndex(L"placement[0].item") < 0);
     assert(Fallback(L"ms-settings:qlm-unknown-page", L"tools") == L"tools");
     assert(Fallback(L"ms-settings:qlm-unknown-page", L"") == L"qlm-unknown-page");
     assert(Trim(L"  Программа C++ \t") == L"Программа C++");

@@ -64,20 +64,6 @@ std::wstring Fallback(std::wstring_view path, std::wstring_view id) {
     return std::wstring(file);
 }
 
-int RowIndex(std::wstring_view field) {
-    constexpr std::wstring_view prefix = L"additional[";
-    if (!field.starts_with(prefix)) return -1;
-    field.remove_prefix(prefix.size());
-    int index = 0;
-    for (size_t i = 0; i < field.size(); ++i) {
-        if (field[i] == L']' && i && field.substr(i).starts_with(L"].")) return index;
-        const int digit = field[i] - L'0';
-        if (digit < 0 || digit > 9 || index > (INT_MAX - digit) / 10) return -1;
-        index = index * 10 + digit;
-    }
-    return -1;
-}
-
 struct Command {
     std::wstring id, name, path, arguments, directory, icon;
     std::mutex lock;
