@@ -36,9 +36,10 @@ keys are enabled. Use `&&` for a literal ampersand. Without a marker the Windows
 shortcut is preserved, if available.
 
 Choose **Before item**, **After item**, or **In submenu** and a reference item.
-Moving **File Explorer** into **System** appends the whole branch. The root
-counts as level one of three. A move that creates a cycle or exceeds the depth
-limit is skipped. The power menu and its actions stay in their original positions.
+Moving **File Explorer** into **System** appends the whole branch.
+There is no fixed nesting limit. Windows may overlap earlier menus near the
+edge of the screen. Moves that create a cycle are skipped. The power menu
+and its actions stay in their original positions.
 
 Rules apply in list order. Later assignments override earlier ones for the same
 property. Empty names and default placement leave earlier assignments intact.

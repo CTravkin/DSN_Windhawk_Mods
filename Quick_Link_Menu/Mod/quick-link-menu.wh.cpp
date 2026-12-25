@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.0.2
+// @version         2.0.3
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite
 // ==/WindhawkMod==
-// Build: 54
+// Build: 55
 
 // ==WindhawkModReadme==
 /*
@@ -56,9 +56,10 @@ keys are enabled. Use `&&` for a literal ampersand. Without a marker the Windows
 shortcut is preserved, if available.
 
 Choose **Before item**, **After item**, or **In submenu** and a reference item.
-Moving **File Explorer** into **System** appends the whole branch. The root
-counts as level one of three. A move that creates a cycle or exceeds the depth
-limit is skipped. The power menu and its actions stay in their original positions.
+Moving **File Explorer** into **System** appends the whole branch.
+There is no fixed nesting limit. Windows may overlap earlier menus near the
+edge of the screen. Moves that create a cycle are skipped. The power menu
+and its actions stay in their original positions.
 
 Rules apply in list order. Later assignments override earlier ones for the same
 property. Empty names and default placement leave earlier assignments intact.
@@ -3285,7 +3286,7 @@ struct Link {
 
 template<typename Reject>
 Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
-             std::span<const Rule> overrides, int maxDepth, Reject reject) {
+             std::span<const Rule> overrides, Reject reject) {
     const int count = static_cast<int>(items.size());
     Tree tree;
     tree.nodes.resize(count);
@@ -3327,17 +3328,14 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
         for (int start = 0; start < count; ++start) {
             path.clear();
             std::ranges::fill(seen, -1);
-            int depth = 0;
             int current = start;
             while (current >= 0 && seen[current] < 0) {
                 seen[current] = static_cast<int>(path.size());
                 path.push_back(current);
-                const auto& link = links[current].back();
-                if (link.position == Position::Inside || link.position == Position::Default) ++depth;
-                current = link.anchor;
+                current = links[current].back().anchor;
             }
-            if (current < 0 && depth <= maxDepth) continue;
-            const int first = current < 0 ? 0 : seen[current];
+            if (current < 0) continue;
+            const int first = seen[current];
             int weakest = -1;
             for (int i = first; i < static_cast<int>(path.size()); ++i) {
                 const auto id = path[i];
@@ -3345,9 +3343,9 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
                 if (rank && (weakest < 0 || rank < links[weakest].back().priority))
                     weakest = id;
             }
-            // The caller supplies an acyclic base catalog within maxDepth.
+            // The caller supplies an acyclic base catalog.
             if (weakest < 0) return false;
-            reject(weakest, current < 0 ? L"depth limit" : L"circular placement");
+            reject(weakest, L"circular placement");
             links[weakest].pop_back();
             return true;
         }
@@ -3570,7 +3568,7 @@ Layout::Tree ReadLayout() {
                              Wh_GetIntSetting(L"layout[%d].separator", i) != 0});
         }
     }
-    return Arrange(items, {}, rules, 3, [](int index, PCWSTR reason) {
+    return Arrange(items, {}, rules, [](int index, PCWSTR reason) {
         Wh_Log(L"Skipped placement of %s: %s", catalog[index].uid, reason);
     });
 }

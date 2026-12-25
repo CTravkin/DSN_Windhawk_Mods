@@ -46,7 +46,7 @@ struct Link {
 
 template<typename Reject>
 Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
-             std::span<const Rule> overrides, int maxDepth, Reject reject) {
+             std::span<const Rule> overrides, Reject reject) {
     const int count = static_cast<int>(items.size());
     Tree tree;
     tree.nodes.resize(count);
@@ -88,17 +88,14 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
         for (int start = 0; start < count; ++start) {
             path.clear();
             std::ranges::fill(seen, -1);
-            int depth = 0;
             int current = start;
             while (current >= 0 && seen[current] < 0) {
                 seen[current] = static_cast<int>(path.size());
                 path.push_back(current);
-                const auto& link = links[current].back();
-                if (link.position == Position::Inside || link.position == Position::Default) ++depth;
-                current = link.anchor;
+                current = links[current].back().anchor;
             }
-            if (current < 0 && depth <= maxDepth) continue;
-            const int first = current < 0 ? 0 : seen[current];
+            if (current < 0) continue;
+            const int first = seen[current];
             int weakest = -1;
             for (int i = first; i < static_cast<int>(path.size()); ++i) {
                 const auto id = path[i];
@@ -106,9 +103,9 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
                 if (rank && (weakest < 0 || rank < links[weakest].back().priority))
                     weakest = id;
             }
-            // The caller supplies an acyclic base catalog within maxDepth.
+            // The caller supplies an acyclic base catalog.
             if (weakest < 0) return false;
-            reject(weakest, current < 0 ? L"depth limit" : L"circular placement");
+            reject(weakest, L"circular placement");
             links[weakest].pop_back();
             return true;
         }

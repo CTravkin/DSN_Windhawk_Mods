@@ -16,11 +16,11 @@ int main() {
     constexpr Item base[] = {{a,-1,0}, {b,-1,0}, {c,-1,1}, {x,-1,1}, {u,-1,2}};
     const auto build = [&](std::initializer_list<Rule> rules,
                            std::initializer_list<Rule> initial = {}) {
-        auto tree = Arrange(base, initial, rules, 3, [](int, auto) {});
+        auto tree = Arrange(base, initial, rules, [](int, auto) {});
         std::vector<int> seen(5);
         const auto check = [&](auto&& self, const std::vector<int>& list, int depth) -> void {
             for (int i : list) {
-                assert(depth <= 3 && ++seen[i] == 1);
+                assert(depth <= static_cast<int>(seen.size()) && ++seen[i] == 1);
                 self(self, tree.nodes[i].children, depth + 1);
             }
         };
@@ -46,14 +46,16 @@ int main() {
     assert(tree.nodes[3].children == List({0}) && tree.nodes[0].group == 1);
     assert(!NeedsSeparator(-1,tree.nodes[0]) && NeedsSeparator(1,tree.nodes[0]));
     assert(NeedsSeparator(1,tree.nodes[1]) && !NeedsSeparator(0,tree.nodes[1]));
-    assert(build({{a,Inside,b},{b,Inside,c},{c,Inside,x}}).nodes[0].moved == false);
+    assert(build({{a,Inside,b},{b,Inside,c},{c,Inside,x}}).nodes[0].moved);
     assert(build({{a,Inside,b},{b,Inside,c},{c,Inside,x},{b,After,x}}).nodes[0].moved);
     constexpr Item branches[] = {{a,-1,0},{b,0,0},{c,0,0},{x,-1,1}};
     auto nested = [&](std::initializer_list<Rule> rules) {
-        return Arrange(branches, {}, rules, 3, [](int, auto) {});
+        return Arrange(branches, {}, rules, [](int, auto) {});
     };
     assert(nested({{a,Inside,b}}).roots == List({0,3}));
-    assert(nested({{a,Inside,b},{b,Inside,x}}).nodes[1].children.empty());
+    auto lifted = nested({{a,Inside,b},{b,Inside,x}});
+    assert(lifted.roots == List({3}) && lifted.nodes[3].children == List({1}));
+    assert(lifted.nodes[1].children == List({0}) && lifted.nodes[0].children == List({2}));
     assert(nested({{a,Inside,b},{b,After,x}}).nodes[1].children == List({0}));
     assert(nested({{x,Inside,a}}).nodes[0].children == List({1,2,3}));
     auto moved = nested({{x,Inside,b}});
@@ -64,4 +66,35 @@ int main() {
     assert(!ActionEnabled(moved.nodes[3],false,false));
     auto missing = nested({{x,After,u,L"Still here"}});
     assert(!missing.nodes[3].moved && missing.nodes[3].name == L"Still here");
+
+    // A chain may use the entire configurable catalog. Reversing the rule
+    // order must not change a compatible tree or the innermost command.
+    for (int count : {5, 8, 12, 20, 113}) {
+        std::vector<std::wstring> names(count);
+        std::vector<Item> items;
+        std::vector<Rule> rules;
+        for (int i = 0; i < count; ++i) {
+            names[i] = L"item_" + std::to_wstring(i);
+            items.push_back({{names[i]}, -1, i});
+            if (i) rules.push_back({items[i].id, Inside, items[i-1].id});
+        }
+        for (int pass = 0; pass < 2; ++pass) {
+            const auto chain = Arrange(items, {}, rules, [](int, auto) { assert(false); });
+            assert(chain.roots == List({0}));
+            for (int i = 0; i < count; ++i) {
+                assert(chain.nodes[i].group == 0);
+                assert(chain.nodes[i].children == (i + 1 < count ? List{i + 1} : List{}));
+            }
+            std::ranges::reverse(rules);
+        }
+        // Closing the chain into a cycle discards just its earliest link.
+        rules.push_back({items[0].id, Inside, items.back().id});
+        int rejected = 0;
+        const auto cycle = Arrange(items, {}, rules, [&](int i, auto reason) {
+            assert(i == 1 && std::wstring_view(reason) == L"circular placement");
+            ++rejected;
+        });
+        assert(rejected == 1 && cycle.roots == List({1}));
+        assert(cycle.nodes.back().children == List({0}) && cycle.nodes.front().children.empty());
+    }
 }
