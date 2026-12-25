@@ -12,7 +12,22 @@
 
 #include "../Mod/Source/Icons.h"
 
+#include "../Mod/Source/Elevation.h"
+
 int main() {
+    assert(Elevation::Supported(L"cmd.exe") && Elevation::Supported(L"test.MSC"));
+    assert(!Elevation::Supported(L"ms-settings:display") && !Elevation::Supported(L"https://site/test.exe"));
+    assert(!Elevation::Supported(L"C:\\Tools") && !Elevation::Supported(L"report.pdf"));
+    for (DWORD outcome : {ERROR_SUCCESS, ERROR_CANCELLED, ERROR_ACCESS_DENIED, ERROR_NO_ASSOCIATION}) {
+        for (bool request : {false, true}) {
+            int admin{}, normal{};
+            const DWORD result = Elevation::Run(request, [&] { ++admin; return outcome; },
+                [&] { ++normal; return ERROR_SUCCESS; });
+            assert(admin == int(request));
+            assert(normal == int(!request || (outcome != ERROR_SUCCESS && outcome != ERROR_CANCELLED)));
+            assert(result == (request && outcome == ERROR_CANCELLED ? ERROR_CANCELLED : ERROR_SUCCESS));
+        }
+    }
     using namespace Icons;
     assert(Parse(L"  FoLder  ").glyph == 0xe8b7 && Parse(L"E8b7").glyph == 0xe8b7);
     assert(Parse(L"nOnE").kind == Kind::None && Parse(L"Unlisted").kind == Kind::Automatic);

@@ -19,6 +19,9 @@ right-clicking the Start button.
 - **User permissions.** An optional filter hides administrator commands that require
   credentials or whose elevation is blocked. Commands that only need UAC consent
   stay visible.
+- **Run as administrator.** Hold Shift when clicking a command, pressing Enter
+  or using a quick launch key. This is on by default. Unsupported actions run
+  normally. Canceling the UAC prompt stops the launch.
 - **Submenu controls.** Submenus open immediately on hover by default. Other options
   include delayed hover, hovering over the arrow, and clicking the arrow. A hand
   cursor marks areas that run a command. This indicator can be turned off.
@@ -68,6 +71,12 @@ identifier owns it. Later duplicates remain independent and are logged.
 Leave the path empty to create a submenu with a name or identifier and visible
 children. A parent with a path keeps its action. Commands without placement
 appear together at the bottom in list order.
+
+For example, set **Identifier** to `notes`, **Path** to `notepad.exe` and
+**Display name** to `&Notes`. In **Placement**, enter `notes` as the additional
+command and select **End of submenu** under **File Explorer**. Moving File
+Explorer moves Notes with it. Remove the placement rule to return Notes to
+the bottom group. Remove the additional command to delete it from the menu.
 
 ### Menu sections
 

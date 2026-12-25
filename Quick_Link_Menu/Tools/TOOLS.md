@@ -38,6 +38,7 @@ Each `placement` entry contains `item`, `custom`, `position`, `related.item`,
 name, icon and three launch fields. Keep all three independent switches and
 their lists in sync with the settings reader and tests.
 `Icons.h` parses icon sources and selects automatic glyphs.
+`Elevation.h` handles elevation requests, cancellation and fallback.
 `Additional.h` contains target and name helpers. Test them with
 `Tests/additional-tests.cpp`, C++23, `-static -lversion -lshlwapi`.
 Build `Tests/layout-tests.cpp` with Windhawk clang++ using C++23 to test

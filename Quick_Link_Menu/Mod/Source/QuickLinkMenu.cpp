@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.4.1
+// @version         2.5.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 70
+// Build: 71
 
 // ==WindhawkModReadme==
 /*
@@ -40,6 +40,9 @@ right-clicking the Start button.
   unavailable, its available shortcuts remain. An empty menu falls back to standard Win+X.
 - **User permissions.** An optional filter hides administrator commands that require
   credentials or whose elevation is blocked. Commands that only need UAC consent stay visible.
+- **Run as administrator.** Hold Shift when clicking a command, pressing Enter
+  or using a quick launch key. This is on by default. Unsupported actions run
+  normally. Canceling the UAC prompt stops the launch.
 - **Submenu controls.** Open submenus on hover, after a delay, on arrow hover, or by
   clicking the arrow. A hand cursor can mark areas that run a command.
 - **Quick launch keys.** Enable Windows letter shortcuts for supported Win+X
@@ -88,6 +91,12 @@ identifier owns it. Later duplicates remain independent and are logged.
 Leave the path empty to create a submenu with a name or identifier and visible
 children. A parent with a path keeps its action. Commands without placement
 appear together at the bottom in list order.
+
+For example, set **Identifier** to `notes`, **Path** to `notepad.exe` and
+**Display name** to `&Notes`. In **Placement**, enter `notes` as the additional
+command and select **End of submenu** under **File Explorer**. Moving File
+Explorer moves Notes with it. Remove the placement rule to return Notes to
+the bottom group. Remove the additional command to delete it from the menu.
 
 ### Menu sections
 
@@ -232,6 +241,7 @@ struct CatalogItem {
 // GENERATED_LAYOUT
 // GENERATED_ADDITIONAL
 // GENERATED_ICONS
+// GENERATED_ELEVATION
 
 constexpr UINT iconSize = 32;
 using Pixels = std::array<BYTE, iconSize * iconSize * 4>;
@@ -256,6 +266,7 @@ enum class HoverZone { Outside, Body, Arrow };
 struct Settings {
     HoverMode mode{};
     QuickKeyMode quickKeys{};
+    bool shiftAsAdmin{};
     bool hideAdminCommands{};
     bool showHandCursor{};
     bool terminalAsAdmin{};
@@ -350,6 +361,8 @@ struct MenuSession {
     std::vector<C::MenuFlyoutItem::Click_revoker> clicks;
     std::vector<CursorEvents> cursorEvents;
     QuickKeyMode quickKeys{};
+    bool shiftAsAdmin{};
+    C::MenuFlyoutItem adminTerminal{nullptr};
     QuickKeyCycle keyCycle;
     std::vector<MenuKeyRow> keyRows;
     std::vector<MenuKeyPresenter> keyPresenters;
@@ -581,6 +594,7 @@ void LoadSettings() {
     const std::wstring_view keyMode = quickKeys.get();
     next.quickKeys = keyMode == L"visible" ? QuickKeyMode::Visible :
                      keyMode == L"all" ? QuickKeyMode::All : QuickKeyMode::Off;
+    next.shiftAsAdmin = Wh_GetIntSetting(L"general.shiftAsAdmin") != 0;
     next.hideAdminCommands = Wh_GetIntSetting(L"general.hideAdminCommands") != 0;
     next.showHandCursor = Wh_GetIntSetting(L"general.showHandCursor") != 0;
     next.terminalAsAdmin = Wh_GetIntSetting(L"commandOptions.terminalAsAdmin") != 0;
@@ -1057,12 +1071,23 @@ DWORD LaunchWithShell(SHELLEXECUTEINFOW& info) {
     return error ? error : ERROR_GEN_FAILURE;
 }
 
-DWORD Launch(PCWSTR target, PCWSTR arguments = nullptr) {
+DWORD LaunchElevated(SHELLEXECUTEINFOW info) {
+    info.fMask |= SEE_MASK_FLAG_NO_UI;
+    info.lpVerb = L"runas";
+    return LaunchWithShell(info);
+}
+
+DWORD LaunchCommand(SHELLEXECUTEINFOW info, bool elevate) {
+    return Elevation::Run(elevate, [&] { return LaunchElevated(info); },
+                          [&] { return LaunchWithShell(info); });
+}
+
+DWORD Launch(PCWSTR target, PCWSTR arguments = nullptr, bool elevate = false) {
     SHELLEXECUTEINFOW info{};
     info.lpVerb = L"open";
     info.lpFile = target;
     info.lpParameters = arguments;
-    return LaunchWithShell(info);
+    return LaunchCommand(info, elevate);
 }
 
 DWORD LaunchPidl(Pidl const& target) {
@@ -1157,7 +1182,13 @@ void CALLBACK SelectSettingsCategory(PTP_CALLBACK_INSTANCE, PVOID data) noexcept
     }
 }
 
-void RunDestination(MenuSession& active, Destination destination) {
+bool ShiftRequested(MenuSession const& active) {
+    return active.shiftAsAdmin && (GetKeyState(VK_SHIFT) & 0x8000);
+}
+
+bool RequiresAdministrator(std::wstring_view kind, std::wstring_view target);
+
+void RunDestination(MenuSession& active, Destination destination, bool elevate) {
     const auto navigationGeneration = ++settingsNavigationGeneration;
     if (destination.custom) {
         // Settings can change between a key press and its deferred launch.
@@ -1173,13 +1204,30 @@ void RunDestination(MenuSession& active, Destination destination) {
         info.lpFile = command.path.c_str();
         if (!command.arguments.empty()) info.lpParameters = command.arguments.c_str();
         if (!command.directory.empty()) info.lpDirectory = command.directory.c_str();
-        const DWORD error = LaunchWithShell(info);
+        const DWORD error = LaunchCommand(info, elevate && Elevation::Supported(command.path));
         if (error && error != ERROR_CANCELLED) Wh_Log(L"Additional command failed (Win32 error %lu)", error);
         return;
     }
     if (destination.original) {
+        auto menu = active.menu;
+        const auto [kind, id] = Split(destination.item->action, L':');
+        if (elevate && kind == L"native") {
+            if (id == L"10960" && active.adminTerminal && active.adminTerminal.IsEnabled()) {
+                destination.original = active.adminTerminal;
+            } else if (auto file = NativeFile(id); !file.empty() && id != L"10923") {
+                const auto program = SystemPath(file.ends_with(L".msc") ? L"mmc.exe" : file);
+                const auto args = file.ends_with(L".msc") ? L"\"" + SystemPath(file) + L"\"" : L"";
+                SHELLEXECUTEINFOW info{};
+                info.lpFile = program.c_str();
+                info.lpParameters = args.empty() ? nullptr : args.c_str();
+                const DWORD error = LaunchElevated(info);
+                if (error == ERROR_SUCCESS || error == ERROR_CANCELLED) {
+                    menu.Hide();
+                    return;
+                }
+            }
+        }
         if (auto invoke = GetProvider<AV::IInvokeProvider>(destination.original, AP::PatternInterface::Invoke)) {
-            auto menu = active.menu;
             invoke.Invoke();
             menu.Hide();
         } else Wh_Log(L"Could not invoke the original Win+X command %s", destination.item->key);
@@ -1216,7 +1264,7 @@ void RunDestination(MenuSession& active, Destination destination) {
     } else if (kind == L"control") {
         const auto command = target.starts_with(L"Microsoft.") ? L"/name " + std::wstring(target) :
                                                                   std::wstring(target);
-        error = Launch(SystemPath(L"control.exe").c_str(), command.c_str());
+        error = Launch(SystemPath(L"control.exe").c_str(), command.c_str(), elevate);
     } else if (kind == L"exe") {
         const auto [program, argument] = Split(target, L';');
         const auto path = ProgramPath(program);
@@ -1224,9 +1272,10 @@ void RunDestination(MenuSession& active, Destination destination) {
         if (argument.ends_with(L".msc")) parameters = L"\"" + SystemPath(argument) + L"\"";
         if (program.ends_with(L".cpl")) {
             parameters = L"\"" + path + L"\"";
-            error = Launch(SystemPath(L"control.exe").c_str(), parameters.c_str());
+            error = Launch(SystemPath(L"control.exe").c_str(), parameters.c_str(), elevate);
         } else {
-            error = Launch(path.c_str(), parameters.empty() ? nullptr : parameters.c_str());
+            error = Launch(path.c_str(), parameters.empty() ? nullptr : parameters.c_str(),
+                           elevate && !RequiresAdministrator(kind, target));
         }
     }
     if (error != ERROR_SUCCESS && error != ERROR_CANCELLED)
@@ -1448,7 +1497,7 @@ bool AttachPointerEvents(RowInteraction& active) {
                     if (provider.ExpandCollapseState() == X::Automation::ExpandCollapseState::Collapsed)
                         provider.Expand();
                 } else if (zone == HoverZone::Body && active.destination.HasAction()) {
-                    RunDestination(*active.owner, active.destination);
+                    RunDestination(*active.owner, active.destination, ShiftRequested(*active.owner));
                 }
             });
         });
@@ -1808,25 +1857,27 @@ void ContinueQuickKey(MenuSession& active) {
 void LaunchKeyboardCommand(MenuSession& active, MenuKeyRow const& row) {
     if (active.keyLaunch && active.keyLaunch.IsEnabled()) return;
     const auto destination = row.destination;
+    const bool elevate = ShiftRequested(active);
     X::VisualStateManager::GoToState(row.element, L"PointerOver", false);
     // The command may close the window synchronously. Leave time for the
     // compositor to display the same visual state as a pointer launch.
     active.keyLaunch = X::DispatcherTimer();
     active.keyLaunch.Interval(std::chrono::milliseconds(60));
     active.keyLaunchTick = active.keyLaunch.Tick(winrt::auto_revoke,
-        [owner = &active, destination](auto const& sender, auto const&) {
+        [owner = &active, destination, elevate](auto const& sender, auto const&) {
             sender.template as<X::DispatcherTimer>().Stop();
             if (!MenuInputActive(owner)) return;
-            try { RunDestination(*owner, destination); }
+            try { RunDestination(*owner, destination, elevate); }
             catch (...) { Wh_Log(L"Win+X keyboard command failed"); }
         });
     active.keyLaunch.Start();
 }
 
-wchar_t QuickKeyFromInput(I::KeyRoutedEventArgs const& args) {
+wchar_t QuickKeyFromInput(I::KeyRoutedEventArgs const& args, bool useShiftForElevation) {
     BYTE keyboard[256]{};
     if (!GetKeyboardState(keyboard) || (keyboard[VK_CONTROL] & 0x80) || (keyboard[VK_MENU] & 0x80))
         return {};
+    if (useShiftForElevation) keyboard[VK_SHIFT] = keyboard[VK_LSHIFT] = keyboard[VK_RSHIFT] = 0;
     wchar_t text[8]{};
     // Do not alter the keyboard layout's dead-key state while translating this event.
     const auto length = ToUnicodeEx(static_cast<UINT>(args.OriginalKey()), args.KeyStatus().ScanCode,
@@ -1835,7 +1886,7 @@ wchar_t QuickKeyFromInput(I::KeyRoutedEventArgs const& args) {
 }
 
 void OnQuickKey(MenuSession& active, I::KeyRoutedEventArgs const& args) {
-    const wchar_t key = QuickKeyFromInput(args);
+    const wchar_t key = QuickKeyFromInput(args, active.shiftAsAdmin);
     if (!key) {
         active.focusWhenLoaded = nullptr;
         active.keyCycle = {};
@@ -2185,7 +2236,7 @@ C::MenuFlyoutItem CreateLeaf(MenuSession& pending, Destination const& destinatio
     auto owner = &pending;
     pending.clicks.push_back(leaf.Click(winrt::auto_revoke, [owner, destination](auto const&, auto const&) {
         if (unloading || session.get() != owner) return;
-        try { RunDestination(*owner, destination); } catch (...) { Wh_Log(L"Win+X command failed"); }
+        try { RunDestination(*owner, destination, ShiftRequested(*owner)); } catch (...) { Wh_Log(L"Win+X command failed"); }
     }));
     if (pending.commandCursor) {
         const auto enterOrMove = [owner](auto const& sender, I::PointerRoutedEventArgs const& args) {
@@ -2380,6 +2431,15 @@ void TryPatchMenu(C::MenuFlyout const& menu) {
     pending->menu = menu;
     pending->original = stock.rows;
     pending->quickKeys = snapshot.quickKeys;
+    pending->shiftAsAdmin = snapshot.shiftAsAdmin;
+    if (snapshot.shiftAsAdmin) {
+        for (auto const& item : catalog) {
+            if (std::wstring_view(item.action) != L"native:10961") continue;
+            if (auto admin = Resolve(item, stock, availability, snapshot.hideAdminCommands))
+                pending->adminTerminal = admin->original;
+            break;
+        }
+    }
     if (snapshot.showHandCursor) pending->commandCursor = LoadCursorW(nullptr, IDC_HAND);
 
     const MenuBuilder builder{*pending, snapshot, stock, availability, recognizedPowerMenu, DarkMenu(menu)};

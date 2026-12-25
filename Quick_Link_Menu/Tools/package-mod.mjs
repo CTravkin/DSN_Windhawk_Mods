@@ -9,6 +9,7 @@ const powerActions = readFileSync(localFile('../Mod/Source/PowerActions.h'), 'ut
 const workQueue = readFileSync(localFile('../Mod/Source/ModuleWorkQueue.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const quickKeys = readFileSync(localFile('../Mod/Source/QuickKeys.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const layout = readFileSync(localFile('../Mod/Source/Layout.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+const elevation = readFileSync(localFile('../Mod/Source/Elevation.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const icons = readFileSync(localFile('../Mod/Source/Icons.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const additional = readFileSync(localFile('../Mod/Source/Additional.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const target = localFile('../Mod/quick-link-menu.wh.cpp');
@@ -103,6 +104,9 @@ addOption('quickLaunchKeys', 'none',
     ['visible', ['Visible only', 'Только видимые', 'Solo elementos visibles', 'Nur sichtbare Einträge', 'Somente itens visíveis', '仅可见项']],
     ['all', ['All commands', 'Все команды', 'Todos los comandos', 'Alle Befehle', 'Todos os comandos', '所有命令']],
   ]);
+addOption('shiftAsAdmin', true,
+  ['Run as administrator', 'Запуск от имени администратора', 'Ejecutar como administrador', 'Als Administrator ausführen', 'Executar como administrador', '以管理员身份运行'],
+  ['Hold Shift to run a command as administrator', 'При удержании Shift команда запускается с правами администратора', 'Al mantener pulsada Mayús, el comando se ejecuta con derechos de administrador', 'Bei gedrückter Umschalttaste wird der Befehl mit Administratorrechten ausgeführt', 'Com Shift pressionado, o comando é executado como administrador', '按住 Shift 时以管理员身份运行命令']);
 addOption('hideAdminCommands', false,
   ['Hide administrator commands', 'Скрытие команд администратора', 'Ocultar comandos de administrador', 'Administratorbefehle ausblenden', 'Ocultar comandos de administrador', '隐藏管理员命令'],
   ['A command is hidden if the current user lacks permission to run it or if elevation is blocked', 'Если выполнение команды запрещено текущему пользователю или повышение прав запрещено, она скрывается', 'Se oculta el comando si el usuario actual no tiene permiso para ejecutarlo o si se bloquea la elevación de privilegios', 'Ein Befehl wird ausgeblendet, wenn dem aktuellen Benutzer die Berechtigung zur Ausführung fehlt oder die Rechteerhöhung gesperrt ist', 'O comando é ocultado se o usuário atual não tiver permissão para executá-lo ou se a elevação de privilégios estiver bloqueada', '如果当前用户无权执行某条命令，或系统禁止提升权限，该命令将被隐藏']);
@@ -289,7 +293,7 @@ ruleField('separator', false, ['Separator', 'Разделитель', 'Separador
 settings.push('  $name: " "');
 
 for (const token of ['// GENERATED_SETTINGS', '// GENERATED_CATALOG', '// GENERATED_AVAILABILITY',
-  '// GENERATED_POWER_ACTIONS', '// GENERATED_WORK_QUEUE', '// GENERATED_QUICK_KEYS', '// GENERATED_LAYOUT', '// GENERATED_ADDITIONAL', '// GENERATED_ICONS']) {
+  '// GENERATED_POWER_ACTIONS', '// GENERATED_WORK_QUEUE', '// GENERATED_QUICK_KEYS', '// GENERATED_LAYOUT', '// GENERATED_ADDITIONAL', '// GENERATED_ICONS', '// GENERATED_ELEVATION']) {
   if (source.split(token).length !== 2) throw new Error(`Missing or repeated ${token}`);
 }
 const packed = source
@@ -304,6 +308,7 @@ const packed = source
   .replace('// GENERATED_LAYOUT', () => layout)
   .replace('// GENERATED_ADDITIONAL', () => additional)
   .replace('// GENERATED_ICONS', () => icons)
+  .replace('// GENERATED_ELEVATION', () => elevation)
   .replace('// GENERATED_QUICK_KEYS', () => quickKeys);
 
 if (process.argv.includes('--check')) {
