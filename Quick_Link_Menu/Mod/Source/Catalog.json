@@ -1705,7 +1705,7 @@
       {
         "id": "explorer",
         "uid": "explorer",
-        "glyph": "ec51",
+        "glyph": "ec50",
         "action": "native:10923",
         "resource": "",
         "names": [
