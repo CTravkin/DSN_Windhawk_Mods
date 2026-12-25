@@ -7,7 +7,7 @@ Quick Link Menu позволяет добавлять команды и подм
 
 ## Функции
 
-![Штатное меню Win+X Windows 11 и три варианта Quick Link Menu с раскрытыми подменю «Система», «Завершение работы» и «Просмотр событий»](Assets/Previews/Comparison.png)
+![Штатное меню Win+X Windows 11 и четыре варианта Quick Link Menu, включая вложенные подменю Development, Projects и Windhawk](Assets/Previews/Comparison.png)
 
 ### Разделы меню
 

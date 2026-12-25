@@ -30,7 +30,7 @@ to the native Windows 11 menu. Press **Win+X** or right-click Start to open it.
 
 ## Features
 
-![Windows 11 Win+X and three Quick Link Menu configurations showing the System, Shut down, and Event Viewer submenus](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/3b4e177fc36ebff3d3904821c6b85d9e9032583d/Quick_Link_Menu/Assets/Previews/Comparison.png)
+![Windows 11 Win+X and four Quick Link Menu configurations, including the Development, Projects and Windhawk submenus](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/8303023184b05fabde05eeefc608f13bf2ee134c/Quick_Link_Menu/Assets/Previews/Comparison.png)
 
 ### Menu sections
 
