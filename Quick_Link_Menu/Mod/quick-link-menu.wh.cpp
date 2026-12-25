@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.1.1
+// @version         2.1.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite
 // ==/WindhawkMod==
-// Build: 59
+// Build: 60
 
 // ==WindhawkModReadme==
 /*
@@ -4063,25 +4063,44 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
     std::vector<size_t> choice(count);
     for (int i = 0; i < count; ++i) choice[i] = links[i].size() - 1;
     const auto orderRing = [&](std::span<const int> ring) {
-        std::vector<int> degree(count, -1);
-        for (int i : ring) degree[i] = 0;
+        // Include all direct siblings targeting a ring member. Otherwise
+        // emitting that member first can invert two "after" rules.
+        std::vector<int> degree(count, -1), members(ring.begin(), ring.end());
         for (int i : ring) {
+            if (selected[i].position != Position::Before && selected[i].position != Position::After)
+                return false;
+            degree[i] = 0;
+        }
+        for (int i = 0; i < count; ++i) {
             const auto& link = selected[i];
-            if (link.position == Position::Before) ++degree[link.anchor];
-            else if (link.position == Position::After) ++degree[i];
-            else return false; // Actual containment cycle.
+            if (degree[i] < 0 && (link.position == Position::Before || link.position == Position::After) &&
+                degree[link.anchor] == 0) members.push_back(i);
+        }
+        std::ranges::sort(members, [&](int a, int b) { return selected[a].priority < selected[b].priority; });
+        for (int i : members) degree[i] = 0;
+        std::vector<std::vector<int>> successors(count);
+        std::vector<int> before(count, -1), after(count, -1);
+        const auto precedes = [&](int a, int b) {
+            successors[a].push_back(b);
+            ++degree[b];
+        };
+        for (int i : members) {
+            const auto& link = selected[i];
+            const bool left = link.position == Position::Before;
+            int& previous = (left ? before : after)[link.anchor];
+            if (previous >= 0) precedes(previous, i);
+            previous = i;
+            if (left) precedes(i, link.anchor);
+            else precedes(link.anchor, i);
         }
         std::vector<int> sorted;
-        while (sorted.size() < ring.size()) {
+        while (sorted.size() < members.size()) {
             const auto ready = std::ranges::find(degree, 0);
             if (ready == degree.end()) return false;
             const int i = static_cast<int>(ready - degree.begin());
             sorted.push_back(i);
             degree[i] = -1;
-            if (selected[i].position == Position::Before) --degree[selected[i].anchor];
-            for (int j : ring)
-                if (selected[j].position == Position::After && selected[j].anchor == i)
-                    --degree[j];
+            for (int j : successors[i]) --degree[j];
         }
         // The reference cycle itself has no external anchor. Prefer the
         // earliest catalog slot whose parent does not depend on this ring.
@@ -4093,7 +4112,7 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
         }
         if (slot == count) return false;
         blocks[slot] = std::move(sorted);
-        for (int i : ring) {
+        for (int i : members) {
             inBlock[i] = i != slot;
             selected[i].anchor = i == slot ? items[i].parent : slot;
             selected[i].position = Position::Default;
@@ -4146,15 +4165,21 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
     std::ranges::sort(skipped, [&](auto a, auto b) {
         return links[a.first][a.second].priority > links[b.first][b.second].priority;
     });
-    for (auto [i, candidate] : skipped) {
-        if (candidate <= choice[i]) continue;
-        const auto previous = choice[i];
-        choice[i] = candidate;
-        if (conflict() >= 0) {
-            choice[i] = previous;
-            reject(i, L"circular placement");
+    // A restored child can release another branch. Choices increase
+    // strictly, so a complete pass without progress is the fixed point.
+    bool changed;
+    do {
+        changed = false;
+        for (auto [i, candidate] : skipped) {
+            if (candidate <= choice[i]) continue;
+            const auto previous = choice[i];
+            choice[i] = candidate;
+            if (conflict() >= 0) choice[i] = previous;
+            else changed = true;
         }
-    }
+    } while (changed);
+    for (auto [i, candidate] : skipped)
+        if (candidate > choice[i]) reject(i, L"circular placement");
     if (!skipped.empty()) conflict();
 
     struct Attachments {

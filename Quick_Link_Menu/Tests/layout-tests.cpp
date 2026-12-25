@@ -85,6 +85,16 @@ int main() {
         assert(result.roots == List({2,0,1,3,4}));
         for (int i : {0,1,2}) assert(result.nodes[i].moved);
     } while (std::next_permutation(permutation.begin(), permutation.end()));
+    const Rule shared[] = {{b,Before,a},{a,After,b},{c,After,b}};
+    assert(Arrange(base, {}, shared, fail).roots == List({1,0,2,3,4}));
+    const Rule mirror[] = {{b,After,a},{c,Before,b},{a,Before,b}};
+    assert(Arrange(base, {}, mirror, fail).roots == List({2,0,1,3,4}));
+    constexpr Item deep[] = {{c,-1,0},{a,0,0},{b,1,0}};
+    const Rule rotation[] = {{b,FirstChild,c},{a,FirstChild,b},{c,FirstChild,a}};
+    List discarded;
+    const auto rotated = Arrange(deep, {}, rotation, [&](int i, auto) { discarded.push_back(i); });
+    assert(discarded == List({0}) && rotated.roots == List({0}));
+    assert(rotated.nodes[0].children == List({2}) && rotated.nodes[2].children == List({1}));
     const Rule reorder[] = {{c,FirstChild,a},{a,After,c}};
     List invalid;
     const auto restored = Arrange(branches, {}, reorder, [&](int i, auto) { invalid.push_back(i); });
