@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.5.1
+// @version         2.5.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 72
+// Build: 73
 
 // ==WindhawkModReadme==
 /*
@@ -4350,33 +4350,66 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
         }
         return -1;
     };
-    std::vector<std::pair<int, size_t>> skipped;
-    for (;;) {
-        const int i = conflict();
-        if (i < 0) break;
-        skipped.emplace_back(i, choice[i]--);
-    }
-    // Falling back can expose an impossible parent move. Once that move
-    // is gone, earlier child positions may be valid again.
-    std::ranges::sort(skipped, [&](auto a, auto b) {
-        return links[a.first][a.second].priority > links[b.first][b.second].priority;
-    });
-    // A restored child can release another branch. Choices increase
-    // strictly, so a complete pass without progress is the fixed point.
-    bool changed;
-    do {
-        changed = false;
-        for (auto [i, candidate] : skipped) {
+    // A cycle can force several commands back to their original parent.
+    // Reconsider rules in descending priority. A stronger rule may need
+    // a weaker one to use an earlier anchor, not just its original slot.
+    if (conflict() >= 0) {
+        std::vector<std::pair<int, size_t>> rules;
+        for (int i = 0; i < count; ++i)
+            for (size_t j = 1; j < links[i].size(); ++j) rules.emplace_back(i, j);
+        std::ranges::sort(rules, [&](auto a, auto b) {
+            return links[a.first][a.second].priority > links[b.first][b.second].priority;
+        });
+
+        // Start with a valid forest, keeping compatible sibling rings.
+        for (int i = conflict(); i >= 0; i = conflict()) --choice[i];
+        for (auto [i, candidate] : rules) {
             if (candidate <= choice[i]) continue;
-            const auto previous = choice[i];
+            auto previous = choice;
             choice[i] = candidate;
-            if (conflict() >= 0) choice[i] = previous;
-            else changed = true;
+            const auto limit = links[i][candidate].priority;
+            int blocked = conflict();
+            while (blocked >= 0 && links[blocked][choice[blocked]].priority < limit) {
+                --choice[blocked];
+                blocked = conflict();
+            }
+            if (blocked < 0) continue;
+
+            // A catalog fallback itself can point into the cycle. Search
+            // for an escape to a root through still undecided alternatives.
+            // Never replace a previously accepted, higher-priority rule.
+            choice = previous;
+            choice[i] = candidate;
+            std::vector<int> queue{i}, from(count, -1);
+            std::vector<size_t> via(count);
+            from[i] = i;
+            bool escaped = false;
+            for (size_t q = 0; q < queue.size() && !escaped; ++q) {
+                const int v = queue[q];
+                const bool fixed = links[v][choice[v]].priority >= limit;
+                for (size_t n = fixed ? choice[v] + 1 : links[v].size(); n > 0; --n) {
+                    const auto& edge = links[v][n - 1];
+                    if (!fixed && edge.priority >= limit) continue;
+                    if (edge.anchor < 0) {
+                        choice[v] = n - 1;
+                        for (int k = v; k != i; k = from[k]) choice[from[k]] = via[k];
+                        escaped = true;
+                        break;
+                    }
+                    if (from[edge.anchor] < 0) {
+                        from[edge.anchor] = v;
+                        via[edge.anchor] = n - 1;
+                        queue.push_back(edge.anchor);
+                    }
+                    if (fixed) break;
+                }
+            }
+            if (!escaped || conflict() >= 0) choice = std::move(previous);
         }
-    } while (changed);
-    for (auto [i, candidate] : skipped)
-        if (candidate > choice[i]) reject(i, L"circular placement");
-    if (!skipped.empty()) conflict();
+        for (auto [i, candidate] : rules)
+            if (candidate > choice[i]) reject(i, L"circular placement");
+        conflict();
+    }
 
     struct Attachments {
         std::vector<int> before, after, first, children, last;
@@ -6207,6 +6240,15 @@ bool IsHomeEdition() {
            edition == PRODUCT_CORE_SINGLELANGUAGE || edition == PRODUCT_CORE_COUNTRYSPECIFIC;
 }
 
+// A filtered or missing administrator action must not displace Terminal.
+template<class Available>
+bool CanSwapTerminals(bool requested, Available available) {
+    if (!requested) return false;
+    for (auto const& item : catalog)
+        if (std::wstring_view(item.action) == L"native:10961") return available(item);
+    return false;
+}
+
 struct AvailabilitySnapshot {
     std::array<bool, std::size(catalog)> unavailable{};
     std::array<bool, std::size(catalog)> credentialsRequired{};
@@ -6793,6 +6835,10 @@ void OnQuickKey(MenuSession& active, I::KeyRoutedEventArgs const& args) {
 
 void OnMenuPreviewKey(MenuSession& active, I::KeyRoutedEventArgs const& args) {
     switch (args.Key()) {
+    case Key::Shift: case Key::LeftShift: case Key::RightShift:
+    case Key::Control: case Key::LeftControl: case Key::RightControl:
+    case Key::Menu: case Key::LeftMenu: case Key::RightMenu:
+        return; // A modifier alone does not cancel a pending focus change.
     case Key::Up: case Key::Down: case Key::Left: case Key::Right:
     case Key::Home: case Key::End: case Key::PageUp: case Key::PageDown:
     case Key::Tab: case Key::Escape:
@@ -6883,7 +6929,8 @@ void Restore() noexcept;
 
 void AddMenuKeyRow(MenuSession& active, C::MenuFlyoutItemBase const& element,
                    Destination const& destination, C::MenuFlyoutSubItem const& parent,
-                   StockMenu const& stock, bool allowLetter, bool powerOpener, size_t mnemonic) {
+                   StockMenu const& stock, bool allowLetter, bool powerOpener, size_t mnemonic,
+                   CatalogItem const* keySource) {
     MenuKeyRow row;
     row.element = element;
     row.parent = parent;
@@ -6895,7 +6942,10 @@ void AddMenuKeyRow(MenuSession& active, C::MenuFlyoutItemBase const& element,
             row.key = FoldQuickKey(caption[mnemonic]);
             row.mark = QuickKeyMark{std::wstring(caption), mnemonic};
         } else {
-            row.mark = MenuQuickKey(stock, destination, powerOpener, caption, row.key);
+            // A disabled ancestor can still open a submenu. Its stock
+            // access key belongs to the label, not to a runnable action.
+            const auto& source = destination.item ? destination : Destination{keySource};
+            row.mark = MenuQuickKey(stock, source, powerOpener, caption, row.key);
         }
         if (row.key) {
             X::Automation::AutomationProperties::SetAccessKey(
@@ -7148,6 +7198,7 @@ struct RenderedRow {
     bool power{};
     bool opener{};
     std::vector<RenderedRow> children;
+    CatalogItem const* keySource{};
 };
 
 struct MenuBuilder {
@@ -7157,6 +7208,7 @@ struct MenuBuilder {
     AvailabilitySnapshot const& availability;
     bool recognizedPowerMenu;
     bool dark;
+    bool swapTerminals;
 
     void PopulatePower(RenderedRow& row, Layout::Node const& node) const {
         if (!recognizedPowerMenu) {
@@ -7189,7 +7241,7 @@ struct MenuBuilder {
     }
 
     int ActionIndex(int index) const {
-        if (!settings.terminalAsAdmin) return index;
+        if (!swapTerminals) return index;
         const std::wstring_view action = catalog[index].action;
         if (action != L"native:10960" && action != L"native:10961") return index;
         const auto other = action == L"native:10960" ? L"native:10961" : L"native:10960";
@@ -7206,6 +7258,7 @@ struct MenuBuilder {
         row.power = !custom && std::wstring_view(catalog[index].action) == L"power:menu";
         const int action = custom ? index : ActionIndex(index);
         const auto* item = custom ? nullptr : &catalog[action];
+        row.keySource = item;
         if (row.power) {
             if (!enabled) return {};
             PopulatePower(row, node);
@@ -7264,7 +7317,7 @@ struct MenuBuilder {
             pending.adminTerminal = row.destination.original;
         if (parent) pending.submenus.items.push_back(row.element);
         AddMenuKeyRow(pending, row.element, row.destination, parent, stock,
-                      !row.power || row.opener, row.opener, row.name.mnemonic);
+                      !row.power || row.opener, row.opener, row.name.mnemonic, row.keySource);
         if (!row.children.empty()) {
             const auto split = row.element.as<C::MenuFlyoutSubItem>();
             for (auto const& child : row.children) Register(child, split);
@@ -7290,7 +7343,11 @@ void TryPatchMenu(C::MenuFlyout const& menu) {
     pending->shiftAsAdmin = snapshot.shiftAsAdmin;
     if (snapshot.showHandCursor) pending->commandCursor = LoadCursorW(nullptr, IDC_HAND);
 
-    const MenuBuilder builder{*pending, snapshot, stock, availability, recognizedPowerMenu, DarkMenu(menu)};
+    const bool swapTerminals = CanSwapTerminals(snapshot.terminalAsAdmin, [&](const CatalogItem& item) {
+        return Resolve(item, stock, availability, snapshot.hideAdminCommands).has_value();
+    });
+    const MenuBuilder builder{*pending, snapshot, stock, availability, recognizedPowerMenu,
+                              DarkMenu(menu), swapTerminals};
     std::vector<C::MenuFlyoutItemBase> visible;
     int previousGroup = -1;
     for (int index : snapshot.layout->roots) {

@@ -211,33 +211,66 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
         }
         return -1;
     };
-    std::vector<std::pair<int, size_t>> skipped;
-    for (;;) {
-        const int i = conflict();
-        if (i < 0) break;
-        skipped.emplace_back(i, choice[i]--);
-    }
-    // Falling back can expose an impossible parent move. Once that move
-    // is gone, earlier child positions may be valid again.
-    std::ranges::sort(skipped, [&](auto a, auto b) {
-        return links[a.first][a.second].priority > links[b.first][b.second].priority;
-    });
-    // A restored child can release another branch. Choices increase
-    // strictly, so a complete pass without progress is the fixed point.
-    bool changed;
-    do {
-        changed = false;
-        for (auto [i, candidate] : skipped) {
+    // A cycle can force several commands back to their original parent.
+    // Reconsider rules in descending priority. A stronger rule may need
+    // a weaker one to use an earlier anchor, not just its original slot.
+    if (conflict() >= 0) {
+        std::vector<std::pair<int, size_t>> rules;
+        for (int i = 0; i < count; ++i)
+            for (size_t j = 1; j < links[i].size(); ++j) rules.emplace_back(i, j);
+        std::ranges::sort(rules, [&](auto a, auto b) {
+            return links[a.first][a.second].priority > links[b.first][b.second].priority;
+        });
+
+        // Start with a valid forest, keeping compatible sibling rings.
+        for (int i = conflict(); i >= 0; i = conflict()) --choice[i];
+        for (auto [i, candidate] : rules) {
             if (candidate <= choice[i]) continue;
-            const auto previous = choice[i];
+            auto previous = choice;
             choice[i] = candidate;
-            if (conflict() >= 0) choice[i] = previous;
-            else changed = true;
+            const auto limit = links[i][candidate].priority;
+            int blocked = conflict();
+            while (blocked >= 0 && links[blocked][choice[blocked]].priority < limit) {
+                --choice[blocked];
+                blocked = conflict();
+            }
+            if (blocked < 0) continue;
+
+            // A catalog fallback itself can point into the cycle. Search
+            // for an escape to a root through still undecided alternatives.
+            // Never replace a previously accepted, higher-priority rule.
+            choice = previous;
+            choice[i] = candidate;
+            std::vector<int> queue{i}, from(count, -1);
+            std::vector<size_t> via(count);
+            from[i] = i;
+            bool escaped = false;
+            for (size_t q = 0; q < queue.size() && !escaped; ++q) {
+                const int v = queue[q];
+                const bool fixed = links[v][choice[v]].priority >= limit;
+                for (size_t n = fixed ? choice[v] + 1 : links[v].size(); n > 0; --n) {
+                    const auto& edge = links[v][n - 1];
+                    if (!fixed && edge.priority >= limit) continue;
+                    if (edge.anchor < 0) {
+                        choice[v] = n - 1;
+                        for (int k = v; k != i; k = from[k]) choice[from[k]] = via[k];
+                        escaped = true;
+                        break;
+                    }
+                    if (from[edge.anchor] < 0) {
+                        from[edge.anchor] = v;
+                        via[edge.anchor] = n - 1;
+                        queue.push_back(edge.anchor);
+                    }
+                    if (fixed) break;
+                }
+            }
+            if (!escaped || conflict() >= 0) choice = std::move(previous);
         }
-    } while (changed);
-    for (auto [i, candidate] : skipped)
-        if (candidate > choice[i]) reject(i, L"circular placement");
-    if (!skipped.empty()) conflict();
+        for (auto [i, candidate] : rules)
+            if (candidate > choice[i]) reject(i, L"circular placement");
+        conflict();
+    }
 
     struct Attachments {
         std::vector<int> before, after, first, children, last;

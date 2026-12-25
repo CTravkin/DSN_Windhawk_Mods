@@ -31,6 +31,8 @@ struct CatalogItem {
 constexpr CatalogItem catalog[] = {
     {L"test.missing", 0, -1, 0, L"exe:quick-link-menu-test-462294e5.exe", L"", {}},
     {L"test.exists", 0, -1, 0, L"exe:cmd.exe", L"", {}},
+    {L"test.terminal", 0, -1, 0, L"native:10960", L"", {}},
+    {L"test.admin", 0, 2, 0, L"native:10961", L"", {}},
 };
 std::atomic<bool> unloading;
 
@@ -59,6 +61,10 @@ ModuleWorkQueue moduleWorkQueue;
 #include "../Mod/Source/Availability.h"
 
 void TestCredentials() {
+    const auto standardOnly = [](auto const& item) { return std::wstring_view(item.action) != L"native:10961"; };
+    assert(!CanSwapTerminals(true, standardOnly));
+    assert(!CanSwapTerminals(false, [](auto const&) { return true; }));
+    assert(CanSwapTerminals(true, [](auto const& item) { return &item == &catalog[3]; }));
     assert(LegacyAdminApprovalMode(ERROR_FILE_NOT_FOUND, 0));
     assert(LegacyAdminApprovalMode(ERROR_SUCCESS, 1));
     assert(!LegacyAdminApprovalMode(ERROR_SUCCESS, 2));

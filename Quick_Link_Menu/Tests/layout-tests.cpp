@@ -128,6 +128,22 @@ int main() {
     const auto restored = Arrange(branches, {}, reorder, [&](int i, auto) { invalid.push_back(i); });
     assert(invalid == List({0}) && restored.nodes[0].children == List({2,1}));
     assert(restored.nodes[2].moved && !restored.nodes[0].moved);
+    // A later move can require an earlier placement of a different item.
+    // System (d) owns Display (a); Explorer (parent) owns Desktop (b).
+    constexpr Item desktop[] = {{d,-1,0},{a,0,0},{parent,-1,1},{b,2,1},{c,-1,1}};
+    const Rule retries[] = {{b,FirstChild,d},{b,FirstChild,c},{a,FirstChild,b},
+                            {c,FirstChild,a},{parent,FirstChild,a},{d,FirstChild,a}};
+    List dropped;
+    auto result = Arrange(desktop, {}, retries, [&](int i, auto) { dropped.push_back(i); });
+    // Keeping the last move is possible: decline c -> a, use c as
+    // the root, and retain b -> c, a -> b, parent -> a and d -> a.
+    assert(dropped == List({4}));
+    assert(result.roots == List({4}) && result.nodes[4].children == List({3}));
+    assert(result.nodes[3].children == List({1}) && result.nodes[1].children == List({2,0}));
+    // Without the last rule, b must instead use its earlier anchor d.
+    result = Arrange(desktop, {}, std::span(retries).first(5), [](int i, auto) { assert(i == 3); });
+    assert(result.roots == List({0}) && result.nodes[0].children == List({3}));
+    assert(result.nodes[3].children == List({1}) && result.nodes[1].children == List({4,2}));
     const Rule withChildren[] = {{b,After,c},{c,Before,b},{x,LastChild,b}};
     const auto siblings = Arrange(branches, {}, withChildren, fail);
     assert(siblings.roots == List({0}) && siblings.nodes[0].children == List({2,1}));

@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.5.1
+// @version         2.5.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 72
+// Build: 73
 
 // ==WindhawkModReadme==
 /*
@@ -1946,6 +1946,10 @@ void OnQuickKey(MenuSession& active, I::KeyRoutedEventArgs const& args) {
 
 void OnMenuPreviewKey(MenuSession& active, I::KeyRoutedEventArgs const& args) {
     switch (args.Key()) {
+    case Key::Shift: case Key::LeftShift: case Key::RightShift:
+    case Key::Control: case Key::LeftControl: case Key::RightControl:
+    case Key::Menu: case Key::LeftMenu: case Key::RightMenu:
+        return; // A modifier alone does not cancel a pending focus change.
     case Key::Up: case Key::Down: case Key::Left: case Key::Right:
     case Key::Home: case Key::End: case Key::PageUp: case Key::PageDown:
     case Key::Tab: case Key::Escape:
@@ -2036,7 +2040,8 @@ void Restore() noexcept;
 
 void AddMenuKeyRow(MenuSession& active, C::MenuFlyoutItemBase const& element,
                    Destination const& destination, C::MenuFlyoutSubItem const& parent,
-                   StockMenu const& stock, bool allowLetter, bool powerOpener, size_t mnemonic) {
+                   StockMenu const& stock, bool allowLetter, bool powerOpener, size_t mnemonic,
+                   CatalogItem const* keySource) {
     MenuKeyRow row;
     row.element = element;
     row.parent = parent;
@@ -2048,7 +2053,10 @@ void AddMenuKeyRow(MenuSession& active, C::MenuFlyoutItemBase const& element,
             row.key = FoldQuickKey(caption[mnemonic]);
             row.mark = QuickKeyMark{std::wstring(caption), mnemonic};
         } else {
-            row.mark = MenuQuickKey(stock, destination, powerOpener, caption, row.key);
+            // A disabled ancestor can still open a submenu. Its stock
+            // access key belongs to the label, not to a runnable action.
+            const auto& source = destination.item ? destination : Destination{keySource};
+            row.mark = MenuQuickKey(stock, source, powerOpener, caption, row.key);
         }
         if (row.key) {
             X::Automation::AutomationProperties::SetAccessKey(
@@ -2301,6 +2309,7 @@ struct RenderedRow {
     bool power{};
     bool opener{};
     std::vector<RenderedRow> children;
+    CatalogItem const* keySource{};
 };
 
 struct MenuBuilder {
@@ -2310,6 +2319,7 @@ struct MenuBuilder {
     AvailabilitySnapshot const& availability;
     bool recognizedPowerMenu;
     bool dark;
+    bool swapTerminals;
 
     void PopulatePower(RenderedRow& row, Layout::Node const& node) const {
         if (!recognizedPowerMenu) {
@@ -2342,7 +2352,7 @@ struct MenuBuilder {
     }
 
     int ActionIndex(int index) const {
-        if (!settings.terminalAsAdmin) return index;
+        if (!swapTerminals) return index;
         const std::wstring_view action = catalog[index].action;
         if (action != L"native:10960" && action != L"native:10961") return index;
         const auto other = action == L"native:10960" ? L"native:10961" : L"native:10960";
@@ -2359,6 +2369,7 @@ struct MenuBuilder {
         row.power = !custom && std::wstring_view(catalog[index].action) == L"power:menu";
         const int action = custom ? index : ActionIndex(index);
         const auto* item = custom ? nullptr : &catalog[action];
+        row.keySource = item;
         if (row.power) {
             if (!enabled) return {};
             PopulatePower(row, node);
@@ -2417,7 +2428,7 @@ struct MenuBuilder {
             pending.adminTerminal = row.destination.original;
         if (parent) pending.submenus.items.push_back(row.element);
         AddMenuKeyRow(pending, row.element, row.destination, parent, stock,
-                      !row.power || row.opener, row.opener, row.name.mnemonic);
+                      !row.power || row.opener, row.opener, row.name.mnemonic, row.keySource);
         if (!row.children.empty()) {
             const auto split = row.element.as<C::MenuFlyoutSubItem>();
             for (auto const& child : row.children) Register(child, split);
@@ -2443,7 +2454,11 @@ void TryPatchMenu(C::MenuFlyout const& menu) {
     pending->shiftAsAdmin = snapshot.shiftAsAdmin;
     if (snapshot.showHandCursor) pending->commandCursor = LoadCursorW(nullptr, IDC_HAND);
 
-    const MenuBuilder builder{*pending, snapshot, stock, availability, recognizedPowerMenu, DarkMenu(menu)};
+    const bool swapTerminals = CanSwapTerminals(snapshot.terminalAsAdmin, [&](const CatalogItem& item) {
+        return Resolve(item, stock, availability, snapshot.hideAdminCommands).has_value();
+    });
+    const MenuBuilder builder{*pending, snapshot, stock, availability, recognizedPowerMenu,
+                              DarkMenu(menu), swapTerminals};
     std::vector<C::MenuFlyoutItemBase> visible;
     int previousGroup = -1;
     for (int index : snapshot.layout->roots) {

@@ -1,3 +1,12 @@
+// A filtered or missing administrator action must not displace Terminal.
+template<class Available>
+bool CanSwapTerminals(bool requested, Available available) {
+    if (!requested) return false;
+    for (auto const& item : catalog)
+        if (std::wstring_view(item.action) == L"native:10961") return available(item);
+    return false;
+}
+
 struct AvailabilitySnapshot {
     std::array<bool, std::size(catalog)> unavailable{};
     std::array<bool, std::size(catalog)> credentialsRequired{};
