@@ -28,26 +28,29 @@ right-clicking the Start button.
 - **Terminal.** Swap Terminal and Terminal (Admin) along with their labels and
   keys. The submenu stays in place.
 
-### Names and placement
+### Customize commands and placement
 
-Under **Command**, select a built-in item by its original menu path.
-For example, rename **Task Manager** to `&Tasks` to assign T when quick launch
-keys are enabled. Use `&&` for a literal ampersand. Without a marker the Windows
-shortcut is preserved, if available.
+In **Customize commands**, select a **Command** by its original menu path and
+enter a **Display name**. For example, rename **Task Manager** to `&Tasks` to
+assign T when quick launch keys are enabled. Use `&&` for a literal ampersand.
+Without a marker the Windows shortcut is preserved, if available.
 
-Under **Placement**, choose **Before item**, **After item**, or **In submenu**
-for **Position**, then select the reference **Menu item**.
-Moving **File Explorer** into **System** appends the whole branch.
-There is no fixed nesting limit. Windows may overlap earlier menus near the
-edge of the screen. Moves that create a cycle are skipped. The power menu
-and its actions stay in their original positions.
+In **Placement**, select a **Built-in command**, its **Position**, and a
+**Related item**. Choose **Before item** or **After item** to keep the command
+at the same level as the related item. **Start of submenu** and **End of submenu**
+move the entire branch before or after the existing children. Both create a
+submenu if needed. Each group keeps its rule order, even in a new submenu.
+Moves that create a cycle are skipped. There is no fixed nesting limit.
+Windows may overlap earlier menus near the edge of the screen.
 
-Rules apply in list order. Later assignments override earlier ones for the same
-property. Empty names and default placement leave earlier assignments intact.
-**Separator** adds a line before the command only if needed. A disabled
-parent can open a path to an explicitly moved item without running its own
-command or revealing its other hidden children. Turn off **Names and placement**
-to pause all rules, or remove a rule to undo its changes.
+**Separator** adds a line before the command only if needed. Leave **Position**
+at **Default** to add just a separator. A disabled parent can open a path to an
+explicitly moved item without running its own command or revealing other hidden
+children. The power menu and its actions are excluded from the lists.
+
+Each section can be turned off independently without losing its rules.
+Later assignments override earlier ones for the same property. Empty names
+and default positions leave earlier assignments intact.
 
 ### Menu sections
 
@@ -129,7 +132,7 @@ command. A letter assigned to a submenu opener opens that submenu.
 To change the menu, open **Quick Link Menu → Settings** in Windhawk. Section
 switches are below their descriptions. Row and submenu switches follow the menu
 order. Find submenu behavior and the administrator filter under **General settings**,
-and Terminal and power actions under **Command settings**.
+and Terminal and power actions under **Special settings**.
 
 ### Verification
 

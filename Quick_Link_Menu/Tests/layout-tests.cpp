@@ -39,26 +39,30 @@ int main() {
     assert(build({{a,After,b},{a,Before,b}}).roots == List({0,1,2,3,4}));
     assert(build({{a,After,b},{b,After,a}}).roots == List({0,1,2,3,4}));
     assert(build({{a,After,u}},{{u,After,a}}).roots == List({1,2,3,4,0}));
-    assert(build({{a,Inside,u}},{{u,Inside,a}}).nodes[4].children == List({0}));
-    auto tree = build({{a,Default,{},L"one",true},{a,Inside,b},{a,Inside,x},{a,Inside,a,L"two"},
+    assert(build({{a,LastChild,u}},{{u,LastChild,a}}).nodes[4].children == List({0}));
+    auto tree = build({{a,Default,{},L"one",true},{a,LastChild,b},{a,LastChild,x},{a,LastChild,a,L"two"},
                        {a,After,{L"missing",Source::Custom}}});
     assert(tree.nodes[0].name == L"two" && tree.nodes[0].separator);
     assert(tree.nodes[3].children == List({0}) && tree.nodes[0].group == 1);
     assert(!NeedsSeparator(-1,tree.nodes[0]) && NeedsSeparator(1,tree.nodes[0]));
     assert(NeedsSeparator(1,tree.nodes[1]) && !NeedsSeparator(0,tree.nodes[1]));
-    assert(build({{a,Inside,b},{b,Inside,c},{c,Inside,x}}).nodes[0].moved);
-    assert(build({{a,Inside,b},{b,Inside,c},{c,Inside,x},{b,After,x}}).nodes[0].moved);
+    assert(build({{a,LastChild,b},{b,LastChild,c},{c,LastChild,x}}).nodes[0].moved);
+    assert(build({{a,LastChild,b},{b,LastChild,c},{c,LastChild,x},{b,After,x}}).nodes[0].moved);
     constexpr Item branches[] = {{a,-1,0},{b,0,0},{c,0,0},{x,-1,1}};
     auto nested = [&](std::initializer_list<Rule> rules) {
         return Arrange(branches, {}, rules, [](int, auto) {});
     };
-    assert(nested({{a,Inside,b}}).roots == List({0,3}));
-    auto lifted = nested({{a,Inside,b},{b,Inside,x}});
+    assert(nested({{a,LastChild,b}}).roots == List({0,3}));
+    auto lifted = nested({{a,LastChild,b},{b,LastChild,x}});
     assert(lifted.roots == List({3}) && lifted.nodes[3].children == List({1}));
     assert(lifted.nodes[1].children == List({0}) && lifted.nodes[0].children == List({2}));
-    assert(nested({{a,Inside,b},{b,After,x}}).nodes[1].children == List({0}));
-    assert(nested({{x,Inside,a}}).nodes[0].children == List({1,2,3}));
-    auto moved = nested({{x,Inside,b}});
+    assert(nested({{a,LastChild,b},{b,After,x}}).nodes[1].children == List({0}));
+    assert(nested({{x,LastChild,a}}).nodes[0].children == List({1,2,3}));
+    assert(nested({{x,FirstChild,a}}).nodes[0].children == List({3,1,2}));
+    assert(nested({{x,FirstChild,a},{x,LastChild,a}}).nodes[0].children == List({1,2,3}));
+    assert(nested({{x,LastChild,a},{x,FirstChild,a},{x,FirstChild,x}}).nodes[0].children == List({3,1,2}));
+    assert(nested({{b,LastChild,a},{c,FirstChild,a}}).nodes[0].children == List({2,1}));
+    auto moved = nested({{x,FirstChild,b}});
     assert(!ActionEnabled(moved.nodes[0],false,true));
     assert(!ActionEnabled(moved.nodes[1],false,true));
     assert(!ActionEnabled(moved.nodes[2],false,true));
@@ -66,6 +70,24 @@ int main() {
     assert(!ActionEnabled(moved.nodes[3],false,false));
     auto missing = nested({{x,After,u,L"Still here"}});
     assert(!missing.nodes[3].moved && missing.nodes[3].name == L"Still here");
+
+    // Children at either end retain rule order, even on a new branch.
+    constexpr Id d{L"d"}, parent{L"parent"}, y{L"y"};
+    constexpr Item menu[] = {{parent,-1,0},{a,-1,1},{b,-1,1},{c,-1,1},{d,-1,1},{x,0,0},{y,0,0}};
+    const Rule groups[] = {{d,LastChild,parent},{c,LastChild,parent},{b,FirstChild,parent},
+                           {a,FirstChild,parent},{b,Default,{},L"&Beta"},{x,Default,{},L"",true}};
+    const auto fail = [](int, auto) { assert(false); };
+    const auto full = Arrange(menu, {}, groups, fail);
+    assert(full.roots == List({0}) && full.nodes[0].children == List({2,1,5,6,4,3}));
+    assert(full.nodes[2].name == L"&Beta" && full.nodes[2].moved);
+    assert(!full.nodes[5].moved && NeedsSeparator(0, full.nodes[5]));
+    assert(!NeedsSeparator(-1, full.nodes[5]));
+    const auto empty = Arrange(std::span(menu).first(5), {}, groups, fail);
+    assert(empty.nodes[0].children == List({2,1,4,3}));
+    const auto names = Arrange(menu, {}, std::span(groups).subspan(4, 1), fail);
+    assert(names.nodes[2].name == L"&Beta" && names.nodes[0].children == List({5,6}));
+    const auto positions = Arrange(menu, {}, std::span(groups).first(4), fail);
+    assert(positions.nodes[2].name.empty() && positions.nodes[0].children == full.nodes[0].children);
 
     // A chain may use the entire configurable catalog. Reversing the rule
     // order must not change a compatible tree or the innermost command.
@@ -76,7 +98,7 @@ int main() {
         for (int i = 0; i < count; ++i) {
             names[i] = L"item_" + std::to_wstring(i);
             items.push_back({{names[i]}, -1, i});
-            if (i) rules.push_back({items[i].id, Inside, items[i-1].id});
+            if (i) rules.push_back({items[i].id, i % 2 ? FirstChild : LastChild, items[i-1].id});
         }
         for (int pass = 0; pass < 2; ++pass) {
             const auto chain = Arrange(items, {}, rules, [](int, auto) { assert(false); });
@@ -88,7 +110,7 @@ int main() {
             std::ranges::reverse(rules);
         }
         // Closing the chain into a cycle discards just its earliest link.
-        rules.push_back({items[0].id, Inside, items.back().id});
+        rules.push_back({items[0].id, LastChild, items.back().id});
         int rejected = 0;
         const auto cycle = Arrange(items, {}, rules, [&](int i, auto reason) {
             assert(i == 1 && std::wstring_view(reason) == L"circular placement");

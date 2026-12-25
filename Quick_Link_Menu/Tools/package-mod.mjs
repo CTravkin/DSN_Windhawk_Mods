@@ -119,7 +119,7 @@ addOption('primaryPowerAction', 'shutdown',
   ['Power action', 'Завершение работы', 'Acción de apagado', 'Aktion beim Herunterfahren', 'Ação de energia', '电源操作'],
   ['Clicking the power menu item runs the selected action', 'Нажатие на список способов завершения работы выполняет выбранное действие', 'Al hacer clic en la opción de apagado del menú, se ejecuta la acción seleccionada', 'Ein Klick auf den Eintrag für Energieoptionen führt die ausgewählte Aktion aus', 'Um clique no item de energia do menu executa a ação selecionada', '单击电源菜单项即可执行所选操作'],
   [['none', ['None', 'Нет', 'Ninguna', 'Keine', 'Nenhuma', '无']], ...power.children.map(({ id, names }) => [id, names])]);
-labels(settings, '  ', '$name', ['Command settings', 'Настройки команд', 'Configuración de comandos', 'Befehlseinstellungen', 'Configurações de comandos', '命令设置']);
+labels(settings, '  ', '$name', ['Special settings', 'Особые настройки', 'Ajustes especiales', 'Spezielle Einstellungen', 'Configurações especiais', '特殊设置']);
 labels(settings, '  ', '$description', ['Additional settings for individual commands', 'Дополнительные параметры конкретных команд', 'Opciones adicionales para comandos específicos', 'Zusätzliche Einstellungen für einzelne Befehle', 'Configurações adicionais para comandos específicos', '特定命令的附加设置']);
 
 checkGlyphs(blocks.flatMap((block) => block.rows), 'main menu', true);
@@ -159,17 +159,17 @@ const choices = commands.map(({ entry, group, parent }) => [
   }),
 ]);
 choices.unshift(['none', ['None', 'Нет', 'Ninguno', 'Keiner', 'Nenhum', '无']]);
-settings.push('- layoutEnabled: true');
-labels(settings, '  ', '$name', ['Names and placement', 'Имена и расположение', 'Nombres y ubicación', 'Namen und Anordnung', 'Nomes e posição', '名称和位置']);
+settings.push('- commandOverridesEnabled: true');
+labels(settings, '  ', '$name', ['Customize commands', 'Настройка команд', 'Personalizar comandos', 'Befehle anpassen', 'Personalizar comandos', '自定义命令']);
 labels(settings, '  ', '$description', [
-  'Change the display names and placement of individual commands\nChanges apply in order. Later changes override earlier ones',
-  'Изменение видимых названий и расположения отдельных команд\nИзменения применяются последовательно; изменения, расположенные ниже, переопределяют предыдущие',
-  'Cambiar los nombres visibles y la ubicación de comandos individuales\nLos cambios se aplican en orden. Los posteriores prevalecen sobre los anteriores',
-  'Anzeigenamen und Anordnung einzelner Befehle ändern\nÄnderungen werden der Reihe nach angewendet. Spätere Änderungen haben Vorrang',
-  'Alterar os nomes de exibição e a posição de comandos individuais\nAs alterações são aplicadas em ordem. As posteriores substituem as anteriores',
-  '更改单个命令的显示名称和位置\n更改按顺序应用，后面的更改会覆盖前面的更改',
+  'Change the settings of built-in menu items',
+  'Изменение параметров предустановленных пунктов меню',
+  'Cambiar la configuración de los elementos de menú predefinidos',
+  'Einstellungen der vordefinierten Menüeinträge ändern',
+  'Alterar as configurações dos itens de menu predefinidos',
+  '更改内置菜单项的设置',
 ]);
-settings.push('- layout:');
+settings.push('- commandOverrides:');
 
 function ruleField(id, initial, names, options, hints, nested = false) {
   const prefix = nested ? '      ' : id === 'item' ? '  - ' : '    ';
@@ -190,14 +190,7 @@ function ruleField(id, initial, names, options, hints, nested = false) {
   });
 }
 
-ruleField('item', 'none', ['Command', 'Команда', 'Comando', 'Befehl', 'Comando', '命令'], choices, [
-  'Select a menu item or command from the predefined list',
-  'Выбор пункта меню или команды из предустановленного набора',
-  'Seleccionar un elemento del menú o un comando de la lista predefinida',
-  'Menüeintrag oder Befehl aus der vorgegebenen Liste auswählen',
-  'Selecionar um item de menu ou comando da lista predefinida',
-  '从预设列表中选择菜单项或命令',
-]);
+ruleField('item', 'none', ['Command', 'Команда', 'Comando', 'Befehl', 'Comando', '命令'], choices);
 ruleField('name', '""', ['Display name', 'Видимое имя', 'Nombre visible', 'Anzeigename', 'Nome de exibição', '显示名称'], null, [
   'The first & before a letter or digit assigns the quick launch key',
   'Первый знак & перед буквой или цифрой назначает клавишу быстрого запуска',
@@ -206,24 +199,31 @@ ruleField('name', '""', ['Display name', 'Видимое имя', 'Nombre visibl
   'O primeiro & antes de uma letra ou de um dígito define a tecla de acesso',
   '第一个位于字母或数字前的 & 用于指定访问键',
 ]);
-settings.push('    - placement:');
+settings.push('  $name: " "');
+
+settings.push('- placementEnabled: true');
+labels(settings, '  ', '$name', ['Placement', 'Расположение', 'Ubicación', 'Anordnung', 'Posição', '位置']);
+labels(settings, '  ', '$description', [
+  'Change the default position of built-in commands',
+  'Изменение предустановленного положения основных команд',
+  'Cambiar la posición predeterminada de los comandos predefinidos',
+  'Standardposition der integrierten Befehle ändern',
+  'Alterar a posição padrão dos comandos predefinidos',
+  '更改内置命令的默认位置',
+]);
+settings.push('- placement:');
+const builtInLabels = ['Built-in command', 'Предустановленная команда', 'Comando predefinido', 'Integrierter Befehl', 'Comando predefinido', '内置命令'];
+ruleField('item', 'none', builtInLabels, choices);
 ruleField('position', 'default', ['Position', 'Положение', 'Posición', 'Position', 'Posição', '相对位置'], [
   ['default', ['Default', 'По умолчанию', 'Predeterminada', 'Standard', 'Padrão', '默认']],
   ['before', ['Before item', 'Перед пунктом', 'Antes del elemento', 'Vor dem Eintrag', 'Antes do item', '在该项之前']],
   ['after', ['After item', 'После пункта', 'Después del elemento', 'Nach dem Eintrag', 'Depois do item', '在该项之后']],
-  ['inside', ['In submenu', 'В подменю', 'En el submenú', 'Im Untermenü', 'No submenu', '在子菜单中']],
-], null, true);
-ruleField('anchor', 'none', ['Menu item', 'Пункт меню', 'Elemento del menú', 'Menüeintrag', 'Item de menu', '菜单项'],
-  choices, null, true);
-labels(settings, '      ', '$name', ['Placement', 'Расположение', 'Ubicación', 'Anordnung', 'Localização', '位置']);
-labels(settings, '      ', '$description', [
-  'Set the position of the command relative to other menu items',
-  'Определение положения команды относительно других пунктов меню',
-  'Definir la posición del comando respecto a otros elementos del menú',
-  'Position des Befehls relativ zu anderen Menüeinträgen festlegen',
-  'Definir a posição do comando em relação aos outros itens do menu',
-  '设置命令相对于其他菜单项的位置',
+  ['first', ['Start of submenu', 'В начало подменю', 'Al principio del submenú', 'Am Anfang des Untermenüs', 'No início do submenu', '子菜单开头']],
+  ['last', ['End of submenu', 'В конец подменю', 'Al final del submenú', 'Am Ende des Untermenüs', 'No final do submenu', '子菜单末尾']],
 ]);
+settings.push('    - related:');
+ruleField('item', 'none', builtInLabels, choices, null, true);
+labels(settings, '      ', '$name', ['Related item', 'Связанный пункт', 'Elemento relacionado', 'Bezugseintrag', 'Item relacionado', '关联项']);
 ruleField('separator', false, ['Separator', 'Разделитель', 'Separador', 'Trennlinie', 'Separador', '分隔线'], null, [
   'Adds a separator before the command if there isn’t one already',
   'Устанавливается перед командой, если в этом месте нет разделителя',

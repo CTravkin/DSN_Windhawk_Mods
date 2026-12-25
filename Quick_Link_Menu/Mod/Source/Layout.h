@@ -1,7 +1,7 @@
 // A sibling depends on its anchor's final parent, not its original parent.
 // Fixed catalog positions form a valid forest and are the last fallback.
 namespace Layout {
-enum class Position { Default, Before, After, Inside };
+enum class Position { Default, Before, After, FirstChild, LastChild };
 enum class Source { Builtin, Custom };
 
 struct Id {
@@ -114,7 +114,7 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
     while (resolveConflict()) {}
 
     struct Attachments {
-        std::vector<int> before, after, inside;
+        std::vector<int> before, after, first, children, last;
     };
     std::vector<Attachments> attached(count);
     std::vector<int> order;
@@ -132,7 +132,9 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
             switch (link.position) {
             case Position::Before: anchor.before.push_back(i); break;
             case Position::After: anchor.after.push_back(i); break;
-            default: anchor.inside.push_back(i); break;
+            case Position::FirstChild: anchor.first.push_back(i); break;
+            case Position::Default: anchor.children.push_back(i); break;
+            case Position::LastChild: anchor.last.push_back(i); break;
             }
         }
     }
@@ -141,7 +143,9 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
         node.group = group;
         for (int child : attached[i].before) self(self, child, group, list);
         list.push_back(i);
-        for (int child : attached[i].inside) self(self, child, group, node.children);
+        for (int child : attached[i].first) self(self, child, group, node.children);
+        for (int child : attached[i].children) self(self, child, group, node.children);
+        for (int child : attached[i].last) self(self, child, group, node.children);
         for (int child : attached[i].after) self(self, child, group, list);
     };
     for (int root : roots) emit(emit, root, items[root].group, tree.roots);

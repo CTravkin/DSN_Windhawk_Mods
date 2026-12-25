@@ -25,7 +25,7 @@ for (const [group, key, value, title, hint] of [
   ['general', 'quickLaunchKeys', 'none', 'Клавиши быстрого запуска', 'Подчеркнутые буквы из штатного меню Win+X позволяют запускать команды, выделять пункты или открывать подменю'],
   ['general', 'hideAdminCommands', false, 'Скрытие команд администратора', 'Если выполнение команды запрещено текущему пользователю или повышение прав запрещено, она скрывается'],
   ['general', 'showHandCursor', true, 'Индикация активных команд', 'При наведении на область, нажатие в которой выполняет команду, указатель принимает форму руки'],
-  ['commandOptions', null, null, 'Настройки команд', 'Дополнительные параметры конкретных команд'],
+  ['commandOptions', null, null, 'Особые настройки', 'Дополнительные параметры конкретных команд'],
   ['commandOptions', 'terminalAsAdmin', false, 'Терминал от имени администратора', 'Изменение взаимного расположения команд «Терминал» и «Терминал (Администратор)»'],
   ['commandOptions', 'primaryPowerAction', 'shutdown', 'Завершение работы', 'Нажатие на список способов завершения работы выполняет выбранное действие'],
 ]) {
@@ -45,7 +45,7 @@ for (const [group, key, value, title, hint] of [
 }
 
 test('the section title and description belong to the top-level switch', () => {
-  for (const group of ['windowsSettings', 'controlPanel', 'administration', 'commands', 'layout']) {
+  for (const group of ['windowsSettings', 'controlPanel', 'administration', 'commands', 'commandOverrides', 'placement']) {
     const start = lines.indexOf(`- ${group}Enabled: true`);
     assert.ok(start >= 0, `${group} needs a top-level switch enabled by default`);
     const end = lines.indexOf(`- ${group}:`);
@@ -122,32 +122,33 @@ test('layout rules use the same unambiguous catalog order in every locale', () =
   const ids = choices.map(({entry}) => entry.uid);
   assert.equal(new Set(ids).size, 113);
   assert.ok(ids.every(id => /^[a-z][a-z0-9_]*$/.test(id)));
-  const layout = lines.slice(lines.indexOf('- layout:') + 1);
-  assert.deepEqual(layout.filter(line => /^  (?:- |  |    )- /.test(line)),
-    ['  - - item: none', '    - name: ""', '    - placement:', '      - position: default',
-      '      - anchor: none', '    - separator: false']);
-  for (const field of ['position', 'anchor']) {
-    assert.ok(source.includes(`L"layout[%d].placement.${field}"`));
-  }
+  const start = lines.indexOf('- commandOverrides:');
+  const placement = lines.indexOf('- placement:');
+  assert.ok(start > lines.indexOf('- commands:') && placement > start);
+  const layout = lines.slice(start + 1);
+  const fields = block => block.filter(line => /^  (?:- |  |    )- /.test(line));
+  assert.deepEqual(fields(lines.slice(start + 1, placement)), ['  - - item: none', '    - name: ""']);
+  assert.deepEqual(fields(lines.slice(placement + 1)), ['  - - item: none', '    - position: default',
+    '    - related:', '      - item: none', '    - separator: false']);
+  assert.doesNotMatch(source, /L"layout(?:Enabled|\[)|^- layout(?:Enabled)?:/m);
+  for (const key of ['commandOverridesEnabled', 'commandOverrides[%d].item', 'commandOverrides[%d].name',
+    'placementEnabled', 'placement[%d].item', 'placement[%d].position', 'placement[%d].related.item',
+    'placement[%d].separator']) assert.ok(source.includes('L"' + key + '"'), key);
   for (const [i, suffix] of locales.entries()) {
-    const names = layout.filter(line => line.trimStart().startsWith(`$name${suffix}: "`))
+    const labels = key => layout.filter(line => line.trimStart().startsWith(key + suffix + ': "'))
       .map(line => JSON.parse(line.slice(line.indexOf('"')))).filter(name => name.trim());
-    assert.equal(names.length, 6);
-    const descriptions = layout.filter(line => line.startsWith(`      $description${suffix}: "`))
-      .map(line => JSON.parse(line.slice(line.indexOf('"'))));
-    assert.equal(descriptions.length, 4);
-    assert.ok(descriptions.every(text => text.trim()));
-    const section = lines.slice(lines.indexOf('- layoutEnabled: true'), lines.indexOf('- layout:'))
-      .find(line => line.startsWith(`  $description${suffix}: "`));
-    const hint = JSON.parse(section.slice(section.indexOf('"')));
-    assert.equal(hint.split('\n').length, 2);
+    const names = labels('$name');
+    const hints = labels('$description');
+    assert.equal(names.length, 8);
+    assert.equal(hints.length, 3);
     if (suffix === ':ru-RU') {
-      assert.equal(hint, 'Изменение видимых названий и расположения отдельных команд\nИзменения применяются последовательно; изменения, расположенные ниже, переопределяют предыдущие');
-      assert.deepEqual(names, ['Команда', 'Видимое имя', 'Положение', 'Пункт меню', 'Расположение', 'Разделитель']);
-      assert.deepEqual(descriptions, [
-        'Выбор пункта меню или команды из предустановленного набора',
+      assert.ok(lines.includes('  $name:ru-RU: "Настройка команд"'));
+      assert.ok(lines.includes('  $description:ru-RU: "Изменение параметров предустановленных пунктов меню"'));
+      assert.deepEqual(names, ['Команда', 'Видимое имя', 'Расположение', 'Предустановленная команда',
+        'Положение', 'Предустановленная команда', 'Связанный пункт', 'Разделитель']);
+      assert.deepEqual(hints, [
         'Первый знак & перед буквой или цифрой назначает клавишу быстрого запуска',
-        'Определение положения команды относительно других пунктов меню',
+        'Изменение предустановленного положения основных команд',
         'Устанавливается перед командой, если в этом месте нет разделителя',
       ]);
     }
@@ -162,9 +163,12 @@ test('layout rules use the same unambiguous catalog order in every locale', () =
       }
       return [entries];
     });
-    assert.equal(lists.length, 3);
-    assert.deepEqual(lists[0], lists[2]);
-    assert.deepEqual(lists[1].map(([id]) => id), ['default', 'before', 'after', 'inside']);
+    assert.equal(lists.length, 4);
+    assert.deepEqual(lists[0], lists[1]);
+    assert.deepEqual(lists[0], lists[3]);
+    assert.deepEqual(lists[2].map(([id]) => id), ['default', 'before', 'after', 'first', 'last']);
+    if (suffix === ':ru-RU') assert.deepEqual(lists[2].map(([, name]) => name),
+      ['По умолчанию', 'Перед пунктом', 'После пункта', 'В начало подменю', 'В конец подменю']);
     assert.deepEqual(lists[0].map(([id]) => id), ['none', ...ids]);
     assert.equal(new Set(lists[0].map(([, name]) => name)).size, 114);
     for (const [n, { group, row, entry }] of choices.entries()) {

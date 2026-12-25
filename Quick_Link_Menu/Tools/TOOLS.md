@@ -30,10 +30,11 @@ availability, the background work queue, and power command matching.
 Build `Tests/quick-keys-tests.cpp` with Windhawk clang++ using C++23 to test
 submenu selection, cycling, and localized key annotations.
 
-The optional `uid` is the stable ID in both placement lists. Keep existing IDs
-and visibility keys when renaming or moving items. The power branch has no IDs.
-Each `layout` entry contains the command, its display name, a `placement` group
-with `position` and `anchor`, and a separate separator switch. Keep the two
-nested keys in sync with `ReadLayout` and the generated settings tests.
+The optional `uid` is the stable ID shared by the three command selectors.
+Keep existing IDs and visibility keys when renaming or moving items. The power
+branch has no IDs. Each `commandOverrides` entry contains `item` and `name`.
+Each `placement` entry contains `item`, `position`, `related.item` and `separator`.
+Keep the two independent switches and their lists in sync with `ReadLayout`
+and the generated settings tests.
 Build `Tests/layout-tests.cpp` with Windhawk clang++ using C++23 to test
 placement dependencies, conflicting rules, visibility and separators.

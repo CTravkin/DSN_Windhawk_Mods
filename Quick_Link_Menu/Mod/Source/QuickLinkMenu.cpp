@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.0.5
+// @version         2.1.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite
 // ==/WindhawkMod==
-// Build: 57
+// Build: 58
 
 // ==WindhawkModReadme==
 /*
@@ -48,26 +48,29 @@ right-clicking the Start button.
 - **Terminal.** Swap Terminal and Terminal (Admin) along with their labels and
   keys. The submenu stays in place.
 
-### Names and placement
+### Customize commands and placement
 
-Under **Command**, select a built-in item by its original menu path.
-For example, rename **Task Manager** to `&Tasks` to assign T when quick launch
-keys are enabled. Use `&&` for a literal ampersand. Without a marker the Windows
-shortcut is preserved, if available.
+In **Customize commands**, select a **Command** by its original menu path and
+enter a **Display name**. For example, rename **Task Manager** to `&Tasks` to
+assign T when quick launch keys are enabled. Use `&&` for a literal ampersand.
+Without a marker the Windows shortcut is preserved, if available.
 
-Under **Placement**, choose **Before item**, **After item**, or **In submenu**
-for **Position**, then select the reference **Menu item**.
-Moving **File Explorer** into **System** appends the whole branch.
-There is no fixed nesting limit. Windows may overlap earlier menus near the
-edge of the screen. Moves that create a cycle are skipped. The power menu
-and its actions stay in their original positions.
+In **Placement**, select a **Built-in command**, its **Position**, and a
+**Related item**. Choose **Before item** or **After item** to keep the command
+at the same level as the related item. **Start of submenu** and **End of submenu**
+move the entire branch before or after the existing children. Both create a
+submenu if needed. Each group keeps its rule order, even in a new submenu.
+Moves that create a cycle are skipped. There is no fixed nesting limit.
+Windows may overlap earlier menus near the edge of the screen.
 
-Rules apply in list order. Later assignments override earlier ones for the same
-property. Empty names and default placement leave earlier assignments intact.
-**Separator** adds a line before the command only if needed. A disabled
-parent can open a path to an explicitly moved item without running its own
-command or revealing its other hidden children. Turn off **Names and placement**
-to pause all rules, or remove a rule to undo its changes.
+**Separator** adds a line before the command only if needed. Leave **Position**
+at **Default** to add just a separator. A disabled parent can open a path to an
+explicitly moved item without running its own command or revealing other hidden
+children. The power menu and its actions are excluded from the lists.
+
+Each section can be turned off independently without losing its rules.
+Later assignments override earlier ones for the same property. Empty names
+and default positions leave earlier assignments intact.
 
 ### Menu sections
 
@@ -124,7 +127,7 @@ command. A letter assigned to a submenu opener opens that submenu.
 To change the menu, open **Quick Link Menu → Settings** in Windhawk. Section
 switches are below their descriptions. Row and submenu switches follow the menu
 order. Find submenu behavior and the administrator filter under **General settings**,
-and Terminal and power actions under **Command settings**.
+and Terminal and power actions under **Special settings**.
 
 ## Links
 
@@ -355,21 +358,31 @@ Layout::Tree ReadLayout() {
         return {};
     };
     std::vector<Rule> rules;
-    if (Wh_GetIntSetting(L"layoutEnabled")) {
+    if (Wh_GetIntSetting(L"commandOverridesEnabled")) {
         for (int i = 0; ; ++i) {
-            const auto selected = WindhawkUtils::StringSetting::make(L"layout[%d].item", i);
+            const auto selected = WindhawkUtils::StringSetting::make(L"commandOverrides[%d].item", i);
             if (!*selected.get()) break; // "none" is an empty row, not the end of the list.
             const auto id = lookup(selected.get());
             if (id.value.empty()) continue;
-            const auto name = WindhawkUtils::StringSetting::make(L"layout[%d].name", i);
-            const auto placement = WindhawkUtils::StringSetting::make(L"layout[%d].placement.position", i);
-            const std::wstring_view value = placement.get();
-            const auto position = value == L"inside" ? Position::Inside :
-                                  value == L"after" ? Position::After :
-                                  value == L"before" ? Position::Before : Position::Default;
-            const auto anchor = WindhawkUtils::StringSetting::make(L"layout[%d].placement.anchor", i);
-            rules.push_back({id, position, lookup(anchor.get()), name.get(),
-                             Wh_GetIntSetting(L"layout[%d].separator", i) != 0});
+            const auto name = WindhawkUtils::StringSetting::make(L"commandOverrides[%d].name", i);
+            if (*name.get()) rules.push_back({id, Position::Default, {}, name.get()});
+        }
+    }
+    if (Wh_GetIntSetting(L"placementEnabled")) {
+        for (int i = 0; ; ++i) {
+            const auto selected = WindhawkUtils::StringSetting::make(L"placement[%d].item", i);
+            if (!*selected.get()) break;
+            const auto id = lookup(selected.get());
+            if (id.value.empty()) continue;
+            const auto position = WindhawkUtils::StringSetting::make(L"placement[%d].position", i);
+            const std::wstring_view value = position.get();
+            const auto mode = value == L"first" ? Position::FirstChild :
+                              value == L"last" ? Position::LastChild :
+                              value == L"after" ? Position::After :
+                              value == L"before" ? Position::Before : Position::Default;
+            const auto anchor = WindhawkUtils::StringSetting::make(L"placement[%d].related.item", i);
+            rules.push_back({id, mode, lookup(anchor.get()), {},
+                             Wh_GetIntSetting(L"placement[%d].separator", i) != 0});
         }
     }
     return Arrange(items, {}, rules, [](int index, PCWSTR reason) {
