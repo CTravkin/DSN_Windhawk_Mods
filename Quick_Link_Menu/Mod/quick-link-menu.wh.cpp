@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.1.4
+// @version         2.1.5
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite
 // ==/WindhawkMod==
-// Build: 62
+// Build: 63
 
 // ==WindhawkModReadme==
 /*
@@ -4108,10 +4108,21 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
         int slot = count;
         for (int i : ring) {
             int parent = items[i].parent;
-            for (int n = 0; parent >= 0 && n < count; ++n) parent = selected[parent].anchor;
-            if (parent < 0 && i < slot) slot = i;
+            // A path back to our own ring permanently rules out this
+            // slot. A path into a different unresolved ring merely has
+            // to wait, even if a later root slot is already available.
+            int n = 0;
+            while (parent >= 0 && n < count && !std::ranges::binary_search(ring, parent)) {
+                parent = selected[parent].anchor;
+                ++n;
+            }
+            if (parent < 0) {
+                slot = i;
+                break;
+            }
+            if (n == count && !allowFallback) return RingResult::Pending;
         }
-        if (slot == count || (!allowFallback && slot != ring.front())) return RingResult::Pending;
+        if (slot == count) return RingResult::Pending;
         blocks[slot] = std::move(sorted);
         for (int i : members) {
             inBlock[i] = i != slot;

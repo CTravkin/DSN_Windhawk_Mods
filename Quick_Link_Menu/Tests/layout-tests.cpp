@@ -110,6 +110,12 @@ int main() {
     const auto lastCross = Arrange(entryLast, {}, crossLevel, fail);
     assert(firstCross.roots == List({1,3}) && firstCross.nodes[1].children == List({2,4,0}));
     assert(lastCross.roots == List({0,2}) && lastCross.nodes[0].children == List({1,3,4}));
+    constexpr Item forced[] = {{parent,-1,0},{a,0,0},{x,-1,1},{c,2,1},{d,-1,1},{b,-1,2}};
+    const Rule dependent[] = {{a,Before,b},{b,After,a},{c,Before,d},{d,After,c},
+                              {parent,FirstChild,c},{x,LastChild,c}};
+    const auto fallback = Arrange(forced, {}, dependent, fail);
+    assert(fallback.roots == List({3,4}) && fallback.nodes[3].children == List({0,2}));
+    assert(fallback.nodes[0].children == List({1,5}));
     constexpr Item sameParent[] = {{parent,-1,0},{a,0,0},{b,0,0},{c,0,0}};
     assert(Arrange(sameParent, {}, shared, fail).nodes[0].children == List({2,1,3}));
     const Rule rotation[] = {{b,FirstChild,c},{a,FirstChild,b},{c,FirstChild,a}};
