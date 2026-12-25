@@ -1,10 +1,13 @@
-// A filtered or missing administrator action must not displace Terminal.
-template<class Available>
-bool CanSwapTerminals(bool requested, Available available) {
-    if (!requested) return false;
-    for (auto const& item : catalog)
-        if (std::wstring_view(item.action) == L"native:10961") return available(item);
-    return false;
+// Shift and swapping use the stock action, independently of the optional menu row.
+// The resolver still checks Windows availability and the user's credentials filter.
+template<class ResolveAction>
+auto ResolveAdminTerminal(bool swap, bool shift, ResolveAction resolve)
+    -> decltype(resolve(catalog[0])) {
+    if (swap || shift) {
+        for (auto const& item : catalog)
+            if (std::wstring_view(item.action) == L"native:10961") return resolve(item);
+    }
+    return std::nullopt;
 }
 
 struct AvailabilitySnapshot {

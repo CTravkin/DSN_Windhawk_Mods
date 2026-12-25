@@ -28,8 +28,9 @@ right-clicking the Start button.
 - **Quick launch keys.** Enable Windows letter shortcuts for supported Win+X
   commands. In **All commands** mode, a letter can open a closed submenu and
   focus the matching item.
-- **Terminal.** Swap Terminal and Terminal (Admin) along with their labels and
-  keys. The submenu stays in place.
+- **Terminal.** Terminal (Admin) is hidden by default. Hold Shift to run Terminal
+  as administrator even when the separate entry is hidden. Swapping the two
+  commands also swaps their labels and keys. The submenu stays in place.
 
 ### Customize commands and placement
 

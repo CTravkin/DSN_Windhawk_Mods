@@ -45,6 +45,17 @@ for (const [group, key, value, title, hint] of [
   });
 }
 
+test('Terminal defaults to a normal launch with Shift available and the admin row hidden', () => {
+  setting('general', 'shiftAsAdmin', true);
+  setting('commandOptions', 'terminalAsAdmin', false);
+  setting('administration', 'terminalVisible', true);
+  const start = lines.indexOf('  - terminal:');
+  assert.ok(start > lines.indexOf('- administration:'));
+  const terminal = lines.slice(start + 1, lines.findIndex((line, index) => index > start && !line.startsWith('    ')));
+  assert.ok(terminal.includes('    - terminalAdmin: false'));
+  assert.ok(terminal.includes('    - powershell: true'));
+});
+
 test('the section title and description belong to the top-level switch', () => {
   for (const group of ['windowsSettings', 'controlPanel', 'administration', 'commands', 'commandOverrides', 'additional', 'placement']) {
     const start = lines.indexOf(`- ${group}Enabled: true`);

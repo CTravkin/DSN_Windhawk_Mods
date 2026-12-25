@@ -61,10 +61,14 @@ ModuleWorkQueue moduleWorkQueue;
 #include "../Mod/Source/Availability.h"
 
 void TestCredentials() {
-    const auto standardOnly = [](auto const& item) { return std::wstring_view(item.action) != L"native:10961"; };
-    assert(!CanSwapTerminals(true, standardOnly));
-    assert(!CanSwapTerminals(false, [](auto const&) { return true; }));
-    assert(CanSwapTerminals(true, [](auto const& item) { return &item == &catalog[3]; }));
+    const auto available = [](auto const& item) { return std::optional{&item}; };
+    const auto filtered = [](auto const&) { return std::optional<const CatalogItem*>{}; };
+    assert(ResolveAdminTerminal(false, true, available).value() == &catalog[3]);
+    assert(ResolveAdminTerminal(true, false, available).value() == &catalog[3]);
+    assert(ResolveAdminTerminal(true, true, available).value() == &catalog[3]);
+    assert(!ResolveAdminTerminal(false, false, available));
+    assert(!ResolveAdminTerminal(false, true, filtered));
+    assert(!ResolveAdminTerminal(true, true, filtered));
     assert(LegacyAdminApprovalMode(ERROR_FILE_NOT_FOUND, 0));
     assert(LegacyAdminApprovalMode(ERROR_SUCCESS, 1));
     assert(!LegacyAdminApprovalMode(ERROR_SUCCESS, 2));

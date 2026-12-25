@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.5.3
+// @version         2.5.4
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 74
+// Build: 75
 
 // ==WindhawkModReadme==
 /*
@@ -48,8 +48,9 @@ right-clicking the Start button.
 - **Quick launch keys.** Enable Windows letter shortcuts for supported Win+X
   commands. In **All commands** mode, a letter can open a closed submenu and
   focus the matching item.
-- **Terminal.** Swap Terminal and Terminal (Admin) along with their labels and
-  keys. The submenu stays in place.
+- **Terminal.** Terminal (Admin) is hidden by default. Hold Shift to run Terminal
+  as administrator even when the separate entry is hidden. Swapping the two
+  commands also swaps their labels and keys. The submenu stays in place.
 
 ### Customize commands and placement
 
@@ -2427,9 +2428,6 @@ struct MenuBuilder {
     }
 
     void Register(RenderedRow const& row, C::MenuFlyoutSubItem const& parent) const {
-        if (pending.shiftAsAdmin && row.destination.item &&
-            std::wstring_view(row.destination.item->action) == L"native:10961")
-            pending.adminTerminal = row.destination.original;
         if (parent) pending.submenus.items.push_back(row.element);
         AddMenuKeyRow(pending, row.element, row.destination, parent, stock,
                       !row.power || row.opener, row.opener, row.name.mnemonic, row.keySource);
@@ -2458,9 +2456,12 @@ void TryPatchMenu(C::MenuFlyout const& menu) {
     pending->shiftAsAdmin = snapshot.shiftAsAdmin;
     if (snapshot.showHandCursor) pending->commandCursor = LoadCursorW(nullptr, IDC_HAND);
 
-    const bool swapTerminals = CanSwapTerminals(snapshot.terminalAsAdmin, [&](const CatalogItem& item) {
-        return Resolve(item, stock, availability, snapshot.hideAdminCommands).has_value();
-    });
+    const auto adminTerminal = ResolveAdminTerminal(
+        snapshot.terminalAsAdmin, snapshot.shiftAsAdmin, [&](const CatalogItem& item) {
+            return Resolve(item, stock, availability, snapshot.hideAdminCommands);
+        });
+    if (snapshot.shiftAsAdmin && adminTerminal) pending->adminTerminal = adminTerminal->original;
+    const bool swapTerminals = snapshot.terminalAsAdmin && adminTerminal.has_value();
     const MenuBuilder builder{*pending, snapshot, stock, availability, recognizedPowerMenu,
                               DarkMenu(menu), swapTerminals};
     std::vector<C::MenuFlyoutItemBase> visible;

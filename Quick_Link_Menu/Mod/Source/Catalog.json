@@ -1603,6 +1603,7 @@
           {
             "id": "terminalAdmin",
             "uid": "terminal_admin",
+            "enabled": false,
             "glyph": "e7ef",
             "action": "native:10961",
             "resource": "",
