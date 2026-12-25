@@ -7,16 +7,16 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.1.5
+// @version         2.2.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
 // @license         MIT
 // @include         explorer.exe
 // @architecture    x86-64
-// @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite
+// @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion
 // ==/WindhawkMod==
-// Build: 63
+// Build: 64
 
 // ==WindhawkModReadme==
 /*
@@ -71,6 +71,15 @@ children. The power menu and its actions are excluded from the lists.
 Each section can be turned off independently without losing its rules.
 Later assignments override earlier ones for the same property. Empty names
 and default positions leave earlier assignments intact.
+
+### Additional commands
+
+Enter a **Path** to add a program, shortcut, folder, document, URL or protocol.
+**Arguments** and **Working directory** are separate. Paths may contain spaces
+and environment variables. A custom **Display name** can include a quick launch
+key using &. Automatic names use Windows labels, Explorer names or the web host.
+If the label is unavailable, the identifier or file name is used. Unavailable
+targets stay in the menu. Additional commands appear in list order at the bottom.
 
 ### Menu sections
 
@@ -2014,6 +2023,75 @@ and Terminal and power actions under **Special settings**.
       $description:de-DE: "Das erste & vor einem Buchstaben oder einer Ziffer legt die Zugriffstaste fest"
       $description:pt-BR: "O primeiro & antes de uma letra ou de um dígito define a tecla de acesso"
       $description:zh-CN: "第一个位于字母或数字前的 & 用于指定访问键"
+  $name: " "
+- additionalEnabled: true
+  $name: "Additional commands"
+  $name:ru-RU: "Дополнительные команды"
+  $name:es-ES: "Comandos adicionales"
+  $name:de-DE: "Zusätzliche Befehle"
+  $name:pt-BR: "Comandos adicionais"
+  $name:zh-CN: "附加命令"
+  $description: "Custom menu items, programs, links and documents"
+  $description:ru-RU: "Пользовательские пункты меню, программы, ссылки и документы"
+  $description:es-ES: "Elementos de menú personalizados, programas, enlaces y documentos"
+  $description:de-DE: "Eigene Menüeinträge, Programme, Links und Dokumente"
+  $description:pt-BR: "Itens de menu personalizados, programas, links e documentos"
+  $description:zh-CN: "自定义菜单项、程序、链接和文档"
+- additional:
+  - - id: ""
+      $name: "Identifier"
+      $name:ru-RU: "Идентификатор"
+      $name:es-ES: "Identificador"
+      $name:de-DE: "Kennung"
+      $name:pt-BR: "Identificador"
+      $name:zh-CN: "标识符"
+      $description: "Unique command name for use in settings"
+      $description:ru-RU: "Уникальное имя команды для использования в настройках"
+      $description:es-ES: "Nombre único del comando para usar en la configuración"
+      $description:de-DE: "Eindeutiger Befehlsname zur Verwendung in den Einstellungen"
+      $description:pt-BR: "Nome exclusivo do comando para uso nas configurações"
+      $description:zh-CN: "在设置中使用的唯一命令名称"
+    - name: ""
+      $name: "Display name"
+      $name:ru-RU: "Видимое имя"
+      $name:es-ES: "Nombre visible"
+      $name:de-DE: "Anzeigename"
+      $name:pt-BR: "Nome de exibição"
+      $name:zh-CN: "显示名称"
+      $description: "The first & before a letter or digit assigns the quick launch key"
+      $description:ru-RU: "Первый знак & перед буквой или цифрой назначает клавишу быстрого запуска"
+      $description:es-ES: "El primer signo & antes de una letra o un dígito asigna la tecla de acceso"
+      $description:de-DE: "Das erste & vor einem Buchstaben oder einer Ziffer legt die Zugriffstaste fest"
+      $description:pt-BR: "O primeiro & antes de uma letra ou de um dígito define a tecla de acesso"
+      $description:zh-CN: "第一个位于字母或数字前的 & 用于指定访问键"
+    - command:
+      - path: ""
+        $name: "Path"
+        $name:ru-RU: "Путь"
+        $name:es-ES: "Ruta"
+        $name:de-DE: "Pfad"
+        $name:pt-BR: "Caminho"
+        $name:zh-CN: "路径"
+      - arguments: ""
+        $name: "Arguments"
+        $name:ru-RU: "Аргументы"
+        $name:es-ES: "Argumentos"
+        $name:de-DE: "Argumente"
+        $name:pt-BR: "Argumentos"
+        $name:zh-CN: "参数"
+      - directory: ""
+        $name: "Working directory"
+        $name:ru-RU: "Рабочая папка"
+        $name:es-ES: "Carpeta de trabajo"
+        $name:de-DE: "Arbeitsordner"
+        $name:pt-BR: "Pasta de trabalho"
+        $name:zh-CN: "工作目录"
+      $name: "Command"
+      $name:ru-RU: "Команда"
+      $name:es-ES: "Comando"
+      $name:de-DE: "Befehl"
+      $name:pt-BR: "Comando"
+      $name:zh-CN: "命令"
   $name: " "
 - placementEnabled: true
   $name: "Placement"
@@ -4266,6 +4344,108 @@ bool NeedsSeparator(int previousGroup, const Node& node) {
     return previousGroup >= 0 && (node.separator || previousGroup != node.group);
 }
 } // namespace Layout
+namespace Additional {
+std::wstring Trim(std::wstring_view value) {
+    constexpr auto spaces = L" \t\r\n\v\f\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000";
+    const auto start = value.find_first_not_of(spaces);
+    if (start == value.npos) return {};
+    return std::wstring(value.substr(start, value.find_last_not_of(spaces) - start + 1));
+}
+
+bool Equal(std::wstring_view a, std::wstring_view b) {
+    return a.size() == b.size() && (a.empty() ||
+           CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL);
+}
+
+std::wstring Expand(std::wstring value) {
+    value = Trim(value);
+    if (value.size() >= 2 && value.front() == L'"' && value.back() == L'"')
+        value = value.substr(1, value.size() - 2);
+    if (value.find(L'%') == value.npos || value.find(L"://") != value.npos) return value;
+    const DWORD length = ExpandEnvironmentStringsW(value.c_str(), nullptr, 0);
+    if (!length) return value;
+    std::wstring buffer(length, 0);
+    const auto used = ExpandEnvironmentStringsW(value.c_str(), buffer.data(), length);
+    if (!used || used > length) return value;
+    buffer.resize(used - 1);
+    return buffer;
+}
+
+std::wstring_view Scheme(std::wstring_view path) {
+    const auto end = path.find(L':');
+    if (end == path.npos || end < 2) return {};
+    const auto name = path.substr(0, end);
+    if (!std::ranges::all_of(name, [](wchar_t c) {
+            return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
+                   (c >= L'0' && c <= L'9') || c == L'+' || c == L'-' || c == L'.';
+        })) return {};
+    return name;
+}
+
+std::wstring Host(std::wstring_view path) {
+    const auto scheme = Scheme(path);
+    if (!Equal(scheme, L"http") && !Equal(scheme, L"https")) return {};
+    path.remove_prefix(scheme.size() + 1);
+    if (!path.starts_with(L"//")) return {};
+    path.remove_prefix(2);
+    path = path.substr(0, path.find_first_of(L"/?#"));
+    path.remove_prefix(path.rfind(L'@') + 1);
+    if (Equal(path.substr(0, 4), L"www.")) path.remove_prefix(4);
+    return std::wstring(path);
+}
+
+std::wstring Fallback(std::wstring_view path, std::wstring_view id) {
+    if (auto name = Host(path); !name.empty()) return name;
+    if (!id.empty()) return std::wstring(id);
+    if (auto scheme = Scheme(path); !scheme.empty()) return std::wstring(scheme);
+    while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/')) path.remove_suffix(1);
+    const auto file = path.substr(path.find_last_of(L"\\/") + 1);
+    if (file.empty()) return std::wstring(path);
+    const auto dot = file.rfind(L'.');
+    if (dot != file.npos && dot && Equal(file.substr(dot), L".exe")) return std::wstring(file.substr(0, dot));
+    return std::wstring(file);
+}
+
+struct Command {
+    std::wstring id, name, path, arguments, directory;
+    std::mutex lock;
+    std::wstring caption;
+};
+
+using List = std::vector<std::shared_ptr<Command>>;
+
+std::wstring FileTitle(PCWSTR file) {
+    DWORD unused{};
+    const auto size = GetFileVersionInfoSizeW(file, &unused);
+    if (!size || size > 4 * 1024 * 1024) return {};
+    std::vector<BYTE> data(size);
+    if (!GetFileVersionInfoW(file, 0, size, data.data())) return {};
+    struct Translation { WORD language, page; };
+    Translation* table{};
+    UINT bytes{};
+    if (!VerQueryValueW(data.data(), L"\\VarFileInfo\\Translation", reinterpret_cast<void**>(&table), &bytes))
+        return {};
+    for (const auto field : {L"FileDescription", L"ProductName"}) {
+        for (UINT i = 0; i < bytes / sizeof(Translation); ++i) {
+            wchar_t key[128]{};
+            swprintf_s(key, L"\\StringFileInfo\\%04x%04x\\%s", table[i].language, table[i].page, field);
+            PWSTR value{};
+            UINT chars{};
+            if (VerQueryValueW(data.data(), key, reinterpret_cast<void**>(&value), &chars) && chars > 1)
+                return std::wstring(value, chars - 1);
+        }
+    }
+    return {};
+}
+
+std::wstring ApplicationName(PCWSTR target, ASSOCF flags) {
+    wchar_t name[1024]{};
+    DWORD length = ARRAYSIZE(name);
+    if (AssocQueryStringW(flags, ASSOCSTR_FRIENDLYAPPNAME, target, nullptr, name, &length) == S_OK)
+        return name;
+    return {};
+}
+} // namespace Additional
 
 enum class HoverMode { Immediate, Delayed, Arrow, ArrowClick };
 enum class HoverZone { Outside, Body, Arrow };
@@ -4277,6 +4457,7 @@ struct Settings {
     bool showHandCursor{};
     bool terminalAsAdmin{};
     std::shared_ptr<const Layout::Tree> layout;
+    Additional::List additional;
     std::wstring primaryPowerAction;
     std::array<bool, std::size(sectionEnabledKeys)> enabledSections{};
     std::array<bool, std::size(catalog)> enabled{};
@@ -4288,6 +4469,9 @@ struct Destination {
     CatalogItem const* item{};
     C::MenuFlyoutItem original{nullptr};
     unsigned powerKeyCaption{};
+    std::shared_ptr<Additional::Command> custom;
+
+    bool HasAction() const { return item || (custom && !custom->path.empty()); }
 };
 
 struct MenuKeyRow {
@@ -4412,12 +4596,66 @@ void OnRow(RowInteraction* row, Function&& function) noexcept {
     }
 }
 
-Layout::Tree ReadLayout() {
+// The engine returns "" for both missing strings and empty rows. On
+// installed Windhawk use the last stored row, including gaps. Portable
+// profiles without a registry key get a lookahead across blank entries.
+int LastAdditionalRow() {
+    const std::wstring path = std::wstring(L"SOFTWARE\\Windhawk\\Engine\\Mods\\") + WH_MOD_ID + L"\\Settings";
+    HKEY key{};
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS)
+        return -1;
+    int last = -1;
+    for (DWORD index = 0;; ++index) {
+        wchar_t field[256]{};
+        DWORD length = ARRAYSIZE(field);
+        const auto result = RegEnumValueW(key, index, field, &length, nullptr, nullptr, nullptr, nullptr);
+        if (result == ERROR_MORE_DATA) continue;
+        if (result != ERROR_SUCCESS) break;
+        constexpr std::wstring_view prefix = L"additional[";
+        if (!std::wstring_view(field).starts_with(prefix)) continue;
+        wchar_t* end{};
+        const auto number = wcstol(field + prefix.size(), &end, 10);
+        if (*end == L']' && number >= 0 && number < 100000) last = std::max(last, static_cast<int>(number));
+    }
+    RegCloseKey(key);
+    return last;
+}
+
+Additional::List ReadAdditional() {
+    Additional::List commands;
+    if (!Wh_GetIntSetting(L"additionalEnabled")) return commands;
+    const int last = LastAdditionalRow();
+    int blanks = 0;
+    for (int i = 0; i <= last || (last < 0 && blanks < 32); ++i) {
+        const auto read = [i](PCWSTR key) {
+            const auto text = WindhawkUtils::StringSetting::make(key, i);
+            return std::wstring(text.get());
+        };
+        auto command = std::make_shared<Additional::Command>();
+        command->id = Additional::Trim(read(L"additional[%d].id"));
+        command->name = read(L"additional[%d].name");
+        command->path = Additional::Expand(read(L"additional[%d].command.path"));
+        if (command->id.empty() && command->name.empty() && command->path.empty()) {
+            ++blanks;
+            continue;
+        }
+        blanks = 0;
+        command->arguments = read(L"additional[%d].command.arguments");
+        command->directory = Additional::Expand(read(L"additional[%d].command.directory"));
+        command->caption = Additional::Fallback(command->path, command->id);
+        commands.push_back(std::move(command));
+    }
+    return commands;
+}
+
+Layout::Tree ReadLayout(const Additional::List& additional) {
     using namespace Layout;
     std::vector<Item> items;
     for (const auto& entry : catalog) items.push_back({{entry.uid}, entry.parent, entry.group});
+    for (auto const& command : additional)
+        items.push_back({{command->id, Source::Custom}, -1, static_cast<int>(std::size(sectionEnabledKeys))});
     const auto lookup = [&](std::wstring_view value) -> Id {
-        for (auto const& item : items) if (item.id.value == value) return item.id;
+        for (auto const& item : items) if (item.id.source == Source::Builtin && item.id.value == value) return item.id;
         return {};
     };
     std::vector<Rule> rules;
@@ -4456,7 +4694,8 @@ Layout::Tree ReadLayout() {
 void LoadSettings() {
 
     Settings next;
-    next.layout = std::make_shared<const Layout::Tree>(ReadLayout());
+    next.additional = ReadAdditional();
+    next.layout = std::make_shared<const Layout::Tree>(ReadLayout(next.additional));
     const auto value = WindhawkUtils::StringSetting::make(L"general.submenuHover");
     const std::wstring_view option = value.get();
     next.mode = option == L"delayed" ? HoverMode::Delayed :
@@ -4687,6 +4926,70 @@ std::wstring Caption(Destination const& destination) {
     return item.names[DisplayLanguage()];
 }
 
+std::wstring AdditionalTitle(std::wstring const& path) {
+    using Additional::Equal;
+    if (auto host = Additional::Host(path); !host.empty()) return host;
+    const auto scheme = Additional::Scheme(path);
+    const auto resource = path.substr(scheme.size() + (scheme.empty() ? 0 : 1));
+    for (const auto& item : catalog) {
+        const auto [kind, target] = Split(item.action, L':');
+        if (kind == L"uri" && Equal(scheme, L"ms-settings") && Equal(target, resource))
+            return Caption({&item});
+        if (kind != L"exe" || !scheme.empty()) continue;
+        const auto [program, arg] = Split(target, L';');
+        const auto file = arg.empty() ? program : arg;
+        if (!arg.empty() && !arg.ends_with(L".msc")) continue;
+        if (Equal(path, file) || Equal(path, ProgramPath(file))) return Caption({&item});
+    }
+    if (Equal(scheme, L"shell") || path.starts_with(L"::")) return ShellName(ShellId(path));
+    if (!scheme.empty()) {
+        if (Equal(scheme, L"ms-settings")) return resource;
+        return Additional::ApplicationName(std::wstring(scheme).c_str(), ASSOCF_IS_PROTOCOL);
+    }
+    const auto ext = PathFindExtensionW(path.c_str());
+    if (Equal(ext, L".exe") || Equal(ext, L".msc")) {
+        std::wstring file = path;
+        if (PathIsFileSpecW(path.c_str())) {
+            const auto system = SystemPath(path);
+            if (GetFileAttributesW(system.c_str()) != INVALID_FILE_ATTRIBUTES) file = system;
+        }
+        if (Equal(path, L"cmd.exe") || Equal(path, SystemPath(L"cmd.exe"))) {
+            constexpr PCWSTR titles[] = {L"Command Prompt", L"Командная строка", L"Símbolo del sistema",
+                                         L"Eingabeaufforderung", L"Prompt de Comando", L"命令提示符"};
+            return titles[DisplayLanguage()];
+        }
+        if (Equal(ext, L".exe")) {
+            if (auto name = Additional::ApplicationName(PathFindFileNameW(file.c_str()), ASSOCF_INIT_BYEXENAME);
+                !name.empty() && !Equal(name, PathFindFileNameW(file.c_str()))) return name;
+        }
+        return Additional::FileTitle(file.c_str());
+    }
+    return ShellName(ShellId(path));
+}
+
+void WarmAdditionalTitles() {
+    auto commands = ReadSettings().additional;
+    if (commands.empty()) return;
+    auto work = std::make_unique<Additional::List>(std::move(commands));
+    auto* context = work.release();
+    if (!moduleWorkQueue.Submit([](PTP_CALLBACK_INSTANCE, PVOID value) noexcept {
+        std::unique_ptr<Additional::List> rows(static_cast<Additional::List*>(value));
+        if (unloading || FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return;
+        for (auto const& row : *rows) {
+            if (unloading) break;
+            if (!row->name.empty() || row->path.empty() || PathIsUNCW(row->path.c_str())) continue;
+            try {
+                auto title = AdditionalTitle(row->path);
+                if (!title.empty()) {
+                    const std::lock_guard guard(row->lock);
+                    row->caption = std::move(title);
+                }
+            } catch (...) { /* Keep the local fallback. */ }
+        }
+        CoUninitialize();
+    }, context)) delete context;
+}
+
 void CALLBACK WarmSystemCaptions(PTP_CALLBACK_INSTANCE, PVOID) noexcept {
     if (unloading) return;
     const auto initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -4821,6 +5124,19 @@ void CALLBACK SelectSettingsCategory(PTP_CALLBACK_INSTANCE, PVOID data) noexcept
 
 void RunDestination(MenuSession& active, Destination destination) {
     const auto navigationGeneration = ++settingsNavigationGeneration;
+    if (destination.custom) {
+        const auto& command = *destination.custom;
+        if (command.path.empty()) return;
+        auto menu = active.menu;
+        menu.Hide();
+        SHELLEXECUTEINFOW info{};
+        info.lpFile = command.path.c_str();
+        if (!command.arguments.empty()) info.lpParameters = command.arguments.c_str();
+        if (!command.directory.empty()) info.lpDirectory = command.directory.c_str();
+        const DWORD error = LaunchWithShell(info);
+        if (error && error != ERROR_CANCELLED) Wh_Log(L"Additional command failed (Win32 error %lu)", error);
+        return;
+    }
     if (destination.original) {
         if (auto invoke = GetProvider<AV::IInvokeProvider>(destination.original, AP::PatternInterface::Invoke)) {
             auto menu = active.menu;
@@ -4962,7 +5278,7 @@ void UpdatePointerZone(RowInteraction& active, I::PointerRoutedEventArgs const& 
     active.owner->focusWhenLoaded = nullptr;
     const auto zone = PointerZone(active, args);
     if (args.Pointer().PointerDeviceType() == PointerType::Mouse)
-        UpdateCommandCursor(*active.owner, active.split, active.destination.item && zone == HoverZone::Body);
+        UpdateCommandCursor(*active.owner, active.split, active.destination.HasAction() && zone == HoverZone::Body);
     SetHoverZone(active, zone);
 }
 
@@ -5062,7 +5378,7 @@ bool AttachPointerEvents(RowInteraction& active) {
                 SetHoverZone(active, HoverZone::Outside);
             });
         });
-    if (!active.destination.item && active.mode != HoverMode::ArrowClick) return true;
+    if (!active.destination.HasAction() && active.mode != HoverMode::ArrowClick) return true;
 
     active.pointerPressed = active.layout.PointerPressed(winrt::auto_revoke,
         [row = &active](auto const&, I::PointerRoutedEventArgs const& args) {
@@ -5087,11 +5403,11 @@ bool AttachPointerEvents(RowInteraction& active) {
                 if (pressedHere || (!clickOnly && zone == HoverZone::Body)) args.Handled(true);
                 if (!pressedHere || active.owner->closing || active.pressedZone != zone) return;
                 if (clickOnly && (zone == HoverZone::Arrow ||
-                                  (zone == HoverZone::Body && !active.destination.item))) {
+                                  (zone == HoverZone::Body && !active.destination.HasAction()))) {
                     auto provider = active.expand;
                     if (provider.ExpandCollapseState() == X::Automation::ExpandCollapseState::Collapsed)
                         provider.Expand();
-                } else if (zone == HoverZone::Body && active.destination.item) {
+                } else if (zone == HoverZone::Body && active.destination.HasAction()) {
                     RunDestination(*active.owner, active.destination);
                 }
             });
@@ -5800,7 +6116,7 @@ void OnQuickKey(MenuSession& active, I::KeyRoutedEventArgs const& args) {
             targets.emplace_back();
             continue;
         }
-        const bool opener = !row.destination.item;
+        const bool opener = !row.destination.HasAction();
         const bool visible = std::ranges::all_of(Ancestors(active, row.element),
             [&](auto const& parent) { return QuickKeySubmenuOpen(active, parent); });
         targets.push_back({row.key, visible,
@@ -5853,7 +6169,7 @@ void OnMenuPreviewKey(MenuSession& active, I::KeyRoutedEventArgs const& args) {
         auto element = node.try_as<C::MenuFlyoutItemBase>();
         if (!element) continue;
         const auto row = std::ranges::find(active.keyRows, element, &MenuKeyRow::element);
-        if (row != active.keyRows.end() && row->destination.item &&
+        if (row != active.keyRows.end() && row->destination.HasAction() &&
             (args.Key() == Key::Enter || element.try_as<C::MenuFlyoutItem>())) {
             args.Handled(true);
             if (!args.KeyStatus().WasKeyDown) LaunchKeyboardCommand(active, *row);
@@ -6126,7 +6442,7 @@ C::MenuFlyoutItem CreateLeaf(MenuSession& pending, Destination const& destinatio
     if (caption.empty()) return nullptr;
     C::MenuFlyoutItem leaf;
     leaf.Text(caption);
-    if (destination.item->glyph) leaf.Icon(MakeIcon(destination.item->glyph));
+    if (destination.item && destination.item->glyph) leaf.Icon(MakeIcon(destination.item->glyph));
     auto owner = &pending;
     pending.clicks.push_back(leaf.Click(winrt::auto_revoke, [owner, destination](auto const&, auto const&) {
         if (unloading || session.get() != owner) return;
@@ -6238,21 +6554,32 @@ struct MenuBuilder {
 
     RenderedRow Build(int index, bool inherited) const {
         const auto& node = settings.layout->nodes[index];
-        const bool enabled = Layout::ActionEnabled(node, inherited, settings.enabled[index]);
+        const auto custom = index >= static_cast<int>(std::size(catalog)) ?
+            settings.additional[index - std::size(catalog)] : nullptr;
+        const bool enabled = Layout::ActionEnabled(node, inherited, custom || settings.enabled[index]);
         RenderedRow row;
-        row.power = std::wstring_view(catalog[index].action) == L"power:menu";
-        const int action = ActionIndex(index);
-        const auto& item = catalog[action];
+        row.power = !custom && std::wstring_view(catalog[index].action) == L"power:menu";
+        const int action = custom ? index : ActionIndex(index);
+        const auto* item = custom ? nullptr : &catalog[action];
         if (row.power) {
             if (!enabled) return {};
             PopulatePower(row, node);
             if (row.element) return row;
         } else {
-            if (enabled) {
-                if (auto dest = Resolve(item, stock, availability, settings.hideAdminCommands))
-                    row.destination = *dest;
+            if (custom) {
+                if (enabled) row.destination.custom = custom;
+                row.name = ParseDisplayName(custom->name, IsQuickKey);
+                if (row.name.text.empty()) {
+                    const std::lock_guard guard(custom->lock);
+                    row.name.text = custom->caption;
+                }
+            } else {
+                if (enabled) {
+                    if (auto dest = Resolve(*item, stock, availability, settings.hideAdminCommands))
+                        row.destination = *dest;
+                }
+                row.name = ParseDisplayName(settings.layout->nodes[action].name, IsQuickKey);
             }
-            row.name = ParseDisplayName(settings.layout->nodes[action].name, IsQuickKey);
             for (int child : node.children) {
                 auto result = Build(child, enabled);
                 if (!result.element) continue;
@@ -6261,10 +6588,11 @@ struct MenuBuilder {
                 row.children.push_back(std::move(result));
             }
         }
-        if (!row.destination.item && row.children.empty()) return {};
+        if (!row.destination.HasAction() && row.children.empty()) return {};
+        if (custom && row.name.text.empty()) return {};
         if (row.name.text.empty()) {
             row.name.text = row.opener ? MenuCaption(stock.power.Text()) :
-                Caption(row.destination.item ? row.destination : Destination{&item});
+                Caption(row.destination.item ? row.destination : Destination{item});
         }
         if (row.name.text.empty()) return {};
         if (row.children.empty()) {
@@ -6273,7 +6601,7 @@ struct MenuBuilder {
         }
         C::MenuFlyoutSubItem split;
         split.Text(row.name.text);
-        const auto glyph = row.destination.item ? row.destination.item->glyph : item.glyph;
+        const auto glyph = row.destination.item ? row.destination.item->glyph : (item ? item->glyph : 0);
         if (glyph) split.Icon(MakeIcon(glyph));
         for (auto const& child : row.children) {
             if (child.separator) split.Items().Append(C::MenuFlyoutSeparator());
@@ -6317,7 +6645,8 @@ void TryPatchMenu(C::MenuFlyout const& menu) {
     int previousGroup = -1;
     for (int index : snapshot.layout->roots) {
         const auto& node = snapshot.layout->nodes[index];
-        auto row = builder.Build(index, snapshot.enabledSections[node.group]);
+        auto row = builder.Build(index, node.group == static_cast<int>(snapshot.enabledSections.size()) ||
+                                       snapshot.enabledSections[node.group]);
         if (!row.element) continue;
         builder.Register(row, nullptr);
         if (Layout::NeedsSeparator(previousGroup, node)) visible.push_back(C::MenuFlyoutSeparator());
@@ -6537,6 +6866,7 @@ bool FinishTaskbarStartup() noexcept {
         trayWindow = window;
         trayThread = thread;
         RefreshAvailability();
+        WarmAdditionalTitles();
         if (!moduleWorkQueue.Submit(WarmSystemCaptions)) Wh_Log(L"Could not schedule Quick Link menu caption resolution");
         return true;
     }
@@ -6598,6 +6928,7 @@ void Wh_ModAfterInit() {
 
 void Wh_ModSettingsChanged() {
     LoadSettings();
+    WarmAdditionalTitles();
     RefreshAvailability(true);
 }
 

@@ -9,6 +9,7 @@ const powerActions = readFileSync(localFile('../Mod/Source/PowerActions.h'), 'ut
 const workQueue = readFileSync(localFile('../Mod/Source/ModuleWorkQueue.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const quickKeys = readFileSync(localFile('../Mod/Source/QuickKeys.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const layout = readFileSync(localFile('../Mod/Source/Layout.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+const additional = readFileSync(localFile('../Mod/Source/Additional.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const target = localFile('../Mod/quick-link-menu.wh.cpp');
 const locales = ['', ':ru-RU', ':es-ES', ':de-DE', ':pt-BR', ':zh-CN'];
 const wide = (value) => `L${JSON.stringify(value)}`;
@@ -172,7 +173,7 @@ labels(settings, '  ', '$description', [
 settings.push('- commandOverrides:');
 
 function ruleField(id, initial, names, options, hints, nested = false) {
-  const prefix = nested ? '      ' : id === 'item' ? '  - ' : '    ';
+  const prefix = nested ? '      ' : (id === 'item' || id === 'id') ? '  - ' : '    ';
   const indent = nested ? '        ' : '      ';
   settings.push(`${prefix}- ${id}: ${initial}`);
   labels(settings, indent, '$name', names);
@@ -191,14 +192,44 @@ function ruleField(id, initial, names, options, hints, nested = false) {
 }
 
 ruleField('item', 'none', ['Command', 'Команда', 'Comando', 'Befehl', 'Comando', '命令'], choices);
-ruleField('name', '""', ['Display name', 'Видимое имя', 'Nombre visible', 'Anzeigename', 'Nome de exibição', '显示名称'], null, [
-  'The first & before a letter or digit assigns the quick launch key',
-  'Первый знак & перед буквой или цифрой назначает клавишу быстрого запуска',
-  'El primer signo & antes de una letra o un dígito asigna la tecla de acceso',
-  'Das erste & vor einem Buchstaben oder einer Ziffer legt die Zugriffstaste fest',
-  'O primeiro & antes de uma letra ou de um dígito define a tecla de acesso',
-  '第一个位于字母或数字前的 & 用于指定访问键',
+function displayNameField() {
+  ruleField('name', '""', ['Display name', 'Видимое имя', 'Nombre visible', 'Anzeigename', 'Nome de exibição', '显示名称'], null, [
+    'The first & before a letter or digit assigns the quick launch key',
+    'Первый знак & перед буквой или цифрой назначает клавишу быстрого запуска',
+    'El primer signo & antes de una letra o un dígito asigna la tecla de acceso',
+    'Das erste & vor einem Buchstaben oder einer Ziffer legt die Zugriffstaste fest',
+    'O primeiro & antes de uma letra ou de um dígito define a tecla de acesso',
+    '第一个位于字母或数字前的 & 用于指定访问键',
+  ]);
+}
+displayNameField();
+settings.push('  $name: " "');
+
+settings.push('- additionalEnabled: true');
+labels(settings, '  ', '$name', ['Additional commands', 'Дополнительные команды', 'Comandos adicionales', 'Zusätzliche Befehle', 'Comandos adicionais', '附加命令']);
+labels(settings, '  ', '$description', [
+  'Custom menu items, programs, links and documents',
+  'Пользовательские пункты меню, программы, ссылки и документы',
+  'Elementos de menú personalizados, programas, enlaces y documentos',
+  'Eigene Menüeinträge, Programme, Links und Dokumente',
+  'Itens de menu personalizados, programas, links e documentos',
+  '自定义菜单项、程序、链接和文档',
 ]);
+settings.push('- additional:');
+ruleField('id', '""', ['Identifier', 'Идентификатор', 'Identificador', 'Kennung', 'Identificador', '标识符'], null, [
+  'Unique command name for use in settings',
+  'Уникальное имя команды для использования в настройках',
+  'Nombre único del comando para usar en la configuración',
+  'Eindeutiger Befehlsname zur Verwendung in den Einstellungen',
+  'Nome exclusivo do comando para uso nas configurações',
+  '在设置中使用的唯一命令名称',
+]);
+displayNameField();
+settings.push('    - command:');
+ruleField('path', '""', ['Path', 'Путь', 'Ruta', 'Pfad', 'Caminho', '路径'], null, null, true);
+ruleField('arguments', '""', ['Arguments', 'Аргументы', 'Argumentos', 'Argumente', 'Argumentos', '参数'], null, null, true);
+ruleField('directory', '""', ['Working directory', 'Рабочая папка', 'Carpeta de trabajo', 'Arbeitsordner', 'Pasta de trabalho', '工作目录'], null, null, true);
+labels(settings, '      ', '$name', ['Command', 'Команда', 'Comando', 'Befehl', 'Comando', '命令']);
 settings.push('  $name: " "');
 
 settings.push('- placementEnabled: true');
@@ -235,7 +266,7 @@ ruleField('separator', false, ['Separator', 'Разделитель', 'Separador
 settings.push('  $name: " "');
 
 for (const token of ['// GENERATED_SETTINGS', '// GENERATED_CATALOG', '// GENERATED_AVAILABILITY',
-  '// GENERATED_POWER_ACTIONS', '// GENERATED_WORK_QUEUE', '// GENERATED_QUICK_KEYS', '// GENERATED_LAYOUT']) {
+  '// GENERATED_POWER_ACTIONS', '// GENERATED_WORK_QUEUE', '// GENERATED_QUICK_KEYS', '// GENERATED_LAYOUT', '// GENERATED_ADDITIONAL']) {
   if (source.split(token).length !== 2) throw new Error(`Missing or repeated ${token}`);
 }
 const packed = source
@@ -248,6 +279,7 @@ const packed = source
   .replace('// GENERATED_POWER_ACTIONS', () => powerActions)
   .replace('// GENERATED_WORK_QUEUE', () => workQueue)
   .replace('// GENERATED_LAYOUT', () => layout)
+  .replace('// GENERATED_ADDITIONAL', () => additional)
   .replace('// GENERATED_QUICK_KEYS', () => quickKeys);
 
 if (process.argv.includes('--check')) {

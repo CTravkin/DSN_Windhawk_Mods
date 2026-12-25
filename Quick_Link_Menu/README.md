@@ -52,6 +52,15 @@ Each section can be turned off independently without losing its rules.
 Later assignments override earlier ones for the same property. Empty names
 and default positions leave earlier assignments intact.
 
+### Additional commands
+
+Enter a **Path** to add a program, shortcut, folder, document, URL or protocol.
+**Arguments** and **Working directory** are separate. Paths may contain spaces
+and environment variables. A custom **Display name** can include a quick launch
+key using &. Automatic names use Windows labels, Explorer names or the web host.
+If the label is unavailable, the identifier or file name is used. Unavailable
+targets stay in the menu. Additional commands appear in list order at the bottom.
+
 ### Menu sections
 
 - **Settings.** Open Windows Settings categories or go directly to pages such

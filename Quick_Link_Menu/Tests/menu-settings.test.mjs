@@ -45,7 +45,7 @@ for (const [group, key, value, title, hint] of [
 }
 
 test('the section title and description belong to the top-level switch', () => {
-  for (const group of ['windowsSettings', 'controlPanel', 'administration', 'commands', 'commandOverrides', 'placement']) {
+  for (const group of ['windowsSettings', 'controlPanel', 'administration', 'commands', 'commandOverrides', 'additional', 'placement']) {
     const start = lines.indexOf(`- ${group}Enabled: true`);
     assert.ok(start >= 0, `${group} needs a top-level switch enabled by default`);
     const end = lines.indexOf(`- ${group}:`);
@@ -115,6 +115,22 @@ test('update power commands share their regular command settings', () => {
   assert.ok(!lines.some((line) => /- (updateShutdown|updateRestart):/.test(line)));
 });
 
+test('additional commands use independent empty fields and a localized launch group', () => {
+  const block = lines.slice(lines.indexOf('- additional:') + 1, lines.indexOf('- placementEnabled: true'));
+  assert.deepEqual(block.filter(line => /^  (?:- |  |    )- /.test(line)),
+    ['  - - id: ""', '    - name: ""', '    - command:', '      - path: ""',
+      '      - arguments: ""', '      - directory: ""']);
+  for (const field of ['id','name','command.path','command.arguments','command.directory'])
+    assert.ok(source.includes('L"additional[%d].' + field + '"'));
+  for (const suffix of locales) {
+    const names = block.filter(line => line.trimStart().startsWith('$name' + suffix + ': "'))
+      .map(line => JSON.parse(line.slice(line.indexOf('"')))).filter(name => name.trim());
+    assert.equal(names.length, 6);
+    if (suffix === ':ru-RU') assert.deepEqual(names,
+      ['Идентификатор', 'Видимое имя', 'Путь', 'Аргументы', 'Рабочая папка', 'Команда']);
+  }
+});
+
 test('layout rules use the same unambiguous catalog order in every locale', () => {
   const choices = catalog.flatMap(group => group.rows.filter(row => row.action !== 'power:menu')
     .flatMap(row => [row, ...row.children].map(entry => ({ group, row, entry }))));
@@ -125,9 +141,10 @@ test('layout rules use the same unambiguous catalog order in every locale', () =
   const start = lines.indexOf('- commandOverrides:');
   const placement = lines.indexOf('- placement:');
   assert.ok(start > lines.indexOf('- commands:') && placement > start);
-  const layout = lines.slice(start + 1);
+  const end = lines.indexOf('- additionalEnabled: true');
+  const layout = [...lines.slice(start + 1, end), ...lines.slice(lines.indexOf('- placementEnabled: true'))];
   const fields = block => block.filter(line => /^  (?:- |  |    )- /.test(line));
-  assert.deepEqual(fields(lines.slice(start + 1, placement)), ['  - - item: none', '    - name: ""']);
+  assert.deepEqual(fields(lines.slice(start + 1, end)), ['  - - item: none', '    - name: ""']);
   assert.deepEqual(fields(lines.slice(placement + 1)), ['  - - item: none', '    - position: default',
     '    - related:', '      - item: none', '    - separator: false']);
   assert.doesNotMatch(source, /L"layout(?:Enabled|\[)|^- layout(?:Enabled)?:/m);
