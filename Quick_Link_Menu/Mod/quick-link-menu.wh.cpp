@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.4.0
+// @version         2.4.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
 // ==/WindhawkMod==
-// Build: 69
+// Build: 70
 
 // ==WindhawkModReadme==
 /*
@@ -5250,14 +5250,43 @@ std::wstring Caption(Destination const& destination) {
     return item.names[DisplayLanguage()];
 }
 
+std::wstring_view NativeFile(std::wstring_view id) {
+    if (id == L"10918") return L"compmgmt.msc";
+    if (id == L"10917") return L"diskmgmt.msc";
+    if (id == L"10914") return L"eventvwr.msc";
+    if (id == L"10921") return L"taskmgr.exe";
+    if (id == L"10923") return L"explorer.exe";
+    return {};
+}
+
+constexpr PCWSTR terminalShellPath = L"shell:AppsFolder\\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
+
 const CatalogItem* KnownTarget(std::wstring const& path) {
     using Additional::Equal;
+    if (path.empty()) return nullptr;
     const auto scheme = Additional::Scheme(path);
     const auto resource = path.substr(scheme.size() + (scheme.empty() ? 0 : 1));
+    const bool shell = Equal(scheme, L"shell") || path.starts_with(L"::");
+    const bool localPath = scheme.empty() && !PathIsFileSpecW(path.c_str()) && !PathIsUNCW(path.c_str());
+    const auto pidl = shell || (localPath && PathIsDirectoryW(path.c_str())) ? ShellId(path) : Pidl{};
     for (const auto& item : catalog) {
         const auto [kind, target] = Split(item.action, L':');
-        if (kind == L"uri" && Equal(scheme, L"ms-settings") && Equal(target, resource))
-            return &item;
+        if (kind == L"uri" && Equal(scheme, L"ms-settings") && Equal(target, resource)) return &item;
+        if (kind == L"folder" && pidl) {
+            const auto folder = FolderId(target);
+            if (folder && ILIsEqual(pidl.get(), folder.get())) return &item;
+        }
+        if (shell) {
+            const auto [source, id] = Split(item.resource, L':');
+            if (source == L"shell" && (Equal(path, L"::" + std::wstring(id)) ||
+                                       Equal(resource, L"::" + std::wstring(id)))) return &item;
+            if (kind == L"panel" && (Equal(path, ControlPath(target)) || Equal(resource, ControlPath(target)))) return &item;
+        }
+        if (kind == L"native") {
+            if (target == L"10960" && (Equal(path, terminalShellPath) || Equal(path,L"wt.exe"))) return &item;
+            auto file = NativeFile(target);
+            if (!file.empty() && (Equal(path, file) || Equal(path, SystemPath(file, target == L"10923")))) return &item;
+        }
         if (kind != L"exe" || !scheme.empty()) continue;
         const auto [program, arg] = Split(target, L';');
         const auto file = arg.empty() ? program : arg;
@@ -5312,17 +5341,15 @@ HICON ExplorerIcon(CatalogItem const* item, std::wstring path) {
             const auto [exe, args] = Split(target, L';');
             path = ProgramPath(args.ends_with(L".msc") ? args : exe);
         } else if (kind == L"uri" || kind == L"category") path = L"ms-settings:" + std::wstring(Split(target,L';').first);
-        else if (target == L"10918") path = SystemPath(L"compmgmt.msc");
-        else if (target == L"10917") path = SystemPath(L"diskmgmt.msc");
-        else if (target == L"10914") path = SystemPath(L"eventvwr.msc");
-        else if (target == L"10921") path = SystemPath(L"taskmgr.exe");
-        else if (target == L"10923") path = SystemPath(L"explorer.exe", true);
-        else if (target == L"10960" || target == L"10961")
-            pidl = ShellId(L"shell:AppsFolder\\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App");
+        else if (auto file = NativeFile(target); !file.empty()) path = SystemPath(file, target == L"10923");
+        else if (target == L"10960" || target == L"10961") pidl = ShellId(terminalShellPath);
         else if (target == L"10926") pidl = ShellId(L"shell:Desktop");
     }
     if (!pidl && !path.empty()) {
-        if (PathIsFileSpecW(path.c_str()) && Additional::Scheme(path).empty()) path = ProgramPath(path);
+        if (PathIsFileSpecW(path.c_str()) && Additional::Scheme(path).empty()) {
+            if (Additional::Equal(path, L"wt.exe")) pidl = ShellId(terminalShellPath);
+            else path = Additional::Equal(path, L"explorer.exe") ? SystemPath(path, true) : ProgramPath(path);
+        }
         if (!Additional::Scheme(path).empty() || path.starts_with(L"::")) pidl = ShellId(path);
     }
     if (!pidl && path.empty()) return nullptr;
@@ -5397,22 +5424,29 @@ void WarmIcon(IconEntry& entry, const CatalogItem* item, const Additional::Comma
     entry.dark = std::move(dark);
 }
 
+struct IconJob {
+    std::shared_ptr<IconEntry> entry;
+    CatalogItem const* item;
+    std::shared_ptr<Additional::Command> row;
+};
+
 void WarmIcons() {
-    auto work = std::make_unique<Settings>(ReadSettings());
-    auto* context = work.release();
-    if (!moduleWorkQueue.Submit([](PTP_CALLBACK_INSTANCE, PVOID context) noexcept {
-        std::unique_ptr<Settings> snapshot(static_cast<Settings*>(context));
-        if (unloading || FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return;
-        for (size_t i = 0; !unloading && i < snapshot->icons.size(); ++i) {
-            if (auto const& entry = snapshot->icons[i]) {
-                const bool builtin = i < std::size(catalog);
-                try { WarmIcon(*entry, builtin ? &catalog[i] : nullptr,
-                               builtin ? nullptr : snapshot->additional[i - std::size(catalog)].get()); }
-                catch (...) { Wh_Log(L"Unable to prepare icon for row %zu", i); }
-            }
-        }
-        CoUninitialize();
-    }, context)) delete context;
+    const auto snapshot = ReadSettings();
+    for (size_t i = 0; !unloading && i < snapshot.icons.size(); ++i) {
+        auto const& entry = snapshot.icons[i];
+        if (!entry) continue;
+        const bool builtin = i < std::size(catalog);
+        auto job = std::make_unique<IconJob>(entry, builtin ? &catalog[i] : nullptr,
+            builtin ? nullptr : snapshot.additional[i - std::size(catalog)]);
+        auto* context = job.release();
+        if (!moduleWorkQueue.Submit([](PTP_CALLBACK_INSTANCE, PVOID context) noexcept {
+            std::unique_ptr<IconJob> job(static_cast<IconJob*>(context));
+            if (unloading || FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return;
+            try { WarmIcon(*job->entry, job->item, job->row.get()); }
+            catch (...) { Wh_Log(L"Unable to prepare command icon"); }
+            CoUninitialize();
+        }, context)) delete context;
+    }
 }
 
 void WarmAdditionalTitles() {
