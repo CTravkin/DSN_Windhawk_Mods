@@ -180,22 +180,35 @@ void TestSnapshot() {
     moduleWorkQueue.Stop();
 }
 
-void TestWorkQueueStopsWithActiveCallback() {
+void TestWorkQueueStopsWithActiveCallback(bool dedicated) {
     struct Work {
         HANDLE started = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         HANDLE proceed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         std::atomic<bool> finished{};
+
+        void Run() {
+            SetEvent(started);
+            assert(WaitForSingleObject(proceed, 5000) == WAIT_OBJECT_0);
+            finished = true;
+        }
     } work;
     assert(work.started && work.proceed);
     ModuleWorkQueue queue;
     assert(queue.Start());
-    const auto run = [](PTP_CALLBACK_INSTANCE, void* data) {
-        auto& work = *static_cast<Work*>(data);
-        SetEvent(work.started);
-        assert(WaitForSingleObject(work.proceed, 5000) == WAIT_OBJECT_0);
-        work.finished = true;
+    const auto submit = [&] {
+        if (dedicated) {
+            const DWORD result = queue.StartThread([](void* data) -> DWORD {
+                static_cast<Work*>(data)->Run();
+                return 0;
+            }, &work);
+            assert(result == ERROR_SUCCESS || result == ERROR_CANCELLED);
+            return result == ERROR_SUCCESS;
+        }
+        return queue.Submit([](PTP_CALLBACK_INSTANCE, void* data) {
+            static_cast<Work*>(data)->Run();
+        }, &work);
     };
-    assert(queue.Submit(run, &work));
+    assert(submit());
     assert(WaitForSingleObject(work.started, 5000) == WAIT_OBJECT_0);
     std::atomic<bool> stopped{};
     std::thread stop([&] {
@@ -209,9 +222,10 @@ void TestWorkQueueStopsWithActiveCallback() {
         Sleep(1);
     }
     assert(!stopped);
+    assert(!submit());
     SetEvent(work.proceed);
     stop.join();
-    assert(!queue.Submit(run, &work));
+    assert(!submit());
     CloseHandle(work.proceed);
     CloseHandle(work.started);
 }
@@ -238,6 +252,7 @@ int main() {
     TestDeviceSettings();
     TestSoftwareEthernet();
     TestSnapshot();
-    TestWorkQueueStopsWithActiveCallback();
+    TestWorkQueueStopsWithActiveCallback(false);
+    TestWorkQueueStopsWithActiveCallback(true);
     TestPowerActions();
 }
