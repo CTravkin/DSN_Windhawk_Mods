@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.2.1
+// @version         2.2.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -16,7 +16,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion
 // ==/WindhawkMod==
-// Build: 65
+// Build: 66
 
 // ==WindhawkModReadme==
 /*
@@ -370,9 +370,26 @@ std::vector<int> AdditionalRows() {
     const auto observe = [&](std::wstring_view field) {
         if (const int row = Additional::RowIndex(field); row >= 0) indices.push_back(row);
     };
+    // Use the loaded engine's storage root, including per-user installs.
+    std::wstring ini(32768, 0);
+    const auto engine = GetModuleHandleW(L"windhawk.dll");
+    const auto size = engine ? GetModuleFileNameW(engine, ini.data(), static_cast<DWORD>(ini.size())) : 0;
+    std::wstring storage;
+    if (size && size < ini.size()) {
+        ini.resize(size);
+        ini.resize(ini.find_last_of(L"\\/"));
+        ini.resize(ini.find_last_of(L"\\/") + 1);
+        ini += L"engine.ini";
+        if (!GetPrivateProfileIntW(L"Storage", L"Portable", 0, ini.c_str())) {
+            storage.resize(32768);
+            const auto n = GetPrivateProfileStringW(L"Storage", L"RegistryKey", L"", storage.data(),
+                                                    static_cast<DWORD>(storage.size()), ini.c_str());
+            storage.resize(n);
+        }
+    }
     HMODULE module{};
     std::wstring file(32768, 0);
-    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+    if (storage.empty() && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                            reinterpret_cast<PCWSTR>(&AdditionalRows), &module)) {
         const auto length = GetModuleFileNameW(module, file.data(), static_cast<DWORD>(file.size()));
         if (length && length < file.size()) {
@@ -395,9 +412,15 @@ std::vector<int> AdditionalRows() {
         }
     }
     if (indices.empty()) {
-        const std::wstring path = std::wstring(L"SOFTWARE\\Windhawk\\Engine\\Mods\\") + WH_MOD_ID + L"\\Settings";
+        if (storage.empty()) storage = L"HKLM\\SOFTWARE\\Windhawk\\Engine";
+        const auto split = storage.find(L'\\');
+        const auto root = storage.substr(0, split);
+        const auto hive = (root == L"HKCU" || root == L"HKEY_CURRENT_USER") ? HKEY_CURRENT_USER :
+                          (root == L"HKU" || root == L"HKEY_USERS") ? HKEY_USERS : HKEY_LOCAL_MACHINE;
+        const auto path = (split == storage.npos ? std::wstring{} : storage.substr(split + 1) + L"\\") +
+                          L"Mods\\" + WH_MOD_ID + L"\\Settings";
         HKEY key{};
-        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS) {
+        if (RegOpenKeyExW(hive, path.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS) {
             for (DWORD index = 0;; ++index) {
                 wchar_t field[256]{};
                 DWORD length = ARRAYSIZE(field);
