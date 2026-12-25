@@ -88,7 +88,7 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
     std::vector<size_t> choice(count);
     for (int i = 0; i < count; ++i) choice[i] = links[i].size() - 1;
     enum class RingResult { Resolved, Conflict, Pending };
-    const auto orderRing = [&](std::span<const int> ring) {
+    const auto orderRing = [&](std::span<const int> ring, bool allowFallback) {
         // Include all direct siblings targeting a ring member. Otherwise
         // emitting that member first can invert two "after" rules.
         std::vector<int> degree(count, -1), members(ring.begin(), ring.end());
@@ -136,7 +136,7 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
             for (int n = 0; parent >= 0 && n < count; ++n) parent = selected[parent].anchor;
             if (parent < 0 && i < slot) slot = i;
         }
-        if (slot == count) return RingResult::Pending;
+        if (slot == count || (!allowFallback && slot != ring.front())) return RingResult::Pending;
         blocks[slot] = std::move(sorted);
         for (int i : members) {
             inBlock[i] = i != slot;
@@ -176,20 +176,27 @@ Tree Arrange(std::span<const Item> items, std::span<const Rule> initial,
             }
             if (current >= 0 && seen[current] >= 0) {
                 auto ring = std::span(path).subspan(seen[current]);
-                const auto result = orderRing(ring);
-                if (result == RingResult::Conflict) return weakest(ring);
-                if (result == RingResult::Pending) pending.emplace_back(ring.begin(), ring.end());
+                pending.emplace_back(ring.begin(), ring.end());
+                std::ranges::sort(pending.back());
             }
             for (int i : path) seen[i] = -2;
         }
-        // A valid child slot can depend on a separate sibling ring that
-        // was visited later. Only reject a link if no ring can progress.
+        // Prefer the first catalog slot independently of traversal order.
+        // Only take a later slot if no preferred slot can be resolved.
+        std::ranges::sort(pending, {}, [](const auto& ring) { return ring.front(); });
+        bool allowFallback = false;
         while (!pending.empty()) {
-            const auto previous = pending.size();
-            std::erase_if(pending, [&](const auto& ring) {
-                return orderRing(ring) == RingResult::Resolved;
-            });
-            if (pending.size() == previous) return weakest(pending.front());
+            bool resolved = false;
+            for (auto it = pending.begin(); it != pending.end(); ++it) {
+                const auto result = orderRing(*it, allowFallback);
+                if (result == RingResult::Conflict) return weakest(*it);
+                if (result == RingResult::Pending) continue;
+                pending.erase(it);
+                resolved = true;
+                break;
+            }
+            if (!resolved && allowFallback) return weakest(pending.front());
+            allowFallback = !resolved;
         }
         return -1;
     };

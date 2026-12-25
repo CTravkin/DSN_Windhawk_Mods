@@ -103,6 +103,13 @@ int main() {
     };
     checkChildren(early, firstEntry.nodes[2].children);
     checkChildren(late, lastEntry.nodes[1].children);
+    const Rule crossLevel[] = {{parent,Before,d},{d,After,parent},{a,Before,b},{b,After,a},{x,After,a}};
+    constexpr Item entryFirst[] = {{x,-1,0},{parent,-1,1},{a,1,1},{d,-1,1},{b,-1,2}};
+    constexpr Item entryLast[] = {{parent,-1,1},{a,0,1},{d,-1,1},{b,-1,2},{x,-1,0}};
+    const auto firstCross = Arrange(entryFirst, {}, crossLevel, fail);
+    const auto lastCross = Arrange(entryLast, {}, crossLevel, fail);
+    assert(firstCross.roots == List({1,3}) && firstCross.nodes[1].children == List({2,4,0}));
+    assert(lastCross.roots == List({0,2}) && lastCross.nodes[0].children == List({1,3,4}));
     constexpr Item sameParent[] = {{parent,-1,0},{a,0,0},{b,0,0},{c,0,0}};
     assert(Arrange(sameParent, {}, shared, fail).nodes[0].children == List({2,1,3}));
     const Rule rotation[] = {{b,FirstChild,c},{a,FirstChild,b},{c,FirstChild,a}};
