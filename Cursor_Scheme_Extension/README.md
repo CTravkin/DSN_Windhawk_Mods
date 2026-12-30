@@ -29,6 +29,7 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 
 ### Additional features
 
+- **Drag sheets** shows one diamond for a single Excel sheet and two for a group. Copying adds a plus sign. One switch controls all four states.
 - **Office actions** include rotation, object anchors and Format Painter on an arrow, text pointer or crosshair. With cell selection disabled, Excel’s own crosshair is used when available.
 - **Windows actions** include the context menu, help or prohibition beside a hand, and the compact disc pointer.
 

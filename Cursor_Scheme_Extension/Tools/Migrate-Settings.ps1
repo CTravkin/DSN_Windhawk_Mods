@@ -15,7 +15,7 @@ if ($names -contains 'cursors.downSelection' -and $names -notcontains 'cursors.s
     $changes['cursors.selectionArrows'] = $value
 }
 foreach ($key in 'targets.vcl', 'targets.other',
-    'indicators.rotate', 'indicators.formatPainter', 'indicators.contextMenu', 'indicators.handHelp', 'indicators.handBlocked', 'indicators.anchor', 'indicators.disc') {
+    'indicators.sheets', 'indicators.rotate', 'indicators.formatPainter', 'indicators.contextMenu', 'indicators.handHelp', 'indicators.handBlocked', 'indicators.anchor', 'indicators.disc') {
     if ($names -notcontains $key) { $changes[$key] = 1 }
 }
 if ($names -notcontains 'indicators.parameters.backplate') {

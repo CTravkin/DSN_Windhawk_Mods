@@ -58,6 +58,12 @@ try {
         (Get-ItemPropertyValue -LiteralPath $path -Name 'targets.vcl') -ne 1) {
         throw 'Missing source defaults'
     }
+    if ((Get-ItemPropertyValue $path -Name 'indicators.sheets') -ne 1) { throw 'Missing sheets' }
+    Set-ItemProperty $path -Name 'indicators.sheets' -Value 0
+    $result = & $tool -SettingsPath $path -BackupPath (Join-Path $OutputDirectory 'fresh.reg')
+    if ($result.Changed -or (Get-ItemPropertyValue $path -Name 'indicators.sheets') -ne 0) {
+        throw 'Sheet preference reset'
+    }
     'settings-migration: PASS (disabled, enabled, repeated, existing, fresh)'
 } finally {
     if (Test-Path -LiteralPath $testPath) { Remove-Item -LiteralPath $testPath -Recurse -Force }

@@ -50,7 +50,7 @@ for (const locale of locales) {
   assert.equal(JSON.stringify(settings.map(x => x.key)),
     JSON.stringify(['targets', 'cursors', 'indicators', 'smoothing', 'transparencyEnabled', 'transparency', 'extras']));
   const [, , indicators, smoothing, master, transparency, extras] = settings;
-  assert.equal(indicators.value.map(x => x.key).join(), 'move,copy,link,rotate,formatPainter,contextMenu,handHelp,handBlocked,anchor,disc,parameters');
+  assert.equal(indicators.value.map(x => x.key).join(), 'move,copy,link,sheets,rotate,formatPainter,contextMenu,handHelp,handBlocked,anchor,disc,parameters');
   assert(indicators.value.slice(0, -1).every(x => x.value === true && x.description));
   const [backplate, color] = indicators.value.at(-1).value;
   assert.equal(backplate.key, 'backplate');
@@ -129,7 +129,7 @@ function check(items) {
 }
 check(raw);
 const engine = parser.extractInitialSettingsForEngine(source);
-assert.equal(Object.keys(engine).length, 48);
+assert.equal(Object.keys(engine).length, 49);
 assert.equal(engine['targets.other'], 1);
 assert.equal(engine['targets.vcl'], 1);
 assert.equal(engine['indicators.parameters.color.outline'], 'auto');

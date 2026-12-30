@@ -2188,6 +2188,42 @@ void ExtraActions() {
     }
 }
 
+void SheetActions() {
+    std::array<size_t,4> slots;
+    for (int i = 0; i < 4; ++i) {
+        const auto m = ActionResource(L"EXCEL.EXE",272+i,true);
+        const auto slot = slots[i] = m.slot;
+        Check(slot != kUnknownSlot && SelectSlot(m,false) == slot && m.target == Target::Office &&
+              KnownPointerGroup(nullptr,m) == PointerGroup::MoveAndResize, "sheet group");
+        Check(ActionResource(L"GRAPH.EXE",272+i,true).slot == kUnknownSlot &&
+              ActionResource(L"EXCEL.EXE",272+i,false).slot == kUnknownSlot, "sheet scope");
+        g_enabledTypes &= ~TypeBit(CursorType::Sheet);
+        Check(!ReplacementEnabled(m) && SelectSlot(m,false,slot) == slot, "sheet switch");
+        g_enabledTypes = ~0u;
+        for (int j = 0; j < i; ++j) Check(slots[j] != slot, "distinct sheet identities");
+    }
+    for (auto shape : {IndicatorShape::None, IndicatorShape::Circle}) {
+        for (int grid : {16,20,24,32,48,64}) {
+            for (int i : {0,1}) {
+                const IndicatorStyle style{shape,0xff9933,0xffffff,0x181818};
+                const auto solid = RasterBadge(grid,kMappings[slots[i]].type,style);
+                const auto copy = RasterBadge(grid,kMappings[slots[i+2]].type,style);
+                const int mid = solid.size/2, y = mid-i*grid/8;
+                Check(solid.size == copy.size && solid.pixels[y*solid.size+mid] == 0xffff9933 &&
+                      copy.pixels[y*copy.size+mid] != 0xffff9933, "front sheet plus cutout");
+                for (int p = 0; p < solid.size*solid.size; ++p) {
+                    if (solid.pixels[p] != copy.pixels[p])
+                        Check(std::abs(p%solid.size-mid) <= grid/4 && std::abs(p/solid.size-y) <= grid/4,
+                              "Ctrl changes only the front sheet");
+                }
+            }
+        }
+    }
+    Check(SheetGlyph(0,0,1,false,false)<0 && SheetGlyph(0,0,1,false,true)>0 &&
+          SheetGlyph(0,6,1,true,false)<0 && SheetGlyph(0,6,1,false,false)>0,
+          "D3b single and group extents");
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -2294,6 +2330,7 @@ int main(int argc, char** argv) {
     else if (test == "drag-sources") DragSources();
     else if (test == "indicator-frames") IndicatorFrames();
     else if (test == "extra-actions") ExtraActions();
+    else if (test == "sheet-actions") SheetActions();
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);

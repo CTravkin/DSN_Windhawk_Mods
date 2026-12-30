@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.10.3
+// @version         1.11.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 84
+// Build: 85
 
 // ==WindhawkModReadme==
 /*
@@ -54,6 +54,7 @@ When updating from 1.6.6 or earlier, enable **Background** if the previous indic
 
 ### Additional features
 
+- **Drag sheets** shows one diamond for a single Excel sheet and two for a group. Copying adds a plus sign. One switch controls all four states.
 - **Office actions** include rotation, object anchors and Format Painter on an arrow, text pointer or crosshair. With cell selection disabled, Excel’s own crosshair is used when available.
 - **Windows actions** include the context menu, help or prohibition beside a hand, and the compact disc pointer.
 
@@ -423,6 +424,19 @@ Under **Application exclusions**, below the family switches, add one executable 
       $description:de-DE: "Diagonaler Pfeil, wenn beim Ziehen eine Verknüpfung zum Objekt erstellt wird"
       $description:pt-BR: "Seta diagonal quando um vínculo para o objeto é criado ao arrastá-lo"
       $description:zh-CN: "拖动对象以创建链接时显示的斜箭头"
+    - sheets: true
+      $name: "Drag sheets"
+      $name:ru-RU: "Перетаскивание листов"
+      $name:es-ES: "Arrastrar hojas"
+      $name:de-DE: "Blätter ziehen"
+      $name:pt-BR: "Arrastar planilhas"
+      $name:zh-CN: "拖动工作表"
+      $description: "One diamond for a sheet, two for a group, with a plus sign when copying"
+      $description:ru-RU: "Один ромб для отдельного листа, два для группы, при копировании добавляется плюс"
+      $description:es-ES: "Un rombo para una hoja, dos para un grupo y un signo más al copiar"
+      $description:de-DE: "Eine Raute für ein Blatt, zwei für eine Gruppe, beim Kopieren mit Pluszeichen"
+      $description:pt-BR: "Um losango para uma planilha, dois para um grupo e um sinal de mais ao copiar"
+      $description:zh-CN: "单个工作表显示一个菱形，工作表组显示两个，复制时加上加号"
     - rotate: true
       $name: "Rotation"
       $name:ru-RU: "Поворот"
@@ -949,9 +963,16 @@ enum class CursorType {
     DragCopy,
     DragLink,
     Rotate, Brush, Menu, HandHelp, HandBlocked, Anchor, Disc,
+    Sheet, SheetGroup, SheetCopy, SheetGroupCopy,
 };
 
+constexpr bool SheetAction(CursorType type) {
+    return type >= CursorType::Sheet && type <= CursorType::SheetGroupCopy;
+}
+
 constexpr uint32_t TypeBit(CursorType type) {
+    // Four identities share a single preference, never a single cache slot.
+    if (SheetAction(type)) type = CursorType::Sheet;
     return uint32_t{1} << static_cast<unsigned>(type);
 }
 
@@ -1027,6 +1048,8 @@ constexpr PointerGroup PointerGroupForType(CursorType type) {
     switch (type) {
     case CursorType::Unavailable: case CursorType::HandBlocked: case CursorType::Disc:
         return PointerGroup::BusyAndUnavailable;
+    case CursorType::Sheet: case CursorType::SheetGroup:
+    case CursorType::SheetCopy: case CursorType::SheetGroupCopy:
     case CursorType::Rotate: case CursorType::Anchor:
         return PointerGroup::MoveAndResize;
     case CursorType::Menu: case CursorType::HandHelp:
@@ -1160,6 +1183,10 @@ constexpr std::array kMappings = {
     CursorMapping{0, Role::Indicator, CursorType::DragMove},
     CursorMapping{0, Role::Indicator, CursorType::DragCopy},
     CursorMapping{0, Role::Indicator, CursorType::DragLink},
+    CursorMapping{0, Role::Indicator, CursorType::Sheet},
+    CursorMapping{0, Role::Indicator, CursorType::SheetGroup},
+    CursorMapping{0, Role::Indicator, CursorType::SheetCopy},
+    CursorMapping{0, Role::Indicator, CursorType::SheetGroupCopy},
     CursorMapping{0, Role::Indicator, CursorType::Rotate},
     CursorMapping{0, Role::Indicator, CursorType::Brush},
     CursorMapping{0, Role::Indicator, CursorType::Anchor},
@@ -2132,6 +2159,11 @@ CursorMatch ActionResource(PCWSTR module, WORD id, bool office) {
     }
     if (id == 3868 && IsPowerPointResource(module))
         return {MappingSlot(Role::Indicator, CursorType::Brush), Target::Office};
+    if (id >= 272 && id <= 275 && HasModuleName(module, L"excel.exe")) {
+        constexpr CursorType sheets[] = {CursorType::Sheet, CursorType::SheetGroup,
+                                        CursorType::SheetCopy, CursorType::SheetGroupCopy};
+        return {MappingSlot(Role::Indicator, sheets[id-272]), Target::Office};
+    }
     if (id == 290 && HasModuleName(module, L"excel.exe"))
         return {MappingSlot(Role::CellBrush, CursorType::Brush), Target::Office};
     if (HasModuleName(module, L"oart.dll")) {
@@ -2971,11 +3003,34 @@ double HelpGlyph(double x, double y, double s) {
     return d-s;
 }
 
+double SheetGlyph(double x, double y, double stroke, bool group, bool copy) {
+    constexpr double slope = 5./6.5;
+    x = std::abs(x);
+    auto diamond = [x](double y) {
+        y = std::abs(y);
+        const double d = Segment(x,y,0,5,6.5,0);
+        return y+slope*x > 5 ? d : -d;
+    };
+    const double front = group ? y+2 : y;
+    double d = diamond(front);
+    if (group) {
+        const double gap = 1.65-(slope*x+front-5)/std::sqrt(1+slope*slope);
+        d = std::min(d, std::max(diamond(y-2),gap));
+    }
+    if (!copy) return d;
+    const double a = std::abs(front);
+    return std::max(d, -RoundBox(std::max(x,a),std::min(x,a),3,stroke,stroke));
+}
+
 // Signed distances in the 16-unit glyph grid. End caps are half the actual
 // rounded stroke width. Neither the grid nor the stroke depends on the plate.
 double IndicatorGlyph(CursorType action, double x, double y, double stroke) {
     const double a = std::abs(x), b = std::abs(y);
     switch (action) {
+    case CursorType::Sheet: case CursorType::SheetGroup:
+    case CursorType::SheetCopy: case CursorType::SheetGroupCopy:
+        return SheetGlyph(x,y,stroke,action == CursorType::SheetGroup || action == CursorType::SheetGroupCopy,
+                          action == CursorType::SheetCopy || action == CursorType::SheetGroupCopy);
     case CursorType::Brush: {
         const double u = std::abs(x+y)*.7071067811865475, v = (y-x)*.7071067811865475;
         const double bar = -.25-stroke, bristles = v-.95-1.5*stroke;
@@ -3242,7 +3297,14 @@ CursorSource ComposeIndicator(const CursorSource& source, CursorType action, Bas
     const bool shared = layout == BaseLayout::Arrow && source.indicator.shape == IndicatorShape::None &&
         (action == CursorType::DragCopy || action == CursorType::DragMove || action == CursorType::DragLink);
     Footprint rows(badge.size);
-    if (!shared) AddContour(rows, badge);
+    // Ctrl only cuts a plus out of the front sheet. Measure the solid
+    // silhouette in both modes, including the antialiased outer border.
+    if (action == CursorType::SheetCopy || action == CursorType::SheetGroupCopy) {
+        AddContour(rows, RasterBadge(grid, action == CursorType::SheetCopy ? CursorType::Sheet
+                                       : CursorType::SheetGroup, source.indicator));
+    } else if (!shared) {
+        AddContour(rows, badge);
+    }
     const auto& bounds = shared ? DragContour(grid) : rows;
     const auto pos = LocateIndicator(source, layout, bounds, grid/16.);
     if (!pos) return {};
@@ -4913,6 +4975,7 @@ void UpdateSettings() {
         std::pair{CursorType::DragMove, L"indicators.move"},
         std::pair{CursorType::DragCopy, L"indicators.copy"},
         std::pair{CursorType::DragLink, L"indicators.link"},
+        std::pair{CursorType::Sheet, L"indicators.sheets"},
         std::pair{CursorType::Rotate, L"indicators.rotate"},
         std::pair{CursorType::Brush, L"indicators.formatPainter"},
         std::pair{CursorType::Menu, L"indicators.contextMenu"},
