@@ -31,7 +31,7 @@ try { vm.runInNewContext(bundle, context, { filename: bundlePath, timeout: 10000
 catch (error) { console.error(error.message); process.exit(1); }
 const parser = new context.parserClass('C:/ProgramData/Windhawk');
 const locales = ['en', 'ru-ru', 'es-es', 'de-de', 'pt-br', 'zh-cn'];
-const expectedTargets = ['windows', 'office', 'chromium', 'gecko', 'qt', 'excludedApplications'];
+const expectedTargets = ['windows', 'office', 'chromium', 'gecko', 'qt', 'vcl', 'other', 'excludedApplications'];
 const expectedCursors = ['link', 'resize', 'move', 'autoscrollOrigin', 'autoscrollArrows', 'selectionArrows', 'cell', 'marginSelection', 'verticalText', 'unavailable'];
 const expectedSmoothing = ['autoscrollOrigin', 'autoscrollArrows', 'selectionArrows'];
 const expectedParameters = ['activePercent', 'idlePercent', 'idleDelaySeconds', 'idleTransitionMs', 'restoreDurationMs'];
@@ -94,7 +94,7 @@ for (const locale of locales) {
   }
   if (locale === 'ru-ru') {
     assert.equal(master.name, 'Прозрачность');
-    assert.equal(master.description, 'При 0% указатель полностью виден, при 100% скрыт');
+    assert.equal(master.description, 'При 0% указатель полностью виден, при 100% скрыт. Настройки не применяются к исключенным приложениям');
     assert.equal(transparency.value[0].name, 'При активности (%)');
     assert.equal(transparency.value[0].description, 'Прозрачность курсора при движении мыши, кликах и прокрутке (при 100% курсор скрыт)');
     assert.equal(transparency.value[1].name, 'При бездействии (%)');
@@ -128,7 +128,9 @@ function check(items) {
 }
 check(raw);
 const engine = parser.extractInitialSettingsForEngine(source);
-assert.equal(Object.keys(engine).length, 39);
+assert.equal(Object.keys(engine).length, 41);
+assert.equal(engine['targets.other'], 1);
+assert.equal(engine['targets.vcl'], 1);
 assert.equal(engine['indicators.parameters.color.outline'], 'auto');
 assert.equal(engine['cursors.unavailable'], 1);
 for (const suffix of suffixes) {

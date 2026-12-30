@@ -86,15 +86,19 @@ When updating from 1.0.2 or earlier, run [Migrate-Settings.ps1](Tools/Migrate-Se
 
 ### Usage
 
-Select a pointer scheme in Windows, then open the mod's **Settings** in Windhawk. **Applications and processes** selects the application families, and **Pointer types** selects the shapes to replace. Both must be enabled for a replacement to apply.
+Select a pointer scheme in Windows, then open the mod's **Settings** in Windhawk. **Applications and processes** selects pointer sources, and **Pointer types** selects the shapes to replace. Both must be enabled for a replacement to apply.
 
 | Family | Coverage |
 | --- | --- |
 | Windows | Native Windows pointers, standard controls, and Windows Forms |
-| Office | Desktop Word, Excel, PowerPoint, and classic Outlook |
+| Office | Desktop Word, Excel, PowerPoint, classic Outlook, and Visio |
 | Chromium | Chrome, Edge, Electron, and compatible embedded browsers |
 | Gecko | Firefox and compatible apps: cell selection, resizing, and vertical text |
 | Qt | Panel splitters in applications with a Qt interface |
+| VCL | Splitters and no-drop pointers in WinSCP and AIMP |
+| Other sources | Recognized pointers outside the listed sources |
+
+An app can use several sources. Source switches control replacements only. Exclusions also disable transparency.
 
 Under **Application exclusions**, below the family switches, add one executable name or full path per row. A name matches any installation of that executable; a full path matches one location.
 

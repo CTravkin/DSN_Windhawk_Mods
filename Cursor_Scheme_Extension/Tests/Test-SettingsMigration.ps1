@@ -26,15 +26,18 @@ try {
     New-Item -Path $path -Force | Out-Null
     New-ItemProperty -LiteralPath $path -Name 'cursors.downSelection' -Value 1 -PropertyType DWord | Out-Null
     New-ItemProperty -LiteralPath $path -Name 'cursors.selectionArrows' -Value 0 -PropertyType DWord | Out-Null
+    New-ItemProperty -LiteralPath $path -Name 'targets.other' -Value 0 -PropertyType DWord | Out-Null
     $result = & $tool -SettingsPath $path -BackupPath (Join-Path $OutputDirectory 'current.reg')
-    if ($result.Changed -or (Get-ItemPropertyValue -LiteralPath $path -Name 'cursors.selectionArrows') -ne 0) {
+    if ((Get-ItemPropertyValue -LiteralPath $path -Name 'targets.other') -ne 0 -or
+        (Get-ItemPropertyValue -LiteralPath $path -Name 'cursors.selectionArrows') -ne 0) {
         throw 'Migration overwrote an existing preference'
     }
     $path = Join-Path $testPath 'fresh'
     New-Item -Path $path -Force | Out-Null
     $result = & $tool -SettingsPath $path -BackupPath (Join-Path $OutputDirectory 'fresh.reg')
-    if ($result.Changed -or (Get-Item -LiteralPath $path).GetValueNames().Count) {
-        throw 'Migration changed a fresh settings key'
+    if (!$result.Changed -or (Get-ItemPropertyValue -LiteralPath $path -Name 'targets.other') -ne 1 -or
+        (Get-ItemPropertyValue -LiteralPath $path -Name 'targets.vcl') -ne 1) {
+        throw 'Missing source defaults'
     }
     'settings-migration: PASS (disabled, enabled, repeated, existing, fresh)'
 } finally {

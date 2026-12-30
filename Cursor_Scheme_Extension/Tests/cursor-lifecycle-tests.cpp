@@ -1881,6 +1881,28 @@ void ActionIndicators() {
     Finish();
 }
 
+void SourceFilters() {
+    for (auto name : {L"WinSCP.exe", L"AIMP.Runtime.dll"}) {
+        Check(VclResource(name, 32764).slot == SystemSlot(kVerticalResizeId), "VCL vertical");
+        Check(VclResource(name, 32765).slot == SystemSlot(kHorizontalResizeId), "VCL horizontal");
+        Check(VclResource(name, 32767).slot == OleSlot(1), "VCL no drop");
+    }
+    Check(VclResource(L"unrelated.dll", 32764).target == Target::Other, "foreign ID");
+    Check(!ReplacementEnabled({kUnknownSlot, Target::Other}), "unknown never substituted");
+    for (auto target : {Target::Windows, Target::Office, Target::Chromium, Target::Gecko,
+                        Target::Qt, Target::Vcl, Target::Other}) {
+        const CursorMatch match{OleSlot(1), target};
+        g_enabledTargets = ~TargetBit(target);
+        Check(!ReplacementEnabled(match), "source disabled");
+        g_enabledTargets = TargetBit(target);
+        Check(ReplacementEnabled(match), "source isolated");
+        g_processExcluded = true;
+        Check(!ReplacementEnabled(match), "excluded process");
+        g_processExcluded = false;
+    }
+    Finish();
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -1915,19 +1937,23 @@ void HostLookup(bool reentrant) {
         Check(hostNestedPrevious == original, "nested host lookup returns logical prior cursor");
     } else {
         for (unsigned i = 0; i < 1000; ++i) SetCursorForMatch(original, chromium);
-        Check(fullWindowScans == 1, "negative host lookup scans desktop once within 250 ms");
+        Check(!fullWindowScans, "missing owner never scans unrelated windows");
+        HWND unrelated = AppWindow();
+        Check(!FindCursorWindow(GetCurrentThreadId(), nullptr),
+              "unrelated window on the same GUI thread is not the owner");
+        DestroyWindow(unrelated);
         simulatedWindowAtPointer = AppWindow();
         observedHostRoot = nullptr;
         SetCursorForMatch(original, chromium);
         Check(simulatedWindowAtPointer && observedHostRoot == simulatedWindowAtPointer &&
-                  fullWindowScans == 1,
+                  !fullWindowScans,
               "new pointer window is checked immediately during throttle interval");
         DestroyWindow(simulatedWindowAtPointer);
         simulatedWindowAtPointer = nullptr;
         simulatedTime += 250;
         const unsigned before = fullWindowScans;
         SetCursorForMatch(original, chromium);
-        Check(fullWindowScans == before + 1, "host lookup retries after the throttle interval");
+        Check(fullWindowScans == before, "unresolved owner never triggers a desktop scan");
     }
     simulateHostLookup = false;
     SetCursorHook(nullptr);
@@ -1976,6 +2002,7 @@ int main(int argc, char** argv) {
     else if (test == "reuse") ReuseInstances();
     else if (test == "refresh") SourceRefresh();
     else if (test == "command-line") ChromiumCommandLines();
+    else if (test == "sources") SourceFilters();
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);

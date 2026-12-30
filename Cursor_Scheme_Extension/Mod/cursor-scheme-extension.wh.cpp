@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.6.6
+// @version         1.7.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 62
+// Build: 64
 
 // ==WindhawkModReadme==
 /*
@@ -88,15 +88,19 @@ When multiple mods replace the same cursors in one application, the final appear
 
 ## Usage
 
-Select a pointer scheme in Windows, then open the mod's **Settings**. **Applications and processes** selects the application families, and **Pointer types** selects the shapes to replace. Both must be enabled for a replacement to apply.
+Select a pointer scheme in Windows, then open the mod's **Settings**. **Applications and processes** selects pointer sources, and **Pointer types** selects the shapes to replace. Both must be enabled for a replacement to apply.
 
 | Family | Coverage |
 | --- | --- |
 | Windows | Native Windows pointers, standard controls, and Windows Forms |
-| Office | Desktop Word, Excel, PowerPoint, and classic Outlook |
+| Office | Desktop Word, Excel, PowerPoint, classic Outlook, and Visio |
 | Chromium | Chrome, Edge, Electron, and compatible embedded browsers |
 | Gecko | Firefox and compatible apps: cell selection, resizing, and vertical text |
 | Qt | Panel splitters in applications with a Qt interface |
+| VCL | Splitters and no-drop pointers in WinSCP and AIMP |
+| Other sources | Recognized pointers outside the listed sources |
+
+An app can use several sources. Source switches control replacements only. Exclusions also disable transparency.
 
 Under **Application exclusions**, below the family switches, add one executable name or full path per row. A name matches any installation of that executable; a full path matches one location.
 
@@ -121,12 +125,12 @@ Under **Application exclusions**, below the family switches, add one executable 
       $name:de-DE: "Windows"
       $name:pt-BR: "Windows"
       $name:zh-CN: "Windows"
-      $description: "System pointers in Windows and standard interface controls"
-      $description:ru-RU: "Системные указатели Windows и стандартных элементов интерфейса"
-      $description:es-ES: "Punteros del sistema en Windows y en los controles de interfaz estándar"
-      $description:de-DE: "Systemzeiger von Windows und Standard-Bedienelementen"
-      $description:pt-BR: "Ponteiros do sistema no Windows e nos controles de interface padrão"
-      $description:zh-CN: "Windows 及标准界面控件中的系统指针"
+      $description: "Windows system pointers and standard application controls"
+      $description:ru-RU: "Системные указатели Windows и стандартных компонентов приложений"
+      $description:es-ES: "Punteros de Windows y de controles estándar"
+      $description:de-DE: "Systemzeiger von Windows und Standardkomponenten"
+      $description:pt-BR: "Ponteiros do Windows e de controles padrão"
+      $description:zh-CN: "Windows 系统和标准应用控件的指针"
     - office: false
       $name: "Office"
       $name:ru-RU: "Office"
@@ -134,12 +138,12 @@ Under **Application exclusions**, below the family switches, add one executable 
       $name:de-DE: "Office"
       $name:pt-BR: "Office"
       $name:zh-CN: "Office"
-      $description: "Desktop Word, Excel, PowerPoint, and classic Outlook"
-      $description:ru-RU: "Настольные Word, Excel, PowerPoint и классический Outlook"
-      $description:es-ES: "Versiones de escritorio de Word, Excel, PowerPoint y Outlook clásico"
-      $description:de-DE: "Desktopversionen von Word, Excel, PowerPoint und das klassische Outlook"
-      $description:pt-BR: "Versões para desktop do Word, Excel, PowerPoint e Outlook clássico"
-      $description:zh-CN: "桌面版 Word、Excel、PowerPoint 和经典 Outlook"
+      $description: "Desktop Word, Excel, PowerPoint, classic Outlook and Visio, including system autoscroll and dragging"
+      $description:ru-RU: "Указатели настольных Word, Excel, PowerPoint, Outlook и Visio, включая системную автопрокрутку и перетаскивание"
+      $description:es-ES: "Word, Excel, PowerPoint, Outlook clásico y Visio de escritorio, incluidos el desplazamiento automático y el arrastre del sistema"
+      $description:de-DE: "Word, Excel, PowerPoint, klassisches Outlook und Visio auf dem Desktop, einschließlich automatischem Bildlauf und Ziehen im System"
+      $description:pt-BR: "Word, Excel, PowerPoint, Outlook clássico e Visio para desktop, incluindo rolagem automática e arraste do sistema"
+      $description:zh-CN: "桌面版 Word、Excel、PowerPoint、经典 Outlook 和 Visio 的指针，包括系统自动滚动和拖动"
     - chromium: true
       $name: "Chromium"
       $name:ru-RU: "Chromium"
@@ -147,12 +151,12 @@ Under **Application exclusions**, below the family switches, add one executable 
       $name:de-DE: "Chromium"
       $name:pt-BR: "Chromium"
       $name:zh-CN: "Chromium"
-      $description: "Chrome, Edge, Electron apps, and embedded Chromium browsers"
-      $description:ru-RU: "Chrome, Edge, приложения на Electron и встроенные браузеры на Chromium"
-      $description:es-ES: "Chrome, Edge, aplicaciones Electron y navegadores Chromium integrados"
-      $description:de-DE: "Chrome, Edge, Electron-Apps und eingebettete Chromium-Browser"
-      $description:pt-BR: "Chrome, Edge, aplicativos Electron e navegadores Chromium incorporados"
-      $description:zh-CN: "Chrome、Edge、Electron 应用和嵌入式 Chromium 浏览器"
+      $description: "Chromium pointers in Chrome, Edge, Electron apps and embedded browsers"
+      $description:ru-RU: "Указатели Chromium в Chrome, Edge, приложениях на Electron и встроенных браузерах"
+      $description:es-ES: "Punteros de Chromium en Chrome, Edge, Electron y navegadores integrados"
+      $description:de-DE: "Chromium-Zeiger in Chrome, Edge, Electron-Apps und eingebetteten Browsern"
+      $description:pt-BR: "Ponteiros do Chromium no Chrome, Edge, Electron e navegadores incorporados"
+      $description:zh-CN: "Chrome、Edge、Electron 应用和嵌入式浏览器中的 Chromium 指针"
     - gecko: false
       $name: "Gecko"
       $name:ru-RU: "Gecko"
@@ -160,12 +164,12 @@ Under **Application exclusions**, below the family switches, add one executable 
       $name:de-DE: "Gecko"
       $name:pt-BR: "Gecko"
       $name:zh-CN: "Gecko"
-      $description: "Firefox and other applications based on Gecko"
-      $description:ru-RU: "Firefox и другие приложения на движке Gecko"
-      $description:es-ES: "Firefox y otras aplicaciones basadas en Gecko"
-      $description:de-DE: "Firefox und andere Anwendungen auf Gecko-Basis"
-      $description:pt-BR: "Firefox e outros aplicativos baseados no Gecko"
-      $description:zh-CN: "Firefox 和其他基于 Gecko 的应用"
+      $description: "Gecko pointers in Firefox and other Gecko apps"
+      $description:ru-RU: "Указатели Gecko в Firefox и других приложениях на этом движке"
+      $description:es-ES: "Punteros de Gecko en Firefox y otras aplicaciones Gecko"
+      $description:de-DE: "Gecko-Zeiger in Firefox und weiteren Gecko-Anwendungen"
+      $description:pt-BR: "Ponteiros do Gecko no Firefox e em outros aplicativos Gecko"
+      $description:zh-CN: "Firefox 和其他 Gecko 应用中的 Gecko 指针"
     - qt: true
       $name: "Qt"
       $name:ru-RU: "Qt"
@@ -173,12 +177,38 @@ Under **Application exclusions**, below the family switches, add one executable 
       $name:de-DE: "Qt"
       $name:pt-BR: "Qt"
       $name:zh-CN: "Qt"
-      $description: "Applications with a Qt interface, such as VLC and VirtualBox"
-      $description:ru-RU: "Приложения с интерфейсом на Qt, например VLC и VirtualBox"
-      $description:es-ES: "Aplicaciones con interfaz Qt, como VLC y VirtualBox"
-      $description:de-DE: "Anwendungen mit Qt-Oberfläche, etwa VLC und VirtualBox"
-      $description:pt-BR: "Aplicativos com interface Qt, como VLC e VirtualBox"
-      $description:zh-CN: "使用 Qt 界面的应用，例如 VLC 和 VirtualBox"
+      $description: "Qt component pointers in apps such as VLC and VirtualBox"
+      $description:ru-RU: "Указатели компонентов Qt в таких приложениях, как VLC и VirtualBox"
+      $description:es-ES: "Punteros de componentes Qt en aplicaciones como VLC y VirtualBox"
+      $description:de-DE: "Zeiger von Qt-Komponenten in Anwendungen wie VLC und VirtualBox"
+      $description:pt-BR: "Ponteiros de componentes Qt em aplicativos como VLC e VirtualBox"
+      $description:zh-CN: "VLC 和 VirtualBox 等应用中的 Qt 组件指针"
+    - vcl: true
+      $name: "VCL"
+      $name:ru-RU: "VCL"
+      $name:es-ES: "VCL"
+      $name:de-DE: "VCL"
+      $name:pt-BR: "VCL"
+      $name:zh-CN: "VCL"
+      $description: "VCL component pointers in apps such as WinSCP and AIMP"
+      $description:ru-RU: "Указатели компонентов VCL в таких приложениях, как WinSCP и AIMP"
+      $description:es-ES: "Punteros de componentes VCL en aplicaciones como WinSCP y AIMP"
+      $description:de-DE: "Zeiger von VCL-Komponenten in Anwendungen wie WinSCP und AIMP"
+      $description:pt-BR: "Ponteiros de componentes VCL em aplicativos como WinSCP e AIMP"
+      $description:zh-CN: "WinSCP 和 AIMP 等应用中的 VCL 组件指针"
+    - other: true
+      $name: "Other sources"
+      $name:ru-RU: "Другие источники"
+      $name:es-ES: "Otras fuentes"
+      $name:de-DE: "Andere Quellen"
+      $name:pt-BR: "Outras fontes"
+      $name:zh-CN: "其他来源"
+      $description: "Pointers outside the listed sources"
+      $description:ru-RU: "Указатели, которые не относятся ни к одному из перечисленных источников"
+      $description:es-ES: "Punteros ajenos a las fuentes anteriores"
+      $description:de-DE: "Zeiger aus anderen als den aufgeführten Quellen"
+      $description:pt-BR: "Ponteiros de fontes fora da lista"
+      $description:zh-CN: "不属于上述来源的指针"
     - excludedApplications: [""]
       $name: "Application exclusions"
       $name:ru-RU: "Исключение приложений"
@@ -198,6 +228,12 @@ Under **Application exclusions**, below the family switches, add one executable 
   $name:de-DE: "Anwendungen und Prozesse"
   $name:pt-BR: "Aplicativos e processos"
   $name:zh-CN: "应用和进程"
+  $description: "The switches select pointer sources for replacements. One app can use several sources"
+  $description:ru-RU: "Переключатели определяют источники указателей для подмен, в работе одного приложения могут использоваться курсоры из разных источников"
+  $description:es-ES: "Los interruptores seleccionan las fuentes para las sustituciones. Una aplicación puede usar varias"
+  $description:de-DE: "Die Schalter wählen Zeigerquellen für den Ersatz aus. Eine App kann mehrere Quellen verwenden"
+  $description:pt-BR: "Os controles selecionam as fontes para substituição. Um aplicativo pode usar várias fontes"
+  $description:zh-CN: "开关用于选择替换的指针来源，一个应用可使用多个来源"
 - cursors:
     - link: true
       $name: "Hand"
@@ -608,12 +644,12 @@ Under **Application exclusions**, below the family switches, add one executable 
   $name:de-DE: "Transparenz"
   $name:pt-BR: "Transparência"
   $name:zh-CN: "透明度"
-  $description: "At 0% the pointer is fully visible, at 100% it is hidden"
-  $description:ru-RU: "При 0% указатель полностью виден, при 100% скрыт"
-  $description:es-ES: "Con 0 % el puntero es totalmente visible, con 100 % queda oculto"
-  $description:de-DE: "Bei 0 % ist der Zeiger vollständig sichtbar, bei 100 % ist er ausgeblendet"
-  $description:pt-BR: "Com 0%, o ponteiro fica totalmente visível, com 100%, fica oculto"
-  $description:zh-CN: "0% 时指针完全可见，100% 时隐藏"
+  $description: "At 0% the pointer is fully visible, at 100% it is hidden. Excluded applications are unaffected"
+  $description:ru-RU: "При 0% указатель полностью виден, при 100% скрыт. Настройки не применяются к исключенным приложениям"
+  $description:es-ES: "Al 0 % el puntero es visible y al 100 % se oculta. No se aplica a aplicaciones excluidas"
+  $description:de-DE: "Bei 0 % ist der Zeiger sichtbar, bei 100 % ausgeblendet. Ausgeschlossene Apps bleiben unverändert"
+  $description:pt-BR: "Com 0% o ponteiro fica visível e com 100% fica oculto. Não se aplica a aplicativos excluídos"
+  $description:zh-CN: "0% 时指针完全可见，100% 时隐藏。排除的应用不受影响"
 - transparency:
   - activePercent: 0
     $name: "While active (%)"
@@ -1287,6 +1323,7 @@ struct HostWindow {
     HWND root = nullptr;
     DWORD processId = 0;
     std::wstring path;
+    ULONGLONG retryAfter = 0;
 };
 
 struct CursorShape {
@@ -1389,11 +1426,11 @@ constexpr std::array kOfficeShapes = {
     }}},
 };
 
-enum class Target { Windows, Chromium, Gecko, Qt, Office };
+enum class Target { Windows, Chromium, Gecko, Qt, Office, Vcl, Other };
 
 struct CursorMatch {
     size_t slot = kUnknownSlot;
-    Target target = Target::Windows;
+    Target target = Target::Other;
 };
 
 std::array<CursorShape, kLastAutoscrollId - kFirstAutoscrollId + 1> g_referenceShapes;
@@ -1844,6 +1881,20 @@ bool HasChromiumPanningResources(PCWSTR name) {
     return matches;
 }
 
+// The same high resource IDs are also used by unrelated frameworks.
+CursorMatch VclResource(PCWSTR module, WORD id) {
+    if (id < 32761 || id > 32767 ||
+        !(HasModuleName(module, L"WinSCP.exe") || HasModuleName(module, L"AIMP.Runtime.dll"))) {
+        return {};
+    }
+    switch (id) {
+    case 32764: return {SystemSlot(kVerticalResizeId), Target::Vcl};
+    case 32765: return {SystemSlot(kHorizontalResizeId), Target::Vcl};
+    case 32767: return {OleSlot(1), Target::Vcl};
+    default: return {kUnknownSlot, Target::Vcl};
+    }
+}
+
 CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
     ICONINFOEXW info{sizeof(info)};
     if (!GetIconInfoExW(cursor, &info)) {
@@ -1864,7 +1915,7 @@ CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
         // Native move and resize handles already use the active Windows scheme.
         return info.wResID >= kFirstAutoscrollId && info.wResID <= kLastAutoscrollId
             ? CursorMatch{SystemSlot(info.wResID), office ? Target::Office : Target::Windows}
-            : CursorMatch{};
+            : CursorMatch{kUnknownSlot, Target::Windows};
     }
     if (HasModuleName(info.szModName, L"ole32.dll")) {
         return {OleSlot(info.wResID), office ? Target::Office : Target::Windows};
@@ -1873,11 +1924,13 @@ CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
         return {ResourceSlot(info.wResID, kCommonControlsResources),
                 office ? Target::Office : Target::Windows};
     }
+    const auto vcl = VclResource(info.szModName, info.wResID);
+    if (vcl.target == Target::Vcl) return vcl;
     const bool named = *info.szModName;
     const bool gecko = HasModuleName(info.szModName, L"xul.dll");
     const size_t geckoSlot = gecko ? ResourceSlot(info.wResID, kGeckoResources) : kUnknownSlot;
     if (gecko && geckoSlot == kUnknownSlot) {
-        return {};
+        return {kUnknownSlot, Target::Gecko};
     }
     const bool qtCandidate = !named && bitmaps.hbmColor &&
         (info.xHotspot == 11 || info.xHotspot == 16 || info.xHotspot == 22);
@@ -2863,11 +2916,6 @@ bool RefreshSource(Role role) {
     return true;
 }
 
-BOOL CALLBACK FindThreadWindow(HWND window, LPARAM data) {
-    *reinterpret_cast<HWND*>(data) = window;
-    return FALSE;
-}
-
 struct ChildWindowSearch {
     DWORD threadId;
     HWND window = nullptr;
@@ -2882,36 +2930,27 @@ BOOL CALLBACK FindOwnedChild(HWND window, LPARAM data) {
     return TRUE;
 }
 
-BOOL CALLBACK FindChildInHost(HWND host, LPARAM data) {
-    EnumChildWindows(host, FindOwnedChild, data);
-    return !reinterpret_cast<ChildWindowSearch*>(data)->window;
-}
-
 HWND CursorWindowAtPointer() {
     POINT point{};
     return GetCursorPos(&point) ? WindowFromPoint(point) : nullptr;
 }
 
-HWND FindCursorWindow(DWORD threadId, HWND atPointer, HWND previous, bool enumerate) {
-    // A window can set its cursor under the mouse without gaining focus.
-    GUITHREADINFO info{sizeof(info)};
-    GetGUIThreadInfo(threadId, &info);
-    for (HWND window : {info.hwndCapture, atPointer, previous, info.hwndFocus, info.hwndActive}) {
-        if (window && GetWindowThreadProcessId(window, nullptr) == threadId) {
-            return window;
-        }
+HWND FindCursorWindow(DWORD threadId, HWND atPointer) {
+    if (!atPointer || GetWindowThreadProcessId(atPointer, nullptr) == threadId) {
+        return atPointer;
     }
-    if (!enumerate) {
-        return nullptr;
-    }
-    HWND window = nullptr;
-    EnumThreadWindows(threadId, FindThreadWindow, reinterpret_cast<LPARAM>(&window));
-    if (window) {
-        return window;
-    }
-    // An embedded engine might only own a child of another process's window.
+    // Only the current host can establish an exclusion. A single GUI thread
+    // may have embedded children in several unrelated top-level windows.
+    const HWND root = GetAncestor(atPointer, GA_ROOT);
+    if (!root) return nullptr;
+    thread_local HWND previousRoot;
+    thread_local ULONGLONG retryAfter;
+    const auto now = GetTickCount64();
+    if (previousRoot == root && now < retryAfter) return nullptr;
     ChildWindowSearch search{threadId};
-    EnumWindows(FindChildInHost, reinterpret_cast<LPARAM>(&search));
+    EnumChildWindows(root, FindOwnedChild, reinterpret_cast<LPARAM>(&search));
+    previousRoot = root;
+    retryAfter = search.window ? 0 : now + 250;
     return search.window;
 }
 
@@ -2993,8 +3032,10 @@ bool IsExcludedHostWindow(HWND window) {
 
     // The caller holds g_mutex; this cache is cleared during unload.
     auto& host = g_hostWindow;
-    if (host.root != root || host.processId != processId) {
-        host = {root, processId, {}};
+    const auto now = GetTickCount64();
+    if (host.root != root || host.processId != processId ||
+        (host.path.empty() && now >= host.retryAfter)) {
+        host = {root, processId, {}, now + 500};
         if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId)) {
             try {
                 host.path = ProcessImagePath(process);
@@ -3254,10 +3295,11 @@ std::optional<unsigned> ObservedPointerTransparencyStep() {
 }
 
 // Called with g_mutex held.
-HCURSOR SelectTransparencyVariant(HCURSOR original, unsigned step, PointerGroup group, HWND window) {
+HCURSOR SelectTransparencyVariant(HCURSOR original, unsigned step, PointerGroup group, HWND window,
+                                  bool hostChecked = false) {
     if (!step || !window || g_stopping || !g_pointerTransparency.HasEffect() || g_processExcluded.load() ||
         !(g_pointerTransparency.groups & GroupBit(group)) ||
-        (g_hasExclusions.load() && IsExcludedHostWindow(window))) {
+        (!hostChecked && g_hasExclusions.load() && IsExcludedHostWindow(window))) {
         return original;
     }
     CheckCursorSettings();
@@ -3333,7 +3375,10 @@ void RefreshDisplayedPointerTransparency(HWND window, unsigned step, bool repeat
     HCURSOR display;
     {
         std::lock_guard lock(g_mutex);
-        display = SelectTransparencyVariant(original, step, group, window);
+        const bool excluded = g_processExcluded.load() ||
+            (g_hasExclusions.load() && IsExcludedHostWindow(window));
+        if (excluded) original = LogicalCursor(original);
+        display = excluded ? original : SelectTransparencyVariant(original, step, group, window, true);
         const auto* entry = display != original ? FindTransparencySource(original) : nullptr;
         applied = entry
             ? AppliedTransparency{window, display, original, entry->source.get(),
@@ -3561,14 +3606,13 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
             return g_setCursorOriginal(cursor);
         }
 
-        // Only embedded Chromium exclusions need a host window. Keep User32
+        // Resolve the owner once for both effects. Keep User32
         // queries outside the shared-state lock: they can synchronously reenter.
         HWND hostWindow = nullptr;
         bool hostReady = true;
-        thread_local HWND previousWindow;
+        HWND pointerOwner = nullptr;
         thread_local bool findingHostWindow;
-        thread_local ULONGLONG nextWindowProbe;
-        const bool checkHost = enabled && match.target == Target::Chromium && g_hasExclusions.load();
+        const bool checkHost = (enabled || checkTransparency) && g_hasExclusions.load();
         if (checkHost && findingHostWindow) {
             // A nested callback must not bypass an exclusion being resolved by
             // the outer query. Still translate its returned previous handle.
@@ -3577,26 +3621,21 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
             findingHostWindow = true;
             HWND atPointer = GetCapture();
             if (!atPointer) {
-                atPointer = CursorWindowAtPointer();
+                atPointer = PointerOwnerWindow();
             }
-            const auto now = GetTickCount64();
-            const bool enumerate = now >= nextWindowProbe;
-            hostWindow = FindCursorWindow(GetCurrentThreadId(), atPointer, previousWindow, enumerate);
-            if (!hostWindow && enumerate) {
-                nextWindowProbe = now + 250;
-            }
-            previousWindow = hostWindow;
+            hostWindow = FindCursorWindow(GetCurrentThreadId(), atPointer);
+            if (checkTransparency && hostWindow == atPointer) pointerOwner = hostWindow;
             findingHostWindow = false;
         }
-        const auto pointerOwner = checkTransparency && hostReady ? PointerOwnerOnCurrentThread() : nullptr;
+        if (checkTransparency && !checkHost) pointerOwner = PointerOwnerOnCurrentThread();
         const auto pointerGroup = pointerOwner
             ? (knownGroup ? *knownGroup : PointerGroupForCursor(cursor, match)) : PointerGroup::Unknown;
 
         std::unique_lock lock(g_mutex);
         HCURSOR display = cursor;
+        const bool excludedHost = hostWindow && !g_excludedApplications.empty() &&
+                                  IsExcludedHostWindow(hostWindow);
         if (!g_stopping && ReplacementEnabled(match) && hostReady) {
-            const bool excludedHost = hostWindow && match.target == Target::Chromium &&
-                !g_excludedApplications.empty() && IsExcludedHostWindow(hostWindow);
             if (!excludedHost) {
                 const auto& mapping = kMappings[match.slot];
                 const size_t role = static_cast<size_t>(mapping.role);
@@ -3629,7 +3668,7 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
 
         const auto base = display;
         display = SelectTransparencyVariant(base, observedStep.value_or(g_activeTransparencyStep.load()),
-                                            pointerGroup, pointerOwner);
+                                            pointerGroup, excludedHost ? nullptr : pointerOwner, checkHost);
         ActiveCursorCall active;
         lock.unlock();
         // SetCursor emits synchronous WinEvents. No shared-state lock may span it.
@@ -4205,6 +4244,8 @@ void UpdateSettings() {
         std::pair{Target::Chromium, L"targets.chromium"},
         std::pair{Target::Gecko, L"targets.gecko"},
         std::pair{Target::Qt, L"targets.qt"},
+        std::pair{Target::Vcl, L"targets.vcl"},
+        std::pair{Target::Other, L"targets.other"},
         std::pair{Target::Office, L"targets.office"},
     };
     constexpr std::array cursorSettings = {
@@ -4252,6 +4293,7 @@ void UpdateSettings() {
         }
         g_smoothingTypes = smoothingTypes;
     }
+    g_hostWindow = {};
     g_excludedApplications = std::move(exclusions);
     g_hasExclusions.store(!g_excludedApplications.empty());
     g_processExcluded.store(processExcluded, std::memory_order_release);
