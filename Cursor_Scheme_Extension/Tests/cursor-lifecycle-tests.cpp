@@ -130,7 +130,7 @@ int TestIntSetting(PCWSTR name, ...) {
         return transparencyPercentSetting;
     }
     if (setting.starts_with(L"transparency")) return 0;
-    return wcscmp(name, L"cursors.selectionArrows") == 0 ? selectionArrowsSetting : 1;
+    return wcscmp(name, L"cursors.input.selectionArrows") == 0 ? selectionArrowsSetting : 1;
 }
 
 PCWSTR TestStringSetting(PCWSTR, ...) { return L""; }
@@ -1834,8 +1834,8 @@ void ActionIndicators() {
 
 void SourceFilters() {
     for (auto name : {L"WinSCP.exe", L"AIMP.Runtime.dll"}) {
-        Check(VclResource(name, 32764).slot == SystemSlot(kVerticalResizeId), "VCL vertical");
-        Check(VclResource(name, 32765).slot == SystemSlot(kHorizontalResizeId), "VCL horizontal");
+        Check(VclResource(name, 32764).slot == SplitterSlot(kVerticalResizeId), "VCL vertical");
+        Check(VclResource(name, 32765).slot == SplitterSlot(kHorizontalResizeId), "VCL horizontal");
         Check(VclResource(name, 32767).slot == OleSlot(1), "VCL no drop");
     }
     Check(VclResource(L"unrelated.dll", 32764).target == Target::Other, "foreign ID");
@@ -2224,6 +2224,66 @@ void SheetActions() {
           "D3b single and group extents");
 }
 
+void PointerRoles() {
+    ICONINFOEXW info{};
+    wcscpy(info.szModName, L"C:\\Office\\MSCOMCTL.OCX");
+    wcscpy(info.szResName, L"IDC_NODROP");
+    Check(IsNamedNoDrop(info,true) && !IsNamedNoDrop(info,false), "named Office no drop");
+    info.wResID = 1;
+    Check(!IsNamedNoDrop(info,true), "not a numbered resource");
+    info.wResID = 0;
+    wcscpy(info.szResName, L"IDC_NODROP2");
+    Check(!IsNamedNoDrop(info,true), "no partial name");
+    wcscpy(info.szResName, L"IDC_NODROP");
+    wcscpy(info.szModName, L"other-mscomctl.ocx");
+    Check(!IsNamedNoDrop(info,true), "no foreign named match");
+    Check(PointerResource(L"tabcal.exe",200,false).slot == kUnknownSlot &&
+          PointerResource(L"eudcedit.exe",109,false).slot == kUnknownSlot, "unconfirmed tools");
+    Check(PointerResource(L"wwlib.dll",1447,true).slot == MappingSlot(Role::Pen,CursorType::Pen),
+          "draw table pencil");
+
+    const auto page = PointerResource(L"EXCEL.EXE",346,true);
+    Check(page.slot == MappingSlot(Role::Pages,CursorType::Pages,3), "Excel diagonal inward");
+    Check(PointerResource(L"EXCEL.EXE",349,true).slot == MappingSlot(Role::Pages,CursorType::Pages,7),
+          "Excel diagonal outward");
+    Check(PointerResource(L"VISLIB.DLL",10047,true).slot == SplitterSlot(kHorizontalResizeId) &&
+          PointerResource(L"VISLIB.DLL",10004,true).slot == SystemSlot(kHorizontalResizeId), "guide vs pane");
+    for (auto id : {344,345,346,347,348,349,350,351}) {
+        auto m = PointerResource(L"excel.exe",id,true);
+        g_enabledTypes = TypeBit(CursorType::Resize) | TypeBit(CursorType::SelectionArrows);
+        Check(!ReplacementEnabled(m), "page does not inherit other switches");
+        g_enabledTypes = TypeBit(CursorType::Pages);
+        Check(ReplacementEnabled(m) && KnownPointerGroup(nullptr,m) == PointerGroup::MoveAndResize,
+              "independent page setting");
+    }
+    g_enabledTypes = ~0u;
+    for (auto& mapping : kMappings) {
+        if (mapping.type != CursorType::Pages && mapping.type != CursorType::VerticalText &&
+            mapping.type != CursorType::Pen && mapping.type != CursorType::Precision &&
+            mapping.type != CursorType::Help && mapping.type != CursorType::Special &&
+            mapping.type != CursorType::Arrow && mapping.type != CursorType::SelectionArrows) continue;
+        Check(RefreshSource(mapping.role), "read scheme role");
+        auto& source = *g_sources[size_t(mapping.role)];
+        auto h = MakeReplacement(source,mapping,false);
+        auto image = ReadCursor(h,false);
+        Check(image.has_value(), "native role");
+        if (image && mapping.role == Role::Pages) {
+            Check(image->hotX == image->width/2 && image->hotY == image->height/2,
+                  "center pages");
+        }
+        if (h) DestroyCursor(h);
+    }
+    for (auto id : {314,315,316,317,318,319,320,321})
+        Check(PointerResource(L"excel.exe",id,true).slot == kUnknownSlot, "never map crop handles");
+    for (auto module : {L"unrelated.dll", L"GrooveIntlResource.dll"})
+        for (auto id : {21,259,10041,10047,1280,346,350,1461,1462})
+            Check(PointerResource(module,id,true).slot == kUnknownSlot, "unrelated resource ID");
+    Check(PointerResource(L"excel.exe",259,false).slot == kUnknownSlot, "require Office");
+    Check(PointerResource(L"msftedit.dll",130,false).slot != PointerResource(L"msftedit.dll",129,false).slot &&
+          PointerResource(L"wwlib.dll",1080,true).slot != PointerResource(L"onintl.dll",1017,true).slot,
+          "preserve slant in both orientations");
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -2331,6 +2391,7 @@ int main(int argc, char** argv) {
     else if (test == "indicator-frames") IndicatorFrames();
     else if (test == "extra-actions") ExtraActions();
     else if (test == "sheet-actions") SheetActions();
+    else if (test == "pointer-roles") PointerRoles();
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);

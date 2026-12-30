@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.11.0
+// @version         1.12.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 85
+// Build: 87
 
 // ==WindhawkModReadme==
 /*
@@ -37,20 +37,31 @@ Cursor artwork: Windows and Office by Microsoft, [W11 Concept](https://www.devia
 
 | Setting | Controls |
 | --- | --- |
-| Hand | Pointing hand over buttons, links, and other interactive elements |
-| Resize | Resizing panels, rows, columns, and objects |
-| Move | Dragging cells, ranges, and objects |
-| Autoscroll activation | The pointer after a wheel-click, before choosing a scroll direction |
-| Autoscroll arrows | All eight scrolling directions |
-| Selection arrows | Selecting rows, columns, or an entire table |
-| Cell selection | The cross over cells and when selecting ranges |
-| Margin selection | Selecting text from the left page margin |
-| Vertical text input | The horizontal mouse pointer in areas with vertical text |
-| Unavailable | The scheme’s Unavailable pointer over a location that rejects a drop |
+| Normal select | Built-in application arrows |
+| Hand | Links, buttons and other interactive elements |
+| Help select | An arrow with a question mark |
+| Unavailable | A slashed circle when an action is not allowed |
+| Text select | Upright or slanted pointers for horizontal and vertical text |
+| Handwriting | Pencil for drawing and handwriting |
+| Precision select | Crosshair for drawing and selecting areas |
+| Margin selection | Mirrored arrow for selecting text from the left margin |
+| Selection arrows | Selecting rows, columns or an entire table |
+| Cell selection | Cross for cells and ranges, off by default |
+| Move | Dragging cells, ranges and objects |
+| Resize | Two-way arrows for objects and guides |
+| Splitters | Pane, row and column boundaries |
+| Page margins | Inward arrows to hide margins, outward arrows to show them |
+| Special pointers | Simplified application-specific arrows, off by default |
+| Origin | Available axes after a wheel click |
+| Direction | All eight scrolling directions |
+
+Crop handles retain their original appearance. Turning off page margins restores the original Word and Excel pointers independently of resize and selection settings.
 
 At the start of autoscroll, the pointer indicates vertical, horizontal, or both axes. Direction arrows use **Alternate select** (`Up`) from the Windows scheme, rotated to match the scrolling direction. Selection arrows use the same role. Transforms account for the pointer hotspot, and animated pointers retain their frame order and timing.
 
-When updating from 1.6.6 or earlier, enable **Background** if the previous indicator used a square or circle. Local installations can migrate the setting before compilation with [Migrate-Settings.ps1](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Cursor_Scheme_Extension/Tools/Migrate-Settings.ps1).
+For catalog updates from 1.11 or earlier, note the old settings before updating. Copy **Move** independently. If **Resize** was off, turn off **Resize**, **Splitters** and **Page margins**. Leave **Special pointers** off. Transfer **Vertical text** to **Text select** and preserve **Margin selection**, **Selection arrows**, **Cell selection** and both autoscroll settings. For 1.6.6 or earlier, enable **Background** if the old indicator used a square or circle.
+
+Local installations can migrate these preferences before compilation with [Migrate-Settings.ps1](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Cursor_Scheme_Extension/Tools/Migrate-Settings.ps1).
 
 ### Additional features
 
@@ -242,6 +253,19 @@ Under **Application exclusions**, below the family switches, add one executable 
   $description:pt-BR: "Os controles selecionam as fontes para substituição. Um aplicativo pode usar várias fontes"
   $description:zh-CN: "开关用于选择替换的指针来源，一个应用可使用多个来源"
 - cursors:
+    - arrow: true
+      $name: "Normal select"
+      $name:ru-RU: "Обычная стрелка"
+      $name:es-ES: "Selección normal"
+      $name:de-DE: "Normale Auswahl"
+      $name:pt-BR: "Seleção normal"
+      $name:zh-CN: "正常选择"
+      $description: "Default arrow used in applications"
+      $description:ru-RU: "Основной вид указателя при его замене в приложениях"
+      $description:es-ES: "Flecha predeterminada en las aplicaciones"
+      $description:de-DE: "Standardpfeil in Anwendungen"
+      $description:pt-BR: "Seta padrão nos aplicativos"
+      $description:zh-CN: "应用程序中的默认箭头"
     - link: true
       $name: "Hand"
       $name:ru-RU: "Рука"
@@ -249,141 +273,258 @@ Under **Application exclusions**, below the family switches, add one executable 
       $name:de-DE: "Hand"
       $name:pt-BR: "Mão"
       $name:zh-CN: "手形"
-      $description: "Pointing hand over buttons, links, and other interactive elements"
-      $description:ru-RU: "Указательный палец над кнопками, ссылками и другими активными элементами"
-      $description:es-ES: "Mano sobre botones, enlaces y otros elementos interactivos"
-      $description:de-DE: "Handzeiger über Schaltflächen, Links und anderen interaktiven Elementen"
-      $description:pt-BR: "Mão sobre botões, links e outros elementos interativos"
-      $description:zh-CN: "按钮、链接和其他交互元素上的手形指针"
-    - resize: true
-      $name: "Resize"
-      $name:ru-RU: "Изменение размеров"
-      $name:es-ES: "Cambiar tamaño"
-      $name:de-DE: "Größe ändern"
-      $name:pt-BR: "Redimensionar"
-      $name:zh-CN: "调整大小"
-      $description: "Resize panels, rows, columns, and objects"
-      $description:ru-RU: "Изменение размеров панелей, строк, столбцов и объектов"
-      $description:es-ES: "Cambiar el tamaño de paneles, filas, columnas y objetos"
-      $description:de-DE: "Größe von Bereichen, Zeilen, Spalten und Objekten ändern"
-      $description:pt-BR: "Redimensionamento de painéis, linhas, colunas e objetos"
-      $description:zh-CN: "调整面板、行、列和对象的大小"
-    - move: true
-      $name: "Move"
-      $name:ru-RU: "Перемещение"
-      $name:es-ES: "Mover"
-      $name:de-DE: "Verschieben"
-      $name:pt-BR: "Mover"
-      $name:zh-CN: "移动"
-      $description: "Pointer for dragging cells, ranges, and objects"
-      $description:ru-RU: "Указатель при перетаскивании ячеек, диапазонов и объектов"
-      $description:es-ES: "Puntero para arrastrar celdas, rangos y objetos"
-      $description:de-DE: "Zeiger beim Ziehen von Zellen, Bereichen und Objekten"
-      $description:pt-BR: "Ponteiro ao arrastar células, intervalos e objetos"
-      $description:zh-CN: "拖动单元格、区域和对象时的指针"
-    - autoscrollOrigin: true
-      $name: "Autoscroll activation"
-      $name:ru-RU: "Включение автопрокрутки"
-      $name:es-ES: "Inicio del desplazamiento automático"
-      $name:de-DE: "Start des automatischen Scrollens"
-      $name:pt-BR: "Início da rolagem automática"
-      $name:zh-CN: "启动自动滚动"
-      $description: "Pointer after pressing the mouse wheel, before choosing a scroll direction"
-      $description:ru-RU: "Указатель после нажатия на колесико, до выбора направления прокрутки"
-      $description:es-ES: "Puntero al pulsar la rueda del mouse, antes de elegir la dirección de desplazamiento"
-      $description:de-DE: "Zeiger nach dem Drücken des Mausrads, vor der Wahl der Scrollrichtung"
-      $description:pt-BR: "Ponteiro após pressionar a roda do mouse, antes de escolher a direção da rolagem"
-      $description:zh-CN: "按下鼠标滚轮后、选择滚动方向前的指针"
-    - autoscrollArrows: true
-      $name: "Autoscroll arrows"
-      $name:ru-RU: "Стрелки автопрокрутки"
-      $name:es-ES: "Flechas de desplazamiento automático"
-      $name:de-DE: "Pfeile für automatisches Scrollen"
-      $name:pt-BR: "Setas de rolagem automática"
-      $name:zh-CN: "自动滚动箭头"
-      $description: "Arrows showing the autoscroll direction as the mouse moves away from the starting point"
-      $description:ru-RU: "Стрелки направления автопрокрутки при отведении мыши"
-      $description:es-ES: "Flechas que indican la dirección del desplazamiento automático al alejar el mouse del punto inicial"
-      $description:de-DE: "Pfeile für die automatische Scrollrichtung beim Bewegen der Maus vom Startpunkt weg"
-      $description:pt-BR: "Setas que indicam a direção da rolagem automática ao afastar o mouse do ponto inicial"
-      $description:zh-CN: "鼠标移离起点时指示自动滚动方向的箭头"
-    - selectionArrows: true
-      $name: "Selection arrows"
-      $name:ru-RU: "Стрелки выделения"
-      $name:es-ES: "Flechas de selección"
-      $name:de-DE: "Auswahlpfeile"
-      $name:pt-BR: "Setas de seleção"
-      $name:zh-CN: "选择箭头"
-      $description: "Arrows for selecting rows, columns, or the entire table"
-      $description:ru-RU: "Стрелки для выделения строк, столбцов или всей таблицы"
-      $description:es-ES: "Flechas para seleccionar filas, columnas o toda la tabla"
-      $description:de-DE: "Pfeile zur Auswahl von Zeilen, Spalten oder der gesamten Tabelle"
-      $description:pt-BR: "Setas para selecionar linhas, colunas ou a tabela inteira"
-      $description:zh-CN: "用于选择行、列或整个表格的箭头"
-    - cell: false
-      $name: "Cell selection"
-      $name:ru-RU: "Выбор ячейки"
-      $name:es-ES: "Selección de celdas"
-      $name:de-DE: "Zellauswahl"
-      $name:pt-BR: "Seleção de células"
-      $name:zh-CN: "单元格选择"
-      $description: "Cross-shaped pointer over cells and when selecting ranges"
-      $description:ru-RU: "Крестик при наведении на ячейки и выделении диапазонов"
-      $description:es-ES: "Puntero en forma de cruz sobre las celdas y al seleccionar rangos"
-      $description:de-DE: "Kreuzzeiger über Zellen und beim Auswählen von Bereichen"
-      $description:pt-BR: "Ponteiro em forma de cruz sobre células e ao selecionar intervalos"
-      $description:zh-CN: "悬停在单元格上或选择区域时的十字指针"
-    - marginSelection: true
-      $name: "Margin selection"
-      $name:ru-RU: "Выделение снаружи"
-      $name:es-ES: "Selección desde el margen"
-      $name:de-DE: "Auswahl vom Seitenrand"
-      $name:pt-BR: "Seleção pela margem"
-      $name:zh-CN: "从页边距选择"
-      $description: "Arrow for selecting text from the left page margin"
-      $description:ru-RU: "Стрелка для выделения текста при наведении на левое поле страницы"
-      $description:es-ES: "Flecha para seleccionar texto desde el margen izquierdo de la página"
-      $description:de-DE: "Pfeil zur Textauswahl vom linken Seitenrand"
-      $description:pt-BR: "Seta para selecionar texto pela margem esquerda da página"
-      $description:zh-CN: "从页面左侧边距选择文本时的箭头"
-    - verticalText: true
-      $name: "Vertical text input"
-      $name:ru-RU: "Вертикальный ввод"
-      $name:es-ES: "Entrada de texto vertical"
-      $name:de-DE: "Vertikale Texteingabe"
-      $name:pt-BR: "Entrada de texto vertical"
-      $name:zh-CN: "竖排文本输入"
-      $description: "Horizontal mouse pointer in areas with vertical text"
-      $description:ru-RU: "Горизонтальный курсор мыши в областях с вертикальным текстом"
-      $description:es-ES: "Puntero horizontal del mouse en áreas con texto vertical"
-      $description:de-DE: "Waagerechter Mauszeiger in Bereichen mit vertikalem Text"
-      $description:pt-BR: "Ponteiro horizontal do mouse em áreas com texto vertical"
-      $description:zh-CN: "竖排文本区域中的水平鼠标指针"
+      $description: "Pointing finger over links, buttons and other interactive elements"
+      $description:ru-RU: "Указательный палец над ссылками, кнопками и другими активными элементами"
+      $description:es-ES: "Dedo sobre vínculos, botones y otros elementos interactivos"
+      $description:de-DE: "Zeigefinger über Links, Schaltflächen und anderen aktiven Elementen"
+      $description:pt-BR: "Dedo sobre links, botões e outros elementos interativos"
+      $description:zh-CN: "悬停在链接、按钮等可操作元素上时显示手形"
+    - help: true
+      $name: "Help select"
+      $name:ru-RU: "Справка"
+      $name:es-ES: "Selección de Ayuda"
+      $name:de-DE: "Hilfeauswahl"
+      $name:pt-BR: "Seleção da Ajuda"
+      $name:zh-CN: "帮助选择"
+      $description: "Arrow with a question mark"
+      $description:ru-RU: "Стрелка с вопросительным знаком"
+      $description:es-ES: "Flecha con un signo de interrogación"
+      $description:de-DE: "Pfeil mit Fragezeichen"
+      $description:pt-BR: "Seta com um ponto de interrogação"
+      $description:zh-CN: "带问号的箭头"
     - unavailable: true
       $name: "Unavailable"
       $name:ru-RU: "Недоступно"
       $name:es-ES: "No disponible"
       $name:de-DE: "Nicht verfügbar"
-      $name:pt-BR: "Indisponível"
+      $name:pt-BR: "Não disponível"
       $name:zh-CN: "不可用"
-      $description: "Pointer when dragging an object to a location where it cannot be dropped"
-      $description:ru-RU: "Указатель при перетаскивании объекта в место, недоступное для размещения"
-      $description:es-ES: "Puntero al arrastrar un objeto a un lugar donde no se puede soltar"
-      $description:de-DE: "Zeiger beim Ziehen eines Objekts an eine Stelle, an der es nicht abgelegt werden kann"
-      $description:pt-BR: "Ponteiro ao arrastar um objeto para um local onde não é possível soltá-lo"
-      $description:zh-CN: "将对象拖到无法放置的位置时显示的指针"
+      $description: "Slashed circle when an action is not allowed"
+      $description:ru-RU: "Перечеркнутый круг, если действие запрещено"
+      $description:es-ES: "Círculo tachado cuando una acción no está permitida"
+      $description:de-DE: "Durchgestrichener Kreis bei unzulässigen Aktionen"
+      $description:pt-BR: "Círculo riscado quando a ação não é permitida"
+      $description:zh-CN: "操作被禁止时显示禁止符号"
+    - input:
+        - text: true
+          $name: "Text select"
+          $name:ru-RU: "Текстовый ввод"
+          $name:es-ES: "Selección de texto"
+          $name:de-DE: "Textauswahl"
+          $name:pt-BR: "Seleção de texto"
+          $name:zh-CN: "文本选择"
+          $description: "Upright and slanted pointers for horizontal and vertical text"
+          $description:ru-RU: "Обычные и наклонные указатели для горизонтального и вертикального текста"
+          $description:es-ES: "Punteros rectos e inclinados para texto horizontal y vertical"
+          $description:de-DE: "Gerade und geneigte Zeiger für horizontalen und vertikalen Text"
+          $description:pt-BR: "Ponteiros retos e inclinados para texto horizontal e vertical"
+          $description:zh-CN: "水平和垂直文本的直立与倾斜指针"
+        - pen: true
+          $name: "Handwriting"
+          $name:ru-RU: "Рукописный ввод"
+          $name:es-ES: "Escritura a mano"
+          $name:de-DE: "Handschrift"
+          $name:pt-BR: "Manuscrito"
+          $name:zh-CN: "手写"
+          $description: "Pencil for handwriting and drawing"
+          $description:ru-RU: "Карандаш для рукописного ввода и рисования"
+          $description:es-ES: "Lápiz para escribir a mano y dibujar"
+          $description:de-DE: "Stift für Handschrift und Zeichnen"
+          $description:pt-BR: "Lápis para escrever à mão e desenhar"
+          $description:zh-CN: "用于手写和绘图的铅笔"
+        - precision: true
+          $name: "Precision select"
+          $name:ru-RU: "Графическое выделение"
+          $name:es-ES: "Selección de precisión"
+          $name:de-DE: "Präzisionsauswahl"
+          $name:pt-BR: "Seleção de precisão"
+          $name:zh-CN: "精确选择"
+          $description: "Crosshair for drawing and selecting an area"
+          $description:ru-RU: "Перекрестие при рисовании и выборе области"
+          $description:es-ES: "Cruz para dibujar y seleccionar un área"
+          $description:de-DE: "Fadenkreuz zum Zeichnen und Auswählen eines Bereichs"
+          $description:pt-BR: "Mira para desenhar e selecionar uma área"
+          $description:zh-CN: "用于绘图和区域选择的十字线"
+        - marginSelection: true
+          $name: "Margin selection"
+          $name:ru-RU: "Выделение с поля"
+          $name:es-ES: "Selección desde el margen"
+          $name:de-DE: "Randauswahl"
+          $name:pt-BR: "Seleção pela margem"
+          $name:zh-CN: "页边距选择"
+          $description: "Mirrored arrow for selecting text from the left margin"
+          $description:ru-RU: "Зеркальная стрелка для выделения текста с левого поля страницы"
+          $description:es-ES: "Flecha invertida para seleccionar texto desde el margen izquierdo"
+          $description:de-DE: "Gespiegelter Pfeil zur Textauswahl am linken Seitenrand"
+          $description:pt-BR: "Seta espelhada para selecionar texto pela margem esquerda"
+          $description:zh-CN: "在左页边距选择文本时显示镜像箭头"
+        - selectionArrows: true
+          $name: "Selection arrows"
+          $name:ru-RU: "Стрелки выделения"
+          $name:es-ES: "Flechas de selección"
+          $name:de-DE: "Auswahlpfeile"
+          $name:pt-BR: "Setas de seleção"
+          $name:zh-CN: "选择箭头"
+          $description: "Arrows for selecting rows, columns or an entire table"
+          $description:ru-RU: "Стрелки для выделения строк, столбцов или всей таблицы"
+          $description:es-ES: "Flechas para seleccionar filas, columnas o toda la tabla"
+          $description:de-DE: "Pfeile zur Auswahl von Zeilen, Spalten oder der gesamten Tabelle"
+          $description:pt-BR: "Setas para selecionar linhas, colunas ou toda a tabela"
+          $description:zh-CN: "选择行、列或整个表格的箭头"
+        - cell: false
+          $name: "Cell selection"
+          $name:ru-RU: "Выбор ячейки"
+          $name:es-ES: "Selección de celdas"
+          $name:de-DE: "Zellenauswahl"
+          $name:pt-BR: "Seleção de células"
+          $name:zh-CN: "单元格选择"
+          $description: "Cross for selecting cells and ranges"
+          $description:ru-RU: "Крест при выборе ячеек и диапазонов"
+          $description:es-ES: "Cruz para seleccionar celdas y rangos"
+          $description:de-DE: "Kreuz zur Auswahl von Zellen und Bereichen"
+          $description:pt-BR: "Cruz para selecionar células e intervalos"
+          $description:zh-CN: "选择单元格和区域的十字指针"
+      $name: "Input and selection"
+      $name:ru-RU: "Ввод и выделение"
+      $name:es-ES: "Entrada y selección"
+      $name:de-DE: "Eingabe und Auswahl"
+      $name:pt-BR: "Entrada e seleção"
+      $name:zh-CN: "输入和选择"
+      $description: "Pointers for typing, drawing and selection"
+      $description:ru-RU: "Указатели для ввода текста, рисования и выделения"
+      $description:es-ES: "Punteros de escritura, dibujo y selección"
+      $description:de-DE: "Zeiger für Eingabe, Zeichnen und Auswahl"
+      $description:pt-BR: "Ponteiros para digitar, desenhar e selecionar"
+      $description:zh-CN: "用于输入、绘图和选择的指针"
+    - movement:
+        - move: true
+          $name: "Move"
+          $name:ru-RU: "Перемещение"
+          $name:es-ES: "Mover"
+          $name:de-DE: "Verschieben"
+          $name:pt-BR: "Mover"
+          $name:zh-CN: "移动"
+          $description: "Four-way arrow for dragging cells, ranges and objects"
+          $description:ru-RU: "Четырехсторонняя стрелка при перетаскивании ячеек, диапазонов и объектов"
+          $description:es-ES: "Flecha de cuatro puntas para arrastrar celdas, rangos y objetos"
+          $description:de-DE: "Vierfachpfeil zum Ziehen von Zellen, Bereichen und Objekten"
+          $description:pt-BR: "Seta de quatro pontas ao arrastar células, intervalos e objetos"
+          $description:zh-CN: "拖动单元格、区域和对象时显示四向箭头"
+        - resize: true
+          $name: "Resize"
+          $name:ru-RU: "Изменение размеров"
+          $name:es-ES: "Cambiar tamaño"
+          $name:de-DE: "Größe ändern"
+          $name:pt-BR: "Redimensionar"
+          $name:zh-CN: "调整大小"
+          $description: "Two-way arrows for resizing objects and moving guides"
+          $description:ru-RU: "Двунаправленные стрелки при изменении размеров объектов и перемещении направляющих"
+          $description:es-ES: "Flechas dobles para cambiar el tamaño de objetos y mover guías"
+          $description:de-DE: "Doppelpfeile zum Ändern der Objektgröße und Verschieben von Hilfslinien"
+          $description:pt-BR: "Setas duplas para redimensionar objetos e mover guias"
+          $description:zh-CN: "调整对象大小和移动参考线时显示双向箭头"
+        - splitters: true
+          $name: "Splitters"
+          $name:ru-RU: "Разделители"
+          $name:es-ES: "Separadores"
+          $name:de-DE: "Trennlinien"
+          $name:pt-BR: "Divisores"
+          $name:zh-CN: "分隔条"
+          $description: "Resize panes, rows and columns"
+          $description:ru-RU: "Изменение размеров панелей, строк и столбцов"
+          $description:es-ES: "Cambiar el tamaño de paneles, filas y columnas"
+          $description:de-DE: "Größe von Bereichen, Zeilen und Spalten ändern"
+          $description:pt-BR: "Redimensionamento de painéis, linhas e colunas"
+          $description:zh-CN: "调整窗格、行和列的大小"
+        - pages: true
+          $name: "Page margins"
+          $name:ru-RU: "Поля страниц"
+          $name:es-ES: "Márgenes de página"
+          $name:de-DE: "Seitenränder"
+          $name:pt-BR: "Margens da página"
+          $name:zh-CN: "页边距"
+          $description: "Arrows point inward to hide margins and outward to show them"
+          $description:ru-RU: "Стрелки внутрь для скрытия полей и наружу для их отображения"
+          $description:es-ES: "Flechas hacia dentro para ocultar márgenes y hacia fuera para mostrarlos"
+          $description:de-DE: "Pfeile nach innen zum Ausblenden und nach außen zum Einblenden der Ränder"
+          $description:pt-BR: "Setas para dentro para ocultar as margens e para fora para exibi-las"
+          $description:zh-CN: "向内箭头隐藏页边距，向外箭头显示页边距"
+        - special: false
+          $name: "Special pointers"
+          $name:ru-RU: "Специальные указатели"
+          $name:es-ES: "Punteros especiales"
+          $name:de-DE: "Spezielle Zeiger"
+          $name:pt-BR: "Ponteiros especiais"
+          $name:zh-CN: "特殊指针"
+          $description: "Application-specific arrows without extra marks"
+          $description:ru-RU: "Отображение специфичных стрелок приложений без дополнительных меток"
+          $description:es-ES: "Flechas específicas de la aplicación sin marcas adicionales"
+          $description:de-DE: "Anwendungsspezifische Pfeile ohne zusätzliche Markierungen"
+          $description:pt-BR: "Setas específicas de aplicativos sem marcas adicionais"
+          $description:zh-CN: "显示应用专用箭头，不带附加标记"
+      $name: "Move and resize"
+      $name:ru-RU: "Перемещение и изменение размеров"
+      $name:es-ES: "Mover y cambiar tamaño"
+      $name:de-DE: "Verschieben und Größenänderung"
+      $name:pt-BR: "Mover e redimensionar"
+      $name:zh-CN: "移动和调整大小"
+      $description: "Arrows for objects and layout elements"
+      $description:ru-RU: "Стрелки для работы с объектами и элементами разметки"
+      $description:es-ES: "Flechas para objetos y elementos de diseño"
+      $description:de-DE: "Pfeile für Objekte und Layoutelemente"
+      $description:pt-BR: "Setas para objetos e elementos de layout"
+      $description:zh-CN: "用于对象和布局元素的箭头"
+    - scroll:
+        - origin: true
+          $name: "Origin"
+          $name:ru-RU: "Начальная точка"
+          $name:es-ES: "Punto de inicio"
+          $name:de-DE: "Ausgangspunkt"
+          $name:pt-BR: "Ponto inicial"
+          $name:zh-CN: "起点"
+          $description: "Pointer before a scrolling direction is selected"
+          $description:ru-RU: "Указатель до выбора направления прокрутки"
+          $description:es-ES: "Puntero antes de elegir la dirección de desplazamiento"
+          $description:de-DE: "Zeiger vor Auswahl der Bildlaufrichtung"
+          $description:pt-BR: "Ponteiro antes de escolher a direção de rolagem"
+          $description:zh-CN: "选择滚动方向之前的指针"
+        - direction: true
+          $name: "Direction"
+          $name:ru-RU: "Направление"
+          $name:es-ES: "Dirección"
+          $name:de-DE: "Richtung"
+          $name:pt-BR: "Direção"
+          $name:zh-CN: "方向"
+          $description: "Arrow as the mouse moves away from the origin"
+          $description:ru-RU: "Стрелка при отведении мыши от начальной точки"
+          $description:es-ES: "Flecha al alejar el mouse del punto de inicio"
+          $description:de-DE: "Pfeil beim Bewegen der Maus vom Ausgangspunkt weg"
+          $description:pt-BR: "Seta ao afastar o mouse do ponto inicial"
+          $description:zh-CN: "鼠标离开起点时显示箭头"
+      $name: "Autoscroll"
+      $name:ru-RU: "Автопрокрутка"
+      $name:es-ES: "Desplazamiento automático"
+      $name:de-DE: "Automatischer Bildlauf"
+      $name:pt-BR: "Rolagem automática"
+      $name:zh-CN: "自动滚动"
+      $description: "Pointers after pressing the mouse wheel"
+      $description:ru-RU: "Указатели после нажатия на колесико мыши"
+      $description:es-ES: "Punteros tras pulsar la rueda del mouse"
+      $description:de-DE: "Zeiger nach dem Drücken des Mausrads"
+      $description:pt-BR: "Ponteiros após pressionar a roda do mouse"
+      $description:zh-CN: "按下鼠标滚轮后显示的指针"
   $name: "Pointer types"
-  $name:ru-RU: "Виды курсоров"
+  $name:ru-RU: "Виды указателей"
   $name:es-ES: "Tipos de puntero"
   $name:de-DE: "Zeigertypen"
   $name:pt-BR: "Tipos de ponteiro"
   $name:zh-CN: "指针类型"
-  $description: "Replace selected pointer types with pointers from the current Windows scheme"
-  $description:ru-RU: "Подмена выбранных видов курсоров на курсоры текущей схемы Windows"
-  $description:es-ES: "Sustituir los tipos de puntero seleccionados por los del esquema actual de Windows"
-  $description:de-DE: "Ausgewählte Zeigertypen durch Zeiger des aktuellen Windows-Schemas ersetzen"
-  $description:pt-BR: "Substituição dos tipos de ponteiro selecionados pelos do esquema atual do Windows"
-  $description:zh-CN: "将选定类型的指针替换为当前 Windows 方案中的指针"
+  $description: "Replace application and system pointers using the current Windows scheme"
+  $description:ru-RU: "Подмена указателей в приложениях и системе на основе текущей схемы Windows"
+  $description:es-ES: "Sustituir los punteros de aplicaciones y del sistema con el esquema actual de Windows"
+  $description:de-DE: "Anwendungs- und Systemzeiger durch das aktuelle Windows-Schema ersetzen"
+  $description:pt-BR: "Substituir ponteiros de aplicativos e do sistema pelo esquema atual do Windows"
+  $description:zh-CN: "根据当前 Windows 方案替换应用和系统指针"
 - indicators:
     - move: true
       $name: "Move"
@@ -943,7 +1084,7 @@ namespace {
 
 enum class Role : size_t {
     Vertical, Horizontal, Move, Up, Arrow, Link, Cross, Text, ResizeNwse, ResizeNesw,
-    Unavailable,
+    Unavailable, Help, Pen, SlantedText, Pages,
     Indicator, WordCopy, TextBrush, CellBrush, HelpHand, BlockedHand, RotateHover, RotateActive,
     Count,
 };
@@ -964,7 +1105,9 @@ enum class CursorType {
     DragLink,
     Rotate, Brush, Menu, HandHelp, HandBlocked, Anchor, Disc,
     Sheet, SheetGroup, SheetCopy, SheetGroupCopy,
+    Arrow, Help, Pen, Precision, Splitters, Pages, Special,
 };
+static_assert(unsigned(CursorType::Special) < 32);
 
 constexpr bool SheetAction(CursorType type) {
     return type >= CursorType::Sheet && type <= CursorType::SheetGroupCopy;
@@ -1048,6 +1191,9 @@ constexpr PointerGroup PointerGroupForType(CursorType type) {
     switch (type) {
     case CursorType::Unavailable: case CursorType::HandBlocked: case CursorType::Disc:
         return PointerGroup::BusyAndUnavailable;
+    case CursorType::Arrow: return PointerGroup::Normal;
+    case CursorType::Help: return PointerGroup::LinksAndButtons;
+    case CursorType::Splitters: case CursorType::Pages: case CursorType::Special:
     case CursorType::Sheet: case CursorType::SheetGroup:
     case CursorType::SheetCopy: case CursorType::SheetGroupCopy:
     case CursorType::Rotate: case CursorType::Anchor:
@@ -1180,6 +1326,30 @@ constexpr std::array kMappings = {
     CursorMapping{kCrossId, Role::Cross, CursorType::Cell},
     CursorMapping{kTextId, Role::Text, CursorType::VerticalText, 2},
     CursorMapping{0, Role::Unavailable, CursorType::Unavailable},
+    CursorMapping{0, Role::Arrow, CursorType::Arrow},
+    CursorMapping{0, Role::Help, CursorType::Help},
+    CursorMapping{0, Role::Pen, CursorType::Pen},
+    CursorMapping{0, Role::Cross, CursorType::Precision},
+    CursorMapping{0, Role::Text, CursorType::VerticalText},
+    CursorMapping{0, Role::SlantedText, CursorType::VerticalText},
+    CursorMapping{0, Role::SlantedText, CursorType::VerticalText, 2},
+    CursorMapping{0, Role::Up, CursorType::SelectionArrows},
+    CursorMapping{0, Role::Up, CursorType::SelectionArrows, 1},
+    CursorMapping{0, Role::Horizontal, CursorType::Splitters},
+    CursorMapping{0, Role::Vertical, CursorType::Splitters},
+    CursorMapping{0, Role::Horizontal, CursorType::Special},
+    CursorMapping{0, Role::Vertical, CursorType::Special},
+    CursorMapping{0, Role::Move, CursorType::Special},
+    // Page axes are clockwise from horizontal. The opposite half-turn
+    // changes the pair from inward to outward.
+    CursorMapping{0, Role::Pages, CursorType::Pages, 0},
+    CursorMapping{0, Role::Pages, CursorType::Pages, 1},
+    CursorMapping{0, Role::Pages, CursorType::Pages, 2},
+    CursorMapping{0, Role::Pages, CursorType::Pages, 3},
+    CursorMapping{0, Role::Pages, CursorType::Pages, 4},
+    CursorMapping{0, Role::Pages, CursorType::Pages, 5},
+    CursorMapping{0, Role::Pages, CursorType::Pages, 6},
+    CursorMapping{0, Role::Pages, CursorType::Pages, 7},
     CursorMapping{0, Role::Indicator, CursorType::DragMove},
     CursorMapping{0, Role::Indicator, CursorType::DragCopy},
     CursorMapping{0, Role::Indicator, CursorType::DragLink},
@@ -1273,7 +1443,8 @@ constexpr std::array kOfficeResizeCursors = {
 
 const std::array kRoleIds = {
     IDC_SIZENS, IDC_SIZEWE, IDC_SIZEALL, IDC_UPARROW, IDC_ARROW, IDC_HAND, IDC_CROSS, IDC_IBEAM,
-    IDC_SIZENWSE, IDC_SIZENESW, IDC_NO, IDC_ARROW, IDC_SIZEALL,
+    IDC_SIZENWSE, IDC_SIZENESW, IDC_NO, IDC_HELP, MAKEINTRESOURCEW(32631), IDC_IBEAM, IDC_UPARROW,
+    IDC_ARROW, IDC_SIZEALL,
     IDC_IBEAM, IDC_CROSS, IDC_HAND, IDC_HAND, IDC_ARROW, IDC_ARROW,
 };
 static_assert(kRoleIds.size() == size_t(Role::Count));
@@ -1333,6 +1504,10 @@ constexpr size_t SystemSlot(WORD id) {
         }
     }
     return kUnknownSlot;
+}
+
+constexpr size_t SplitterSlot(WORD axis) {
+    return MappingSlot(axis == kVerticalResizeId ? Role::Vertical : Role::Horizontal, CursorType::Splitters);
 }
 
 constexpr size_t SelectionSlot(unsigned eighthTurns) {
@@ -1546,31 +1721,31 @@ constexpr std::array kOfficeShapes = {
         0x1fc0, 0x1fc0, 0x1f80, 0x1f00, 0x1f80, 0x1dc0, 0x18e3, 0x77,
         0x3f, 0x1f, 0x3f, 0x7f, 0x7f,
     }}},
-    std::pair{SystemSlot(kHorizontalResizeId), CursorShape{17, 15, {
+    std::pair{SplitterSlot(kHorizontalResizeId), CursorShape{17, 15, {
         0x6c0, 0x6c0, 0x6c0, 0x6c0, 0x36d8, 0x76dc, 0xfefe, 0x1feff,
         0xfefe, 0x76dc, 0x36d8, 0x6c0, 0x6c0, 0x6c0, 0x6c0,
     }}},
-    std::pair{SystemSlot(kVerticalResizeId), CursorShape{15, 17, {
+    std::pair{SplitterSlot(kVerticalResizeId), CursorShape{15, 17, {
         0x80, 0x1c0, 0x3e0, 0x7f0, 0x7f0, 0x1c0, 0x7fff, 0x7fff,
         0x0, 0x7fff, 0x7fff, 0x1c0, 0x7f0, 0x7f0, 0x3e0, 0x1c0, 0x80,
     }}},
     // Worksheet headers have variants with different separator thicknesses.
-    std::pair{SystemSlot(kHorizontalResizeId), CursorShape{18, 18, {
+    std::pair{SplitterSlot(kHorizontalResizeId), CursorShape{18, 18, {
         0x780, 0x780, 0x780, 0x780, 0x780, 0x6798, 0xe79c, 0x1fffe,
         0x3ffff, 0x3ffff, 0x1fffe, 0xe79c, 0x6798, 0x780, 0x780, 0x780,
         0x780, 0x780,
     }}},
-    std::pair{SystemSlot(kVerticalResizeId), CursorShape{18, 18, {
+    std::pair{SplitterSlot(kVerticalResizeId), CursorShape{18, 18, {
         0x300, 0x780, 0xfc0, 0x1fe0, 0x1fe0, 0x780, 0x780, 0x3ffff,
         0x3ffff, 0x3ffff, 0x3ffff, 0x780, 0x780, 0x1fe0, 0x1fe0, 0xfc0,
         0x780, 0x300,
     }}},
-    std::pair{SystemSlot(kHorizontalResizeId), CursorShape{18, 18, {
+    std::pair{SplitterSlot(kHorizontalResizeId), CursorShape{18, 18, {
         0xfc0, 0xfc0, 0xfc0, 0xfc0, 0xfc0, 0x6fd8, 0xefdc, 0x1fffe,
         0x3ffff, 0x3ffff, 0x1fffe, 0xefdc, 0x6fd8, 0xfc0, 0xfc0, 0xfc0,
         0xfc0, 0xfc0,
     }}},
-    std::pair{SystemSlot(kVerticalResizeId), CursorShape{18, 18, {
+    std::pair{SplitterSlot(kVerticalResizeId), CursorShape{18, 18, {
         0x300, 0x780, 0xfc0, 0x1fe0, 0x1fe0, 0x780, 0x3ffff, 0x3ffff,
         0x3ffff, 0x3ffff, 0x3ffff, 0x3ffff, 0x780, 0x1fe0, 0x1fe0, 0xfc0,
         0x780, 0x300,
@@ -1971,6 +2146,8 @@ size_t FindFingerprintSlot(const CursorImage& image,
     }
     for (const auto& known : fingerprints) {
         if (known.pixels == hash && matchesHotspot(known)) {
+            if (known.systemId == kHorizontalResizeId || known.systemId == kVerticalResizeId)
+                return SplitterSlot(known.systemId);
             return SystemSlot(known.systemId);
         }
     }
@@ -2004,7 +2181,7 @@ size_t FindQtSplitterSlot(const CursorImage& image) {
     for (const auto& splitter : splitters) {
         if (splitter.size == image.width && splitter.hotX == image.hotX &&
             splitter.hotY == image.hotY && splitter.mask == mask) {
-            return SystemSlot(splitter.systemId);
+            return SplitterSlot(splitter.systemId);
         }
     }
     return kUnknownSlot;
@@ -2080,9 +2257,10 @@ CursorMatch VclResource(PCWSTR module, WORD id) {
         return {};
     }
     switch (id) {
+    case 32761: return {SystemSlot(kLinkId), Target::Vcl};
     case 32763: case 32766: return {kUnknownSlot, Target::Vcl, Gesture::Drag};
-    case 32764: return {SystemSlot(kVerticalResizeId), Target::Vcl};
-    case 32765: return {SystemSlot(kHorizontalResizeId), Target::Vcl};
+    case 32764: return {SplitterSlot(kVerticalResizeId), Target::Vcl};
+    case 32765: return {SplitterSlot(kHorizontalResizeId), Target::Vcl};
     case 32767: return {OleSlot(1), Target::Vcl};
     default: return {kUnknownSlot, Target::Vcl};
     }
@@ -2111,10 +2289,10 @@ size_t WebDragSlot(const CursorImage& image) {
     return kUnknownSlot;
 }
 
-// PowerPoint can report a resource mapping as U+0001 followed by its
+// Windows can report a resource mapping as U+0001 followed by its
 // tagged module handle. Never infer the originating DLL from the ID alone.
-bool IsPowerPointResource(std::wstring_view name) {
-    if (HasModuleName(name,L"ppintl.dll")) return true;
+bool ResourceOwner(std::wstring_view name, std::wstring_view expected) {
+    if (HasModuleName(name, expected)) return true;
     // WOW64 also returns a 16-digit string. Reject addresses that would
     // truncate in this process instead of aliasing an unrelated mapping.
     if ((name.size() != 17 && name.size() != 1+2*sizeof(uintptr_t)) || name.front() != 1)
@@ -2135,7 +2313,16 @@ bool IsPowerPointResource(std::wstring_view name) {
         return false;
     wchar_t path[1024];
     const auto length = K32GetMappedFileNameW(GetCurrentProcess(),address,path,ARRAYSIZE(path));
-    return length && length < ARRAYSIZE(path) && HasModuleName({path,length},L"ppintl.dll");
+    return length && length < ARRAYSIZE(path) && HasModuleName({path,length}, expected);
+}
+
+bool IsPowerPointResource(std::wstring_view name) {
+    return ResourceOwner(name, L"ppintl.dll");
+}
+
+bool IsNamedNoDrop(const ICONINFOEXW& info, bool office) {
+    return office && !info.wResID && !_wcsicmp(info.szResName, L"IDC_NODROP") &&
+           ResourceOwner(info.szModName, L"mscomctl.ocx");
 }
 
 // Exact module/resource pairs only. Office numbers recur in unrelated files.
@@ -2176,6 +2363,377 @@ CursorMatch ActionResource(PCWSTR module, WORD id, bool office) {
     return {};
 }
 
+// Scope application resource IDs to their owner. Some numbers recur in
+// completely different tools or identify a different pointer in a sibling DLL.
+CursorMatch PointerResource(PCWSTR module, WORD id, bool office) {
+    if (!id || !*module) return {};
+    if (office && id >= 3840 && id <= 3900 && *module == 1 && IsPowerPointResource(module))
+        module = L"ppintl.dll";
+    const auto common = office ? Target::Office : Target::Windows;
+    if (HasModuleName(module, L"comctl32.dll")) {
+        switch (id) {
+        case 106: case 107: return {SplitterSlot(kHorizontalResizeId), Target::Windows};
+        case 108: return {SystemSlot(kLinkId), Target::Windows};
+        case 135: return {SplitterSlot(kVerticalResizeId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"explorerframe.dll")) {
+        switch (id) {
+        case 512: return {SplitterSlot(kHorizontalResizeId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"uiribbonres.dll")) {
+        switch (id) {
+        case 1005: return {SplitterSlot(kHorizontalResizeId), Target::Windows};
+        case 1006: return {SplitterSlot(kVerticalResizeId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"imjptip.dll")) {
+        switch (id) {
+        case 1: return {SystemSlot(kTextId), Target::Windows};
+        case 2: return {SplitterSlot(kHorizontalResizeId), Target::Windows};
+        case 3: return {SplitterSlot(kVerticalResizeId), Target::Windows};
+        case 4: return {MappingSlot(Role::Horizontal, CursorType::Special), Target::Windows};
+        case 5: return {MappingSlot(Role::Vertical, CursorType::Special), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"mshtml.dll") ||
+        HasModuleName(module, L"edgehtml.dll") ||
+        HasModuleName(module, L"webruntimemanager.dll")) {
+        switch (id) {
+        case 2025: return {SystemSlot(32654), Target::Windows};
+        case 9801: return {SystemSlot(kLinkId), Target::Windows};
+        case 9803: return {SystemSlot(kTextId), Target::Windows};
+        case 9804: return {SplitterSlot(kVerticalResizeId), Target::Windows};
+        case 9805: return {SplitterSlot(kHorizontalResizeId), Target::Windows};
+        case 9806: return {SystemSlot(32656), Target::Windows};
+        case 9807: return {SystemSlot(32655), Target::Windows};
+        case 9808: return {SystemSlot(32658), Target::Windows};
+        case 9809: return {SystemSlot(32657), Target::Windows};
+        case 9810: return {SystemSlot(32662), Target::Windows};
+        case 9811: return {SystemSlot(32661), Target::Windows};
+        case 9812: return {SystemSlot(32660), Target::Windows};
+        case 9813: return {SystemSlot(32659), Target::Windows};
+        case 9814: return {SystemSlot(32653), Target::Windows};
+        case 9815: return {SystemSlot(32652), Target::Windows};
+        case 9816: return {SystemSlot(32654), Target::Windows};
+        case 9818: return {SystemSlot(kCrossId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"mshtml.dll")) {
+        switch (id) {
+        case 2008: return {SystemSlot(kArrowId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"riched20.dll")) {
+        switch (id) {
+        case 105: return {SystemSlot(kLinkId), Target::Windows};
+        case 111: return {OleSlot(1), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"riched20.dll") ||
+        HasModuleName(module, L"msftedit.dll") ||
+        HasModuleName(module, L"winuiedit.dll")) {
+        switch (id) {
+        case 106: return {MappingSlot(Role::SlantedText, CursorType::VerticalText), common};
+        case 107: return {SystemSlot(kArrowId), common};
+        case 108: return {SystemSlot(kMoveId), common};
+        case 112: return {SystemSlot(32653), common};
+        case 113: return {SystemSlot(32652), common};
+        case 114: return {SystemSlot(32654), common};
+        case 115: return {SystemSlot(32658), common};
+        case 116: return {SystemSlot(32660), common};
+        case 117: return {SystemSlot(32655), common};
+        case 118: return {SystemSlot(32659), common};
+        case 119: return {SystemSlot(32662), common};
+        case 120: return {SystemSlot(32656), common};
+        case 121: return {SystemSlot(32661), common};
+        case 122: return {SystemSlot(32657), common};
+        case 129: return {SystemSlot(kTextId), common};
+        case 130: return {MappingSlot(Role::SlantedText, CursorType::VerticalText, 2), common};
+        case 131: return {SplitterSlot(kHorizontalResizeId), common};
+        case 132: return {SplitterSlot(kVerticalResizeId), common};
+        }
+    }
+    if (id == 16919 || (id >= 30977 && id <= 31008)) {
+        constexpr PCWSTR modules[] = {
+            L"mfc40.dll", L"mfc40u.dll", L"mfc42.dll", L"mfc42u.dll",
+            L"mfc100.dll", L"mfc100u.dll", L"mfc110.dll", L"mfc110u.dll",
+            L"mfc120.dll", L"mfc120u.dll", L"mfc140.dll", L"mfc140u.dll",
+        };
+        for (auto candidate : modules) {
+            if (!HasModuleName(module,candidate)) continue;
+            switch (id) {
+            case 30977: return {MappingSlot(Role::Help, CursorType::Help), common};
+            case 30979: case 30987: return {SystemSlot(kMoveId), common};
+            case 30980: return {SplitterSlot(kHorizontalResizeId), common};
+            case 30981: return {SplitterSlot(kVerticalResizeId), common};
+            case 30982: return {OleSlot(1), common};
+            case 30983: return {SystemSlot(kNwseResizeId), common};
+            case 30984: return {SystemSlot(kNeswResizeId), common};
+            case 30985: return {SystemSlot(kVerticalResizeId), common};
+            case 30986: return {SystemSlot(kHorizontalResizeId), common};
+            case 16919: return {SystemSlot(kLinkId), common};
+            case 30998: return {SystemSlot(32659), common};
+            case 30999: return {SystemSlot(32655), common};
+            case 31000: return {SystemSlot(32660), common};
+            case 31001: return {SystemSlot(32657), common};
+            case 31002: return {SystemSlot(32654), common};
+            case 31003: return {SystemSlot(32658), common};
+            case 31004: return {SystemSlot(32661), common};
+            case 31005: return {SystemSlot(32656), common};
+            case 31006: return {SystemSlot(32662), common};
+            case 31007: return {SystemSlot(32653), common};
+            case 31008: return {SystemSlot(32652), common};
+            }
+        }
+    }
+    if (HasModuleName(module, L"cryptui.dll")) {
+        switch (id) {
+        case 104: case 4113: return {SystemSlot(kLinkId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"hhctrl.ocx")) {
+        switch (id) {
+        case 105: return {SystemSlot(kLinkId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"ieframe.dll")) {
+        switch (id) {
+        case 642: return {OleSlot(1), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"regedit.exe")) {
+        switch (id) {
+        case 100: return {SplitterSlot(kHorizontalResizeId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"mmc.exe")) {
+        switch (id) {
+        case 186: return {SystemSlot(kLinkId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"mscorsecR.dll")) {
+        switch (id) {
+        case 166: return {SystemSlot(kLinkId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"wmploc.dll")) {
+        switch (id) {
+        case 400: return {SystemSlot(kLinkId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"sysmon.ocx")) {
+        switch (id) {
+        case 1000: return {SystemSlot(kVerticalResizeId), Target::Windows};
+        case 1001: return {SystemSlot(kHorizontalResizeId), Target::Windows};
+        case 1002: return {SystemSlot(kNwseResizeId), Target::Windows};
+        case 1003: return {SystemSlot(kNeswResizeId), Target::Windows};
+        case 1004: return {SystemSlot(kMoveId), Target::Windows};
+        }
+    }
+    if (HasModuleName(module, L"itunesresources.dll")) {
+        switch (id) {
+        case 1026: return {SplitterSlot(kVerticalResizeId), Target::Other};
+        case 1029: return {SplitterSlot(kHorizontalResizeId), Target::Other};
+        case 1034: return {SystemSlot(kLinkId), Target::Other};
+        }
+    }
+    if (HasModuleName(module, L"msvbvm60.dll")) {
+        switch (id) {
+        case 1101: return {OleSlot(1), Target::Other};
+        }
+    }
+    if (!office) return {};
+    if (HasModuleName(module, L"excel.exe")) {
+        switch (id) {
+        case 259: return {MappingSlot(Role::Help, CursorType::Help), Target::Office};
+        case 265: return {MappingSlot(Role::Cross, CursorType::Precision), Target::Office};
+        case 271: return {OleSlot(1), Target::Office};
+        case 276: return {SplitterSlot(kVerticalResizeId), Target::Office};
+        case 277: return {SplitterSlot(kHorizontalResizeId), Target::Office};
+        case 282: return {SystemSlot(kHorizontalResizeId), Target::Office};
+        case 283: return {SystemSlot(kVerticalResizeId), Target::Office};
+        case 289: case 338: return {MappingSlot(Role::Pen, CursorType::Pen), Target::Office};
+        case 305: return {MappingSlot(Role::Arrow, CursorType::Arrow), Target::Office};
+        case 328: return {SystemSlot(kTextId), Target::Office};
+        case 344: return {MappingSlot(Role::Pages, CursorType::Pages, 0), Target::Office};
+        case 345: return {MappingSlot(Role::Pages, CursorType::Pages, 2), Target::Office};
+        case 346: return {MappingSlot(Role::Pages, CursorType::Pages, 3), Target::Office};
+        case 347: return {MappingSlot(Role::Pages, CursorType::Pages, 4), Target::Office};
+        case 348: return {MappingSlot(Role::Pages, CursorType::Pages, 6), Target::Office};
+        case 349: return {MappingSlot(Role::Pages, CursorType::Pages, 7), Target::Office};
+        case 350: return {MappingSlot(Role::Pages, CursorType::Pages, 1), Target::Office};
+        case 351: return {MappingSlot(Role::Pages, CursorType::Pages, 5), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"wwlib.dll")) {
+        switch (id) {
+        case 1080: case 1090: return {MappingSlot(Role::SlantedText, CursorType::VerticalText), Target::Office};
+        case 1280: case 1447: return {MappingSlot(Role::Pen, CursorType::Pen), Target::Office};
+        case 1370: return {SystemSlot(kTextId), Target::Office};
+        case 1423: return {MappingSlot(Role::Arrow, CursorType::Arrow), Target::Office};
+        case 1460: return {SelectionSlot(1), Target::Office};
+        case 1461: return {MappingSlot(Role::Pages, CursorType::Pages, 6), Target::Office};
+        case 1462: return {MappingSlot(Role::Pages, CursorType::Pages, 2), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"oart.dll")) {
+        switch (id) {
+        case 2014: return {MappingSlot(Role::Arrow, CursorType::Arrow), Target::Office};
+        case 2026: return {OleSlot(1), Target::Office};
+        case 2033: return {MappingSlot(Role::Pen, CursorType::Pen), Target::Office};
+        case 2038: return {SystemSlot(kTextId), Target::Office};
+        case 2057: return {SelectionSlot(0), Target::Office};
+        case 2060: case 2067: return {SelectionSlot(1), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"graph.exe")) {
+        switch (id) {
+        case 259: return {MappingSlot(Role::Help, CursorType::Help), Target::Office};
+        case 261: return {MappingSlot(Role::Cross, CursorType::Precision), Target::Office};
+        case 267: return {SystemSlot(kHorizontalResizeId), Target::Office};
+        case 268: return {SystemSlot(kVerticalResizeId), Target::Office};
+        case 270: return {MappingSlot(Role::Pen, CursorType::Pen), Target::Office};
+        case 272: return {MappingSlot(Role::Arrow, CursorType::Arrow), Target::Office};
+        case 276: return {SystemSlot(kMoveId), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"vislib.dll")) {
+        switch (id) {
+        case 10000: case 10041: return {MappingSlot(Role::Cross, CursorType::Precision), Target::Office};
+        case 10002: return {SystemSlot(kMoveId), Target::Office};
+        case 10003: return {SystemSlot(kVerticalResizeId), Target::Office};
+        case 10004: return {SystemSlot(kHorizontalResizeId), Target::Office};
+        case 10005: return {SystemSlot(kNeswResizeId), Target::Office};
+        case 10006: return {SystemSlot(kNwseResizeId), Target::Office};
+        case 10007: return {MappingSlot(Role::Arrow, CursorType::Arrow), Target::Office};
+        case 10008: return {MappingSlot(Role::Pen, CursorType::Pen), Target::Office};
+        case 10030: case 10066: return {OleSlot(1), Target::Office};
+        case 10036: return {MappingSlot(Role::Horizontal, CursorType::Special), Target::Office};
+        case 10042: return {MappingSlot(Role::Help, CursorType::Help), Target::Office};
+        case 10047: case 10077: case 10078: return {SplitterSlot(kHorizontalResizeId), Target::Office};
+        case 10048: case 10079: return {SplitterSlot(kVerticalResizeId), Target::Office};
+        case 10062: return {SystemSlot(kTextId), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"ppintl.dll")) {
+        switch (id) {
+        case 3840: return {MappingSlot(Role::Cross, CursorType::Precision), Target::Office};
+        case 3850: return {SystemSlot(kMoveId), Target::Office};
+        case 3853: return {SystemSlot(kHorizontalResizeId), Target::Office};
+        case 3854: return {SystemSlot(kVerticalResizeId), Target::Office};
+        case 3855: return {MappingSlot(Role::Arrow, CursorType::Arrow), Target::Office};
+        case 3857: return {MappingSlot(Role::Pen, CursorType::Pen), Target::Office};
+        case 3865: return {OleSlot(1), Target::Office};
+        case 3875: return {SystemSlot(kTextId), Target::Office};
+        case 3881: return {SystemSlot(kLinkId), Target::Office};
+        case 3899: return {SystemSlot(kHorizontalResizeId), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"msaccess.exe")) {
+        switch (id) {
+        case 262: return {MappingSlot(Role::Help, CursorType::Help), Target::Office};
+        case 264: return {MappingSlot(Role::Cross, CursorType::Precision), Target::Office};
+        case 265: return {MappingSlot(Role::Move, CursorType::Special), Target::Office};
+        case 267: return {SplitterSlot(kVerticalResizeId), Target::Office};
+        case 268: return {OleSlot(1), Target::Office};
+        case 271: return {MappingSlot(Role::Arrow, CursorType::Arrow), Target::Office};
+        case 274: return {SystemSlot(kLinkId), Target::Office};
+        case 299: return {SystemSlot(kVerticalResizeId), Target::Office};
+        case 300: return {SystemSlot(kHorizontalResizeId), Target::Office};
+        case 309: return {SystemSlot(kTextId), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"winproj.exe")) {
+        switch (id) {
+        case 1: case 3: return {SplitterSlot(kHorizontalResizeId), Target::Office};
+        case 2: case 4: return {SplitterSlot(kVerticalResizeId), Target::Office};
+        case 1026: return {MappingSlot(Role::Horizontal, CursorType::Special), Target::Office};
+        case 1030: case 1045: return {OleSlot(1), Target::Office};
+        case 1033: case 1043: return {SystemSlot(kMoveId), Target::Office};
+        case 1034: return {SystemSlot(kHorizontalResizeId), Target::Office};
+        case 1035: return {SystemSlot(kVerticalResizeId), Target::Office};
+        case 1044: return {MappingSlot(Role::Vertical, CursorType::Special), Target::Office};
+        case 32000: return {MappingSlot(Role::Help, CursorType::Help), Target::Office};
+        case 32007: return {MappingSlot(Role::Cross, CursorType::Precision), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"onintl.dll")) {
+        switch (id) {
+        case 1002: return {SystemSlot(32654), Target::Office};
+        case 1005: return {MappingSlot(Role::SlantedText, CursorType::VerticalText), Target::Office};
+        case 1017: return {MappingSlot(Role::Text, CursorType::VerticalText), Target::Office};
+        case 1023: return {SystemSlot(32660), Target::Office};
+        case 1024: return {SystemSlot(32659), Target::Office};
+        case 1025: return {SystemSlot(32662), Target::Office};
+        case 1026: return {SystemSlot(32661), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"outllibr.common.dll")) {
+        switch (id) {
+        case 7000: case 7061: return {OleSlot(1), Target::Office};
+        case 7043: return {SystemSlot(kMoveId), Target::Office};
+        case 7044: return {SystemSlot(kVerticalResizeId), Target::Office};
+        case 7049: return {SystemSlot(kHorizontalResizeId), Target::Office};
+        case 7098: return {SystemSlot(32652), Target::Office};
+        case 7099: return {SystemSlot(32653), Target::Office};
+        case 7100: return {SystemSlot(32654), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"cmax20.dll")) {
+        switch (id) {
+        case 30000: return {SplitterSlot(kHorizontalResizeId), Target::Office};
+        case 30001: return {SplitterSlot(kVerticalResizeId), Target::Office};
+        case 30002: return {SystemSlot(kMoveId), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"accwiz.dll")) {
+        switch (id) {
+        case 22: return {OleSlot(1), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"fm20enu.dll")) {
+        switch (id) {
+        case 2000: return {SplitterSlot(kHorizontalResizeId), Target::Office};
+        case 2001: return {SplitterSlot(kVerticalResizeId), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"mapir.dll")) {
+        switch (id) {
+        case 29854: return {SplitterSlot(kHorizontalResizeId), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"meres.dll")) {
+        switch (id) {
+        case 5265: case 18707: return {SplitterSlot(kHorizontalResizeId), Target::Office};
+        case 8224: return {OleSlot(1), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"msqry32.exe")) {
+        switch (id) {
+        case 268: return {OleSlot(1), Target::Office};
+        case 271: return {MappingSlot(Role::Arrow, CursorType::Arrow), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"orgchart.exe")) {
+        switch (id) {
+        case 1010: return {SystemSlot(kMoveId), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"stslist.dll")) {
+        switch (id) {
+        case 266: return {OleSlot(1), Target::Office};
+        }
+    }
+    if (HasModuleName(module, L"vbe7.dll")) {
+        switch (id) {
+        case 6: return {SystemSlot(kLinkId), Target::Office};
+        }
+    }
+    return {};
+}
+
 CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     ICONINFOEXW info{sizeof(info)};
     if (!GetIconInfoExW(cursor, &info)) {
@@ -2192,8 +2750,13 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
         return {};
     }
     resourceId = info.wResID;
+    if (resourceId == 21 && HasModuleName(info.szModName,L"GrooveIntlResource.dll"))
+        return {kUnknownSlot,Target::Office};
+    if (IsNamedNoDrop(info, office)) return {OleSlot(1), Target::Office};
     const auto action = ActionResource(info.szModName, resourceId, office);
     if (action.slot != kUnknownSlot) return action;
+    const auto pointer = PointerResource(info.szModName,resourceId,office);
+    if (pointer.slot != kUnknownSlot) return pointer;
     // A scheme file can erase the USER32 name. Compare only the system handle.
     if (!resourceId && cursor == LoadCursorW(nullptr, MAKEINTRESOURCEW(32663)))
         return {MappingSlot(Role::Indicator, CursorType::Disc), Target::Windows};
@@ -2232,7 +2795,10 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
         return {};
     };
     const bool gecko = HasModuleName(info.szModName, L"xul.dll");
-    const size_t geckoSlot = gecko ? ResourceSlot(info.wResID, kGeckoResources) : kUnknownSlot;
+    const size_t geckoSlot = !gecko ? kUnknownSlot :
+        info.wResID == 4108 ? SplitterSlot(kHorizontalResizeId) :
+        info.wResID == 4109 ? SplitterSlot(kVerticalResizeId) :
+        ResourceSlot(info.wResID, kGeckoResources);
     const bool geckoDrag = gecko && (info.wResID == 4104 || info.wResID == 4105);
     if (gecko && !geckoDrag && geckoSlot == kUnknownSlot) {
         return {kUnknownSlot, Target::Gecko};
@@ -3338,7 +3904,106 @@ CursorSource ComposeIndicator(const CursorSource& source, CursorType action, Bas
     return result;
 }
 
+// Keep the insertion point fixed while shearing the I-beam by one pixel
+// per five rows. Move complete rows, including both planes of XOR cursors.
+CursorImage SlantText(const CursorImage& image, unsigned turns) {
+    auto offset = [&](int y) { return int(std::round((image.hotY-y)*.2)); };
+    const int left = -offset(image.height-1);
+    CursorImage out{image.width+left+offset(0),image.height,image.hotX+left,image.hotY};
+    const int plane = out.width*out.height;
+    const bool mono = image.color.empty();
+    out.mask.assign(plane,0xffffff);
+    if (mono) out.mask.resize(plane*2);
+    else out.color.resize(plane);
+    out.colorHasAlpha = image.colorHasAlpha;
+    for (int y = 0; y < image.height; ++y) {
+        const int src = y*image.width, dst = y*out.width+left+offset(y);
+        std::copy_n(image.mask.begin()+src,image.width,out.mask.begin()+dst);
+        if (mono)
+            std::copy_n(image.mask.begin()+src+image.width*image.height,image.width,out.mask.begin()+dst+plane);
+        else
+            std::copy_n(image.color.begin()+src,image.width,out.color.begin()+dst);
+    }
+    return turns ? Rotate(out,turns,false) : std::move(out);
+}
+
+CursorImage PageArrows(const CursorImage& src, unsigned direction) {
+    const int n = std::min(src.width,src.height);
+    if (n < 16) return {};
+    const bool invert = src.smoothPixels.empty();
+    const bool mono = src.color.empty();
+    const int plane = src.width*src.height;
+    Span xs, ys;
+    for (int i = 0; i < plane; ++i) {
+        if (invert ? (src.mask[i] & 0xffffff) && !((mono ? src.mask[plane+i] : src.color[i]) & 0xffffff)
+                   : (src.smoothPixels[i] >> 24) < 96) continue;
+        xs.include(i%src.width);
+        ys.include(i/src.width);
+    }
+    if (xs.left > xs.right) return {};
+    const double cx = (xs.left+xs.right)*.5, cy = (ys.left+ys.right)*.5;
+    const double scale = n/32., height = ys.right-ys.left+1, width = xs.right-xs.left+1;
+    const double angle = (direction%4)*.7853981633974483;
+    const double dx = std::cos(angle), dy = std::sin(angle);
+    const double gap = 4*scale;
+    // D: retain short arrows, reduce long ones to 12 units. Also fit wide
+    // custom schemes on the diagonal instead of clipping their shoulders.
+    const double extent = std::max(std::abs(dx),std::abs(dy));
+    const double across = std::min(std::abs(dx),std::abs(dy));
+    const double room = n*.5-std::max(1.,scale)-gap*.5*extent;
+    const double fit = std::min(room/(extent*height+across*width*.5),
+        (room+gap*.5*(extent-across))/(across*height+extent*width*.5));
+    const double factor = std::min(fit, height <= 13*scale ? 1. : 12*scale/height);
+    const double length = height*factor;
+    const double d = (length+gap)*.5;
+    const bool exact = direction%2 == 0 && factor == 1.;
+    CursorImage out{n,n,n/2,n/2};
+    out.colorHasAlpha = !invert;
+    out.color.resize(n*n);
+    out.mask.assign(n*n,0xffffff);
+    for (int i = 0; i < n*n; ++i) {
+        const double x = i%n+.5-n*.5, y = i/n+.5-n*.5;
+        const double u = x*dx+y*dy, v = -x*dy+y*dx;
+        const double sign = (u < 0 ? -1. : 1.)*(direction >= 4 ? -1. : 1.);
+        const double sx = cx-sign*v/factor;
+        const double sy = cy+sign*(u-(u < 0 ? -d : d))/factor;
+        if (std::abs(u) > length+gap*.5+scale || std::abs(u) < gap*.5-.5) continue;
+        if (exact || invert) {
+            const int ix = int(std::floor(sx+.5+sign*.00001)), iy = int(std::floor(sy+.50001));
+            if (ix < 0 || iy < 0 || ix >= src.width || iy >= src.height) continue;
+            const int j = iy*src.width+ix;
+            if (invert) {
+                out.mask[i] = src.mask[j];
+                out.color[i] = (mono ? src.mask[plane+j] : src.color[j]) & 0xffffff;
+                continue;
+            }
+            out.color[i] = src.smoothPixels[j];
+        } else {
+            out.color[i] = SampleSmooth(src,sx,sy,-sign*dy/factor,sign*dx/factor);
+        }
+        if (out.color[i] >> 24) out.mask[i] = 0;
+    }
+    return out;
+}
+
 HCURSOR MakeReplacement(const CursorSource& source, const CursorMapping& mapping, bool smooth) {
+    if (mapping.role == Role::SlantedText || mapping.role == Role::Pages) {
+        CursorSource result;
+        size_t pixels = 0;
+        for (const auto& frame : source.frames) {
+            const auto& im = frame.image;
+            if (unsigned(im.hotX) >= unsigned(im.width) || unsigned(im.hotY) >= unsigned(im.height))
+                return nullptr;
+            auto out = mapping.role == Role::Pages ? PageArrows(im,mapping.eighthTurns)
+                                                   : SlantText(im,mapping.eighthTurns);
+            const int limit = source.frames.size() == 1 ? kMaxSourceSize : 256;
+            pixels += size_t(out.width)*out.height;
+            if (out.width <= 0 || out.height <= 0 || out.width > limit || out.height > limit ||
+                pixels > kMaxReplacementPixels) return nullptr;
+            result.frames.push_back({std::move(out),frame.duration});
+        }
+        return MakeCursorSequence(result, [](const CursorImage& im) -> const CursorImage& { return im; });
+    }
     if (IsStandaloneRotation(mapping.role)) {
         if (source.frames.empty()) return nullptr;
         const auto& arrow = source.frames.front().image;
@@ -3470,7 +4135,7 @@ void PrepareIndicatorBase(CursorImage& image) {
 
 bool RefreshSource(Role role, HCURSOR input = nullptr) {
     const size_t index = static_cast<size_t>(role);
-    const bool prepareSmoothing = std::any_of(
+    const bool prepareSmoothing = role == Role::Pages || std::any_of(
         kMappings.begin(), kMappings.end(), [role](const CursorMapping& mapping) {
             return mapping.role == role && (g_smoothingTypes & TypeBit(mapping.type));
         });
@@ -4962,15 +5627,22 @@ void UpdateSettings() {
         std::pair{Target::Office, L"targets.office"},
     };
     constexpr std::array cursorSettings = {
-        std::pair{CursorType::AutoscrollOrigin, L"cursors.autoscrollOrigin"},
-        std::pair{CursorType::AutoscrollArrows, L"cursors.autoscrollArrows"},
+        std::pair{CursorType::AutoscrollOrigin, L"cursors.scroll.origin"},
+        std::pair{CursorType::AutoscrollArrows, L"cursors.scroll.direction"},
+        std::pair{CursorType::Move, L"cursors.movement.move"},
+        std::pair{CursorType::Resize, L"cursors.movement.resize"},
+        std::pair{CursorType::MarginSelection, L"cursors.input.marginSelection"},
+        std::pair{CursorType::SelectionArrows, L"cursors.input.selectionArrows"},
+        std::pair{CursorType::Cell, L"cursors.input.cell"},
+        std::pair{CursorType::VerticalText, L"cursors.input.text"},
+        std::pair{CursorType::Arrow, L"cursors.arrow"},
+        std::pair{CursorType::Help, L"cursors.help"},
+        std::pair{CursorType::Pen, L"cursors.input.pen"},
+        std::pair{CursorType::Precision, L"cursors.input.precision"},
+        std::pair{CursorType::Splitters, L"cursors.movement.splitters"},
+        std::pair{CursorType::Pages, L"cursors.movement.pages"},
+        std::pair{CursorType::Special, L"cursors.movement.special"},
         std::pair{CursorType::Link, L"cursors.link"},
-        std::pair{CursorType::Move, L"cursors.move"},
-        std::pair{CursorType::Resize, L"cursors.resize"},
-        std::pair{CursorType::MarginSelection, L"cursors.marginSelection"},
-        std::pair{CursorType::SelectionArrows, L"cursors.selectionArrows"},
-        std::pair{CursorType::Cell, L"cursors.cell"},
-        std::pair{CursorType::VerticalText, L"cursors.verticalText"},
         std::pair{CursorType::Unavailable, L"cursors.unavailable"},
         std::pair{CursorType::DragMove, L"indicators.move"},
         std::pair{CursorType::DragCopy, L"indicators.copy"},

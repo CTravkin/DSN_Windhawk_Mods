@@ -32,7 +32,7 @@ catch (error) { console.error(error.message); process.exit(1); }
 const parser = new context.parserClass('C:/ProgramData/Windhawk');
 const locales = ['en', 'ru-ru', 'es-es', 'de-de', 'pt-br', 'zh-cn'];
 const expectedTargets = ['windows', 'office', 'chromium', 'gecko', 'qt', 'vcl', 'other', 'excludedApplications'];
-const expectedCursors = ['link', 'resize', 'move', 'autoscrollOrigin', 'autoscrollArrows', 'selectionArrows', 'cell', 'marginSelection', 'verticalText', 'unavailable'];
+const expectedCursors = ['arrow', 'link', 'help', 'unavailable', 'input', 'movement', 'scroll'];
 const expectedSmoothing = ['autoscrollOrigin', 'autoscrollArrows', 'selectionArrows'];
 const expectedParameters = ['activePercent', 'idlePercent', 'idleDelaySeconds', 'idleTransitionMs', 'restoreDurationMs'];
 const expectedPointerTypes = ['normal', 'inputAndSelection', 'linksAndButtons', 'moveAndResize', 'autoscroll', 'busyAndUnavailable'];
@@ -81,6 +81,17 @@ for (const locale of locales) {
   for (const name of expectedSystemSelectorNames[locale]) assert(extras.value[0].name.includes(name), name);
   assert(extras.description);
   extrasNotes.add(extras.description);
+  const groups = settings[1].value.slice(4);
+  assert.deepEqual(groups.map(x => x.key).join(), 'input,movement,scroll');
+  assert.equal(groups[0].value.map(x => x.key).join(), 'text,pen,precision,marginSelection,selectionArrows,cell');
+  assert.equal(groups[1].value.map(x => x.key).join(), 'move,resize,splitters,pages,special');
+  assert.equal(groups[2].value.map(x => x.key).join(), 'origin,direction');
+  const types = [...settings[1].value.slice(0, 4), ...groups.flatMap(x => x.value)];
+  assert.equal(types.length, 17);
+  for (const field of types) {
+    assert.equal(field.value, !['cell','special'].includes(field.key), field.key);
+    assert(field.description);
+  }
   assert.equal(master.value, false);
   assert(master.name && master.description);
   for (const [group, expected] of [[settings[0], expectedTargets], [settings[1], expectedCursors], [smoothing, expectedSmoothing],
@@ -129,14 +140,14 @@ function check(items) {
 }
 check(raw);
 const engine = parser.extractInitialSettingsForEngine(source);
-assert.equal(Object.keys(engine).length, 49);
+assert.equal(Object.keys(engine).length, 56);
 assert.equal(engine['targets.other'], 1);
 assert.equal(engine['targets.vcl'], 1);
 assert.equal(engine['indicators.parameters.color.outline'], 'auto');
 assert.equal(engine['cursors.unavailable'], 1);
 assert.equal(engine['indicators.parameters.backplate'], 0);
 assert.equal(engine['extras.fixLocationAndPerson'], 1);
-assert(Object.hasOwn(engine, 'cursors.selectionArrows'));
+assert(Object.hasOwn(engine, 'cursors.input.selectionArrows'));
 assert(!Object.hasOwn(engine, 'cursors.downSelection'));
 const transparencyDefaults = {
   activePercent: 0,

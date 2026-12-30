@@ -14,16 +14,25 @@ Cursor artwork: Windows and Office by Microsoft, [W11 Concept](https://www.devia
 
 | Setting | Controls |
 | --- | --- |
-| Hand | Pointing hand over buttons, links, and other interactive elements |
-| Resize | Resizing panels, rows, columns, and objects |
-| Move | Dragging cells, ranges, and objects |
-| Autoscroll activation | The pointer after a wheel-click, before choosing a scroll direction |
-| Autoscroll arrows | All eight scrolling directions |
-| Selection arrows | Selecting rows, columns, or an entire table |
-| Cell selection | The cross over cells and when selecting ranges |
-| Margin selection | Selecting text from the left page margin |
-| Vertical text input | The horizontal mouse pointer in areas with vertical text |
-| Unavailable | The scheme’s Unavailable pointer over a location that rejects a drop |
+| Normal select | Built-in application arrows |
+| Hand | Links, buttons and other interactive elements |
+| Help select | An arrow with a question mark |
+| Unavailable | A slashed circle when an action is not allowed |
+| Text select | Upright or slanted pointers for horizontal and vertical text |
+| Handwriting | Pencil for drawing and handwriting |
+| Precision select | Crosshair for drawing and selecting areas |
+| Margin selection | Mirrored arrow for selecting text from the left margin |
+| Selection arrows | Selecting rows, columns or an entire table |
+| Cell selection | Cross for cells and ranges, off by default |
+| Move | Dragging cells, ranges and objects |
+| Resize | Two-way arrows for objects and guides |
+| Splitters | Pane, row and column boundaries |
+| Page margins | Inward arrows to hide margins, outward arrows to show them |
+| Special pointers | Simplified application-specific arrows, off by default |
+| Origin | Available axes after a wheel click |
+| Direction | All eight scrolling directions |
+
+Crop handles retain their original appearance. Turning off page margins restores the original Word and Excel pointers independently of resize and selection settings.
 
 At the start of autoscroll, the pointer indicates vertical, horizontal, or both axes. Direction arrows use **Alternate select** (`Up`) from the Windows scheme, rotated to match the scrolling direction. Selection arrows use the same role. Transforms account for the pointer hotspot, and animated pointers retain their frame order and timing.
 
@@ -85,7 +94,9 @@ In Windhawk, open **Explore**, search for **Cursor Scheme Extension**, open its 
 
 To update a local installation, open its editor, replace the source, and compile it again.
 
-When updating from 1.6.6 or earlier, run [Migrate-Settings.ps1](Tools/Migrate-Settings.ps1) with a new `-BackupPath` before compiling to preserve selection arrows and migrate the previous background shape. See the [tool instructions](Tools/TOOLS.md).
+For catalog updates from 1.11 or earlier, note the old settings before updating. Copy **Move** independently. If **Resize** was off, turn off **Resize**, **Splitters** and **Page margins**. Leave **Special pointers** off. Transfer **Vertical text** to **Text select** and preserve **Margin selection**, **Selection arrows**, **Cell selection** and both autoscroll settings. For 1.6.6 or earlier, enable **Background** if the old indicator used a square or circle.
+
+When updating a local installation from 1.11 or earlier, run [Migrate-Settings.ps1](Tools/Migrate-Settings.ps1) with a new `-BackupPath` before compiling to migrate grouped settings and the previous background shape. Splitters and page margins inherit Resize once and can then be changed independently. Vertical text input becomes Text select. See the [tool instructions](Tools/TOOLS.md).
 
 [Windhawk editing mode guide](https://github.com/ramensoftware/windhawk/wiki/Editing-mode-guidelines)
 
