@@ -1618,7 +1618,7 @@ void IndicatorColors() {
     constexpr uint32_t blue = 0x0064a0;
     for (int y = 12; y < 18; ++y)
         for (int x = 12; x < 18; ++x) colored.color[y*32+x] = 0xff000000 | blue;
-    for (auto shape : {IndicatorShape::Circle, IndicatorShape::Square}) {
+    for (auto shape : {IndicatorShape::Circle}) {
         const auto swapped = ResolveIndicator(colored, {shape, mainColor, accent, accent});
         Check(swapped.icon == body && swapped.background == blue && swapped.border == blue,
               "use main color for the icon and pointer accent for fill and fixed frame");
@@ -1635,9 +1635,9 @@ void IndicatorColors() {
     Check(same.icon == blue && same.border == ContrastPaper(blue),
           "protect unbacked icons even with explicit pointer colors");
     const auto plain = ResolveIndicator(image, {IndicatorShape::None, {}, {}, {}});
-    const auto fixedAccent = ResolveIndicator(image, {IndicatorShape::Square, light, {}, accent});
+    const auto fixedAccent = ResolveIndicator(image, {IndicatorShape::Circle, light, {}, accent});
     Check(plain.icon == fixedAccent.border, "fallback accent is shared by all fields");
-    for (auto shape : {IndicatorShape::None, IndicatorShape::Circle, IndicatorShape::Square}) {
+    for (auto shape : {IndicatorShape::None, IndicatorShape::Circle}) {
         const bool backed = shape != IndicatorShape::None;
         const auto automatic = ResolveIndicator(image, {shape, light, dark, {}});
         Check(automatic.border == (backed ? 0xffffff : edge),
@@ -1670,7 +1670,7 @@ void IndicatorColors() {
     auto flat = image;
     std::fill(flat.color.begin(), flat.color.end(), 0xff000000 | body);
     Check(!PointerOutline(flat, body), "solid fill is not an outline");
-    const auto fallback = ResolveIndicator(flat, {IndicatorShape::Square, dark, sample, sample});
+    const auto fallback = ResolveIndicator(flat, {IndicatorShape::Circle, dark, sample, sample});
     Check(fallback.background == body && fallback.border == 0x181818,
           "missing outline uses the field default and shared dark fallback");
     image.colorHasAlpha = false;
@@ -1699,117 +1699,69 @@ void ActionIndicators() {
         base.width = base.height = n;
         base.colorHasAlpha = true;
         base.color.resize(n*n);
-        base.mask.resize(n*n);
-        // A straight edge isolates the rounding of the scaled gap.
-        if (n % 32 == 0) {
-            const int edge = n*5/16;
-            for (int y = 0; y < n; ++y)
-                std::fill_n(base.color.begin()+y*n, edge, 0xff00bada);
-            const auto spaced = LocateIndicator(base);
-            Check(spaced.x == edge+int(std::lround(1.5*n/32.)) && spaced.size == n/2,
-                  "target 1.5 scaled pixels between a straight edge and the backplate");
-            base.hotX = spaced.x+spaced.size-1;
-            base.hotY = spaced.y+spaced.size/2;
-            const auto safe = LocateIndicator(base);
-            Check(safe.size == spaced.size && (base.hotX < safe.x || base.hotX >= safe.x+safe.size ||
-                  base.hotY < safe.y || base.hotY >= safe.y+safe.size),
-                  "the clearance adjustment must not move onto the hotspot");
-            base.hotX = base.hotY = 0;
-            std::fill(base.color.begin(), base.color.end(), 0);
-        }
-        for (int y = 0; y < n/2; ++y)
-            for (int x = 0; x <= y/2; ++x) base.color[y*n+x] = 0xff00bada;
-        const auto anchor = LocateIndicator(base);
-        for (auto shape : {IndicatorShape::None, IndicatorShape::Square, IndicatorShape::Circle}) {
-            const auto out = DrawIndicator(base, CursorType::DragCopy,
-                                           {shape, 0xff8800, 0xffffff, 0x181818});
-            int left = n, right = -1, top = n, bottom = -1;
-            if (out) for (int i = 0; i < n*n; ++i) {
-                if (out->color[i] != 0xffff8800) continue;
-                left = std::min(left, i%n);
-                right = std::max(right, i%n);
-                top = std::min(top, i/n);
-                bottom = std::max(bottom, i/n);
+        base.mask.assign(n*n, 0xffffff);
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n/2; ++x) base.color[y*n+x] = 0xff00bada;
+        for (auto shape : {IndicatorShape::None, IndicatorShape::Circle}) {
+            CursorSource src;
+            src.frames.push_back({base, 0});
+            src.indicator = {shape, 0xff8800, 0xffffff, 0x181818};
+            int w = 0, h = 0;
+            for (auto action : {CursorType::DragCopy, CursorType::DragMove, CursorType::DragLink}) {
+                const auto result = ComposeIndicator(src, action, BaseLayout::Arrow);
+                Check(result.frames.size() == 1, "compose static arrow");
+                const auto& out = result.frames[0].image;
+                if (!w) { w = out.width; h = out.height; }
+                Check(w == out.width && h == out.height && w >= n && (shape == IndicatorShape::None || w > n) &&
+                      !out.hotX && !out.hotY,
+                      "common drag placement with right padding");
+                for (int y = 0; y <= n*3/32; ++y)
+                    for (int x = 0; x <= n*3/32; ++x)
+                        Check(out.color[y*w+x] == base.color[y*n+x], "no fringe on click");
+                int edge = w;
+                for (int y = 0; y < n; ++y)
+                    Check(std::equal(base.color.begin()+y*n, base.color.begin()+y*n+n/2,
+                                     out.color.begin()+y*w), "preserve visible base");
+                for (int j = 0; j < w*h; ++j) {
+                    if (out.color[j] != 0xff00bada && out.color[j] >> 24 >= 96)
+                        edge = std::min(edge, j%w);
+                }
+                Check(edge < w && edge >= n/2+int(std::ceil(1.5*n/32.)), "scaled contour gap");
+                const auto plain = RasterBadge(n/2,action,{IndicatorShape::None, 0xff0000});
+                const auto plate = RasterBadge(n/2,action,{IndicatorShape::Circle, 0xff0000});
+                const int pad = (plate.size-plain.size)/2;
+                for (int y = 0; y < plain.size; ++y)
+                    for (int x = 0; x < plain.size; ++x)
+                        Check((plain.pixels[y*plain.size+x] == 0xffff0000) ==
+                              (plate.pixels[(y+pad)*plate.size+x+pad] == 0xffff0000),
+                              "plate does not alter the glyph");
             }
-            Check(right >= 0 && left+right+1 == 2*anchor.x+anchor.size &&
-                  top+bottom+1 == 2*anchor.y+anchor.size,
-                  "the plus stays centered at the same position with or without a background");
-        }
-        base.hotX = anchor.x + anchor.size/2;
-        base.hotY = anchor.y + 1;
-        const auto guarded = LocateIndicator(base);
-        Check(guarded.size == anchor.size && (base.hotX < guarded.x || base.hotY < guarded.y ||
-              base.hotX >= guarded.x+guarded.size || base.hotY >= guarded.y+guarded.size),
-              "indicator placement protects a custom hotspot");
-        base.hotX = base.hotY = 0;
-        base.color.assign(n*n, 0xff00bada);
-        for (auto shape : {IndicatorShape::None, IndicatorShape::Square, IndicatorShape::Circle}) {
-            const auto placement = LocateIndicator(base);
-            Check(placement.size >= n/2 && placement.x + placement.size <= n &&
-                  placement.y + placement.size <= n && (placement.x || placement.y),
-                  "large arrows may overlap without shrinking or covering the hotspot");
-            const IndicatorSettings settings{shape, {ColorMode::Custom, 0x00bada},
-                                              {ColorMode::Custom, 0x00bada}};
-            const auto style = ResolveIndicator(base, settings);
-            Check(style.icon == 0x00bada && (shape == IndicatorShape::None ||
-                  IndicatorContrast(style.icon, style.background) >= 3),
-                  "only the low-contrast background changes");
-            for (int id = 2; id <= 4; ++id) {
-                auto out = DrawIndicator(base, kMappings[OleSlot(id)].type, style);
-                Check(out && out->color != base.color && out->hotX == base.hotX &&
-                      out->hotY == base.hotY && out->color.front() == base.color.front(),
-                      "overlay preserves the arrow hotspot");
-            }
+            src.frames[0].image = Mirror(base);
+            const auto mirrored = ComposeIndicator(src, CursorType::DragCopy, BaseLayout::Arrow);
+            const auto& out = mirrored.frames.front().image;
+            Check(out.width == w && out.hotX == w-1 && out.height == h, "mirror placement");
         }
     }
-    // A low arrow with transparent rows above it (including a faint shadow).
-    CursorImage low;
-    low.width = low.height = 32;
-    low.hotX = 3;
-    low.hotY = 9;
+    // A low base leaves room on its right, but not on the ideal diagonal.
+    CursorImage low{32,32,2,18};
     low.colorHasAlpha = true;
-    low.color.resize(32*32);
-    low.mask.assign(32*32, 0xffffff);
-    for (int y = 8; y < 24; ++y) {
-        for (int x = 2; x < 15-std::abs(16-y); ++x) {
-            low.color[y*32+x] = 0xff123456;
-            low.mask[y*32+x] = 0;
-        }
-    }
-    low.color[6*32+3] = 0x01010101;
-    const auto position = LocateIndicator(low);
-    Check(position.shiftUp > 0 && position.shiftUp <= 6 &&
-          position.y+position.size == 32 && position.x < 16 &&
-          std::abs(position.y+position.shiftUp-position.x-7.5) <= 1.5,
-          "use only empty rows to place a low arrow's badge diagonally");
-    const auto reflected = LocateIndicator(Mirror(low));
-    Check(reflected.x == 32-position.x-position.size && reflected.y == position.y &&
-          reflected.shiftUp == position.shiftUp, "mirror the position for left-handed arrows");
-    for (bool alpha : {true, false}) {
-        low.colorHasAlpha = alpha;
-        if (!alpha) low.color[6*32+3] = 0xffffff;  // XOR pixel
-        const auto out = DrawIndicator(low, CursorType::DragMove,
-                                       {IndicatorShape::Square, 0xff8800, 0xffffff, 0x181818});
-        Check(out && out->hotY < low.hotY && out->hotY >= low.hotY-6 &&
-              out->hotX == low.hotX, "move the hotspot with the arrow");
-        if (!out) continue;
-        const int shift = low.hotY-out->hotY;
-        bool intact = true;
-        for (int y = 6; y < 24; ++y) {
-            for (int x = 2; x < 15; ++x) {
-                const int i = y*32+x;
-                if (!low.color[i]) continue;
-                intact &= low.color[i] == out->color[i-shift*32] &&
-                          low.mask[i] == out->mask[i-shift*32];
-            }
-        }
-        Check(intact, "keep the original pointer and faint or inverted pixels relative to the click");
-    }
-    low.hotY = 0;
-    Check(!LocateIndicator(low).shiftUp, "do not shift a hotspot past the top edge");
-
-    // At 128 px the plus extends 20 px from center, followed by a 3.2 px
-    // outline. The edge pixel has partial coverage of the outline color only.
+    low.color.resize(1024);
+    low.mask.resize(1024);
+    for (int y = 12; y < 32; ++y) std::fill_n(low.color.begin()+y*32, 12, 0xff112233);
+    CursorSource lowSource;
+    lowSource.frames.push_back({low,0});
+    auto fitted = ComposeIndicator(lowSource, CursorType::DragCopy, BaseLayout::Arrow);
+    Check(fitted.frames[0].image.width == 32 && fitted.frames[0].image.height == 32,
+          "fit visible badge inside original canvas before padding");
+    std::fill(low.color.begin(), low.color.end(), 0);
+    low.hotX = 8;
+    low.hotY = 29;
+    low.color[29*32+8] = 0xffffffff;
+    lowSource.frames.front().image = low;
+    lowSource.indicator.shape = IndicatorShape::Circle;
+    fitted = ComposeIndicator(lowSource, CursorType::DragCopy, BaseLayout::Arrow);
+    Check(fitted.frames[0].image.width == 32 && fitted.frames[0].image.height == 32,
+          "use free space above a low hotspot before padding");
     CursorImage arrow;
     arrow.width = arrow.height = 128;
     arrow.colorHasAlpha = true;
@@ -1817,20 +1769,19 @@ void ActionIndicators() {
     arrow.mask.assign(128*128, 0xffffff);
     arrow.color[0] = 0xffffffff;
     arrow.mask[0] = 0;
-    const auto box = LocateIndicator(arrow);
-    const int edge = (box.y + box.size/2)*128 + box.x + box.size/2 + 20;
+    const int edge = 32*64 + 32 + 20;
     for (uint32_t rgb : {0xc9484eu, 0xffb900u}) {
         const auto style = ResolveIndicator(arrow, {IndicatorShape::None, {ColorMode::Custom, rgb}});
-        const auto out = DrawIndicator(arrow, CursorType::DragCopy, style);
+        const auto out = RasterBadge(64, CursorType::DragCopy, style);
         const auto outline = ContrastPaper(rgb);
-        Check(out && out->color[edge] == (0xff000000 | outline) &&
-              (out->color[edge+3] & 0xffffff) == outline &&
-              (out->color[edge+3] >> 24) > 0 && (out->color[edge+3] >> 24) < 255 &&
-              !out->color[edge+4], "single thin outline on unbacked indicators");
+        Check(out.pixels[edge] == (0xff000000 | outline) &&
+              (out.pixels[edge+3] & 0xffffff) == outline &&
+              (out.pixels[edge+3] >> 24) > 0 && (out.pixels[edge+3] >> 24) < 255 &&
+              !out.pixels[edge+4], "single thin outline on unbacked indicators");
     }
-    const auto custom = DrawIndicator(arrow, CursorType::DragCopy,
+    const auto custom = RasterBadge(64, CursorType::DragCopy,
                                       {IndicatorShape::None, 0xffffff, 0, 0x0c1e35});
-    Check(custom && custom->color[edge] == 0xff0c1e35, "render the selected outline color");
+    Check(custom.pixels[edge] == 0xff0c1e35, "render the selected outline color");
     HMODULE ole = LoadLibraryW(L"ole32.dll");
     Check(ole != nullptr, "load native drag resources");
     if (ole) {
@@ -1852,7 +1803,7 @@ void ActionIndicators() {
             Check(first && first != h, "OLE pointer is actually replaced");
             if (id == 3) {
                 const auto index = static_cast<size_t>(Role::Indicator);
-                g_indicators.shape = IndicatorShape::Square;
+                g_indicators.shape = IndicatorShape::Circle;
                 g_needsRefresh[index] = true;
                 SetCursorHook(h);
                 Check(GetCursor() != first && GetCursor() != h,
@@ -2103,6 +2054,55 @@ void DragSources() {
     Finish();
 }
 
+void IndicatorFrames() {
+    CursorImage mono{32,32,0,0};
+    mono.mask.resize(2048);
+    Check(!PointerColor(mono, false), "monochrome palette donor without color pixels");
+    PrepareIndicatorBase(mono);
+    Check(mono.colorHasAlpha && PointerColor(mono, false) == 0u, "use the first monochrome frame");
+
+    CursorImage base{32,32,15,15};
+    base.colorHasAlpha = true;
+    base.color.assign(1024, 0xff003344);
+    base.mask.assign(1024, 0);
+    CursorSource source;
+    source.indicator = {IndicatorShape::Circle, 0xff8800, 0xffffff, 0x181818};
+    source.frames.push_back({base, 4});
+    base.hotX += 2;
+    base.hotY -= 1;
+    source.frames.push_back({base, 9});
+    auto result = ComposeIndicator(source, CursorType::DragCopy, BaseLayout::Centered);
+    Check(result.frames.size() == 2 && result.frames[1].duration == 9, "keep animation");
+    auto center = [](const CursorImage& im) {
+        const auto i = std::find(im.color.begin(), im.color.end(), 0xffff8800)-im.color.begin();
+        return std::pair{i%im.width-im.hotX, i/im.width-im.hotY};
+    };
+    Check(center(result.frames[0].image) == center(result.frames[1].image), "one animated position");
+    auto h = MakeReplacement(source, kMappings[OleSlot(3)], false);
+    Check(h != nullptr, "expanded native animation");
+    DWORD steps = 0, rate = 0;
+    auto fn = CursorFrameInfo();
+    auto first = fn(h,0,0,&rate,&steps);
+    auto actual = ReadCursorSource(h,false,first,steps,fn);
+    Check(steps == 2 && actual.frames.size() == 2 && actual.frames[0].duration == 4 &&
+          actual.frames[1].duration == 9 && actual.frames[0].image.width > 32 &&
+          center(actual.frames[0].image) == center(actual.frames[1].image),
+          "expanded native animation keeps the relative position and rates");
+    DestroyCursor(h);
+    base.colorHasAlpha = false;
+    base.mask[0] = base.color[0] = 0xffffff;
+    source.frames = {{base,0}};
+    result = ComposeIndicator(source, CursorType::DragLink, BaseLayout::Centered);
+    Check(result.frames[0].image.mask[0] && result.frames[0].image.color[0] == 0xffffff,
+          "preserve XOR");
+    base.width = base.height = 256;
+    base.color.assign(65536,0xffffff);
+    base.mask.assign(65536,0);
+    source.frames = {{base,1},{base,2}};
+    Check(ComposeIndicator(source, CursorType::DragCopy, BaseLayout::Centered).frames.empty(),
+          "refuse oversized animation");
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -2207,6 +2207,7 @@ int main(int argc, char** argv) {
     else if (test == "resource-budget") ResourceBudget();
     else if (test == "cache-boundaries") CacheBoundaries();
     else if (test == "drag-sources") DragSources();
+    else if (test == "indicator-frames") IndicatorFrames();
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);

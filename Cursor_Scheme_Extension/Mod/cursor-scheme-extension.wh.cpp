@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.8.2
+// @version         1.9.4
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 75
+// Build: 80
 
 // ==WindhawkModReadme==
 /*
@@ -50,10 +50,12 @@ Cursor artwork: Windows and Office by Microsoft, [W11 Concept](https://www.devia
 
 At the start of autoscroll, the pointer indicates vertical, horizontal, or both axes. Direction arrows use **Alternate select** (`Up`) from the Windows scheme, rotated to match the scrolling direction. Selection arrows use the same role. Transforms account for the pointer hotspot, and animated pointers retain their frame order and timing.
 
+When updating from 1.6.6 or earlier, enable **Background** if the previous indicator used a square or circle. Local installations can migrate the setting before compilation with [Migrate-Settings.ps1](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Cursor_Scheme_Extension/Tools/Migrate-Settings.ps1).
+
 ### Additional features
 
 - **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during supported drag operations. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
-- **Indicator colors** follow the pointer’s accent, main color and outline by default. Each color field accepts `auto`, `cursor` (main color), `cursorAccent` (pointer accent), `outline` (pointer outline), `accent` (Windows accent), `highlight` (Windows selection color) or `#RRGGBB`. A low-contrast standalone outline is adjusted even for custom colors. An explicit frame color on a square or circle is preserved.
+- **Indicator colors** follow the pointer’s accent, main color and outline by default. Each color field accepts `auto`, `cursor` (main color), `cursorAccent` (pointer accent), `outline` (pointer outline), `accent` (Windows accent), `highlight` (Windows selection color) or `#RRGGBB`. A low-contrast standalone outline is adjusted even for custom colors. An explicit frame color on a circle is preserved.
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
 - **System cursor repair** restores the active scheme’s Location Select and Person Select pointers throughout the session when Windows falls back to Aero.
@@ -62,7 +64,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 
 ### Limitations
 
-- Action indicators use a static frame of the normal pointer. Applications that draw their own drag feedback keep it. Inverted pointers keep their XOR behavior with hard edges on the indicator.
+- Action indicators keep a fixed position relative to the click throughout the animation. Applications that draw their own drag feedback keep it. Inverted pointers keep their XOR behavior with hard edges on the indicator.
 - System cursor repair uses files on local fixed drives. If Explorer exits before it can restore a repaired pointer, the pointer can stay in place until Windows reloads the scheme.
 - Replacement applies to recognized pointers displayed through Windows cursor APIs. The application controls whether autoscroll is available, its speed, and its direction.
 - Excel and Firefox draw their stationary autoscroll markers separately. These markers keep their original appearance.
@@ -419,43 +421,19 @@ Under **Application exclusions**, below the family switches, add one executable 
       $description:pt-BR: "Seta diagonal quando um vínculo para o objeto é criado ao arrastá-lo"
       $description:zh-CN: "拖动对象以创建链接时显示的斜箭头"
     - parameters:
-        - shape: none
-          $name: "Background shape"
-          $name:ru-RU: "Форма подложки"
-          $name:es-ES: "Forma del fondo"
-          $name:de-DE: "Hintergrundform"
-          $name:pt-BR: "Forma do fundo"
-          $name:zh-CN: "底板形状"
-          $description: "Shape of the background behind the icon"
-          $description:ru-RU: "Форма подложки, на которой отображается иконка"
-          $description:es-ES: "Forma del fondo sobre el que se muestra el icono"
-          $description:de-DE: "Form des Hintergrunds, auf dem das Symbol erscheint"
-          $description:pt-BR: "Forma do fundo em que o ícone aparece"
-          $description:zh-CN: "图标所在底板的形状"
-          $options:
-          - none: "No background"
-          - square: "Square"
-          - circle: "Circle"
-          $options:ru-RU:
-          - none: "Без подложки"
-          - square: "Квадрат"
-          - circle: "Круг"
-          $options:es-ES:
-          - none: "Sin fondo"
-          - square: "Cuadrado"
-          - circle: "Círculo"
-          $options:de-DE:
-          - none: "Ohne Hintergrund"
-          - square: "Quadrat"
-          - circle: "Kreis"
-          $options:pt-BR:
-          - none: "Sem fundo"
-          - square: "Quadrado"
-          - circle: "Círculo"
-          $options:zh-CN:
-          - none: "无底板"
-          - square: "方形"
-          - circle: "圆形"
+        - backplate: false
+          $name: "Background"
+          $name:ru-RU: "Подложка"
+          $name:es-ES: "Fondo"
+          $name:de-DE: "Hintergrund"
+          $name:pt-BR: "Fundo"
+          $name:zh-CN: "底板"
+          $description: "Show the indicator on an opaque circle"
+          $description:ru-RU: "Индикатор располагается на непрозрачной круглой подложке"
+          $description:es-ES: "El indicador aparece sobre un círculo opaco"
+          $description:de-DE: "Der Indikator erscheint auf einem undurchsichtigen Kreis"
+          $description:pt-BR: "O indicador aparece sobre um círculo opaco"
+          $description:zh-CN: "在不透明的圆形底板上显示指示符"
         - color:
             - icon: auto
               $name: "Icon"
@@ -1274,7 +1252,7 @@ CursorImage MakeTransparentImage(const CursorImage& original, unsigned step) {
     return image;
 }
 
-enum class IndicatorShape { None, Square, Circle };
+enum class IndicatorShape { None, Circle };
 struct IndicatorStyle {
     IndicatorShape shape = IndicatorShape::None;
     uint32_t icon = 0, background = 0, border = 0;
@@ -2515,13 +2493,11 @@ IndicatorColor ParseIndicatorColor(std::wstring_view text) {
 }
 
 IndicatorSettings ReadIndicatorSettings() {
-    auto shape = WindhawkUtils::StringSetting::make(L"indicators.parameters.shape");
     auto icon = WindhawkUtils::StringSetting::make(L"indicators.parameters.color.icon");
     auto background = WindhawkUtils::StringSetting::make(L"indicators.parameters.color.background");
     auto outline = WindhawkUtils::StringSetting::make(L"indicators.parameters.color.outline");
-    const std::wstring_view value(shape.get());
-    return {value == L"square" ? IndicatorShape::Square :
-            value == L"circle" ? IndicatorShape::Circle : IndicatorShape::None,
+    return {Wh_GetIntSetting(L"indicators.parameters.backplate")
+                ? IndicatorShape::Circle : IndicatorShape::None,
             ParseIndicatorColor(icon.get()), ParseIndicatorColor(background.get()),
             ParseIndicatorColor(outline.get())};
 }
@@ -2546,6 +2522,7 @@ uint32_t ContrastPaper(uint32_t icon) {
 
 // Ignore translucent shadows and edges. Give flat areas more weight than the outline.
 std::optional<uint32_t> PointerColor(const CursorImage& image, bool accent) {
+    if (!image.colorHasAlpha) return std::nullopt;
     struct Bin { unsigned weight, r, g, b; };
     std::array<Bin, 512> bins{};
     const int w = image.width;
@@ -2736,137 +2713,66 @@ IndicatorStyle ResolveIndicator(const CursorImage& image, const IndicatorSetting
     return style;
 }
 
-// All three actions share one footprint so toggling Ctrl or Shift never moves the badge.
-constexpr double kIndicatorCorner = 4.;
-struct IndicatorBox { int x, y, size, shiftUp; };
-
-IndicatorBox LocateIndicator(const CursorImage& image) {
-    const int w = image.width, h = image.height, n = std::min(w, h);
-    if (n < 16) return {};
-    int size = int(std::lround(n * .5));
-    // Keep straight stems aligned with the pixel grid, including 150% scaling.
-    if ((size ^ int(std::lround(n / 16.))) & 1) ++size;
-
-    // Work toward the side opposite the hotspot, including left-handed arrows.
-    const bool mirror = image.hotX * 2 >= w;
-    const int hotX = mirror ? w-1-image.hotX : image.hotX;
-    int left = w, right = 0, top = h, bottom = 0, empty = h;
-    std::vector<int> edge(h);
-    for (int y = 0; y < h; ++y) {
-        for (int x = 0; x < w; ++x) {
-            const int i = y*w + (mirror ? w-1-x : x);
-            const unsigned alpha = image.colorHasAlpha ? image.color[i] >> 24 :
-                (!(image.mask[i] & 0xFFFFFF) || (image.color[i] & 0xFFFFFF) ? 255 : 0);
-            if (!alpha) continue;
-            empty = std::min(empty, y);
-            if (alpha < 96) continue;
-            edge[y] = x+1;
-            left = std::min(left, x);
-            right = std::max(right, x+1);
-            top = std::min(top, y);
-            bottom = y+1;
-        }
-    }
-    if (!right) return {};
-
-    // Reuse transparent top rows only when the badge fits beside the arrow.
-    // This keeps oversized pointers from switching corners as the size changes.
-    const int extra = right+size <= w ? std::min(empty, image.hotY) : 0;
-    const double gap = 1.5 * n / 32.;
-    const double radius = size * kIndicatorCorner / 16.;
-    const double outer = radius + gap;
-    const double diagonal = (left + right - top - bottom) * .5;
-    IndicatorBox best{};
-    double cost = 1e30;
-    for (int y = 0; y <= h-size+extra; ++y) {
-        // The rounded square bounds all shapes. Expand its radius by the
-        // target gap and solve for the nearest clear X at this height.
-        double limit = 0;
-        for (int j = top; j < bottom; ++j) {
-            if (!edge[j]) continue;
-            const double v = std::max(0., std::max(y-j-1, j-y-size) + radius);
-            if (v < outer)
-                limit = std::max(limit, edge[j]-radius + std::sqrt(outer*outer-v*v));
-        }
-        const double desired = y + diagonal;
-        int x = std::min(w-size, int(std::lround(std::max(limit, desired))));
-        if (hotX >= x && hotX < x+size && image.hotY >= y && image.hotY < y+size) {
-            if (hotX+size >= w) continue;
-            x = hotX+1;
-        }
-        const double overlap = std::max(0., limit-x-gap);
-        const double score = std::abs(limit-desired) + (w+h)*overlap;
-        if (score < cost) {
-            const int shift = std::max(0, y+size-h);
-            best = {mirror ? w-size-x : x, y-shift, size, shift};
-            cost = score;
-        }
-    }
-    return best;
-}
-
 double RoundBox(double x, double y, double w, double h, double radius) {
     const double u = std::abs(x)-w+radius, v = std::abs(y)-h+radius;
     if (u <= 0 || v <= 0) return std::max(u,v)-radius;
     return std::sqrt(u*u+v*v)-radius;
 }
 
-double IndicatorGlyph(CursorType action, double x, double y, double stroke, bool circle) {
-    const auto line = [](double x, double y, double start, double end) {
-        const double p = std::clamp((x-y)*.5, start, end);
-        x -= p;
-        y += p;
-        return std::sqrt(x*x+y*y);
-    };
-    const double radius = std::min(.8, stroke);
-    if (action == CursorType::DragCopy) {
-        return RoundBox(std::max(std::abs(x),std::abs(y)),
-                        std::min(std::abs(x),std::abs(y)), 5, stroke, radius);
-    }
-    if (action == CursorType::DragLink) {
-        return std::min({line(x,y,circle ? -3.18 : -3.58,3)-stroke,
-                         RoundBox(x-.5,y+3,3.5,stroke,radius),
-                         RoundBox(x-3,y+.5,stroke,3.5,radius)});
-    }
-    return std::min(RoundBox(x+.48,y,4.52,stroke,radius),
-                    line(x,std::abs(y)-3.74,.06,3.74)-stroke);
+double Segment(double x, double y, double a, double b, double c, double d) {
+    const double u = c-a, v = d-b;
+    x -= a;
+    y -= b;
+    const double t = std::clamp((x*u+y*v)/(u*u+v*v), 0., 1.);
+    return std::hypot(x-t*u, y-t*v);
 }
 
-std::optional<CursorImage> DrawIndicator(const CursorImage& base, CursorType action,
-                                         const IndicatorStyle& style) {
-    const auto box = LocateIndicator(base);
-    if (!box.size) return std::nullopt;
-    auto result = base;
-    if (box.shiftUp) {
-        // Move only empty rows below the arrow. Keep every pixel relative to the click.
-        const int offset = box.shiftUp * base.width;
-        std::rotate(result.color.begin(), result.color.begin()+offset, result.color.end());
-        std::rotate(result.mask.begin(), result.mask.begin()+offset, result.mask.end());
-        result.hotY -= box.shiftUp;
+// Signed distances in the 16-unit glyph grid. End caps are half the actual
+// rounded stroke width. Neither the grid nor the stroke depends on the plate.
+double IndicatorGlyph(CursorType action, double x, double y, double stroke) {
+    const double corner = std::min(.8, stroke);
+    if (action == CursorType::DragCopy) {
+        return RoundBox(std::max(std::abs(x),std::abs(y)),
+                        std::min(std::abs(x),std::abs(y)), 5, stroke, stroke);
     }
-    const bool circle = style.shape == IndicatorShape::Circle;
-    const double scale = 16. / box.size;
-    const double stroke = std::round(box.size / 8.) * .5 * scale;
-    // Integrate coverage in straight BGRA. Only the badge is rasterized.
+    if (action == CursorType::DragLink) {
+        return std::min({Segment(x,y,3,-3,-3.18,3.18)-stroke,
+                         RoundBox(x-.5,y+3,3.5,stroke,x<.5 ? stroke : corner),
+                         RoundBox(x-3,y+.5,stroke,3.5,y>-.5 ? stroke : corner)});
+    }
+    return std::min(RoundBox(x+.48,y,4.52,stroke,x<0 ? stroke : corner),
+                    Segment(x,std::abs(y),3.74,0,.06,3.68)-stroke);
+}
+
+struct Badge {
+    int size;
+    std::vector<uint32_t> pixels;
+};
+
+Badge RasterBadge(int grid, CursorType action, const IndicatorStyle& style) {
+    const bool plate = style.shape == IndicatorShape::Circle;
+    const int size = grid + (plate ? 2*int(std::ceil(grid/16.)) : 0);
+    Badge badge{size, std::vector<uint32_t>(size*size)};
+    const double scale = 16. / grid;
+    const double stroke = std::round(grid / 8.) * .5 * scale;
     constexpr int samples = 4, total = samples*samples;
-    for (int v = 0; v < box.size; ++v) {
-        for (int u = 0; u < box.size; ++u) {
+    for (int v = 0; v < size; ++v) {
+        for (int u = 0; u < size; ++u) {
             unsigned r = 0, g = 0, b = 0, coverage = 0;
             for (int j = 0; j < samples; ++j) {
                 for (int i = 0; i < samples; ++i) {
-                    const double x = (u+(i+.5)/samples)*scale-8;
-                    const double y = (v+(j+.5)/samples)*scale-8;
-                    const double d = IndicatorGlyph(action,x,y,stroke,circle);
+                    const double x = (u+(i+.5)/samples-size*.5)*scale;
+                    const double y = (v+(j+.5)/samples-size*.5)*scale;
+                    const double d = IndicatorGlyph(action,x,y,stroke);
                     uint32_t color = style.icon;
                     if (d > 0) {
-                        if (style.shape == IndicatorShape::None) {
+                        if (!plate) {
                             if (d > .8) continue;
                             color = style.border;
                         } else {
-                            const double edge = circle ? std::sqrt(x*x+y*y)-8
-                                                       : RoundBox(x,y,8,8,kIndicatorCorner);
+                            const double edge = std::hypot(x,y)-9;
                             if (edge > 0) continue;
-                            color = edge <= -.75 ? style.background : style.border;
+                            color = edge <= -.5 ? style.background : style.border;
                         }
                     }
                     r += (color >> 16) & 255;
@@ -2875,35 +2781,230 @@ std::optional<CursorImage> DrawIndicator(const CursorImage& base, CursorType act
                     ++coverage;
                 }
             }
-            if (!coverage) continue;
-            const auto index = (box.y+v)*base.width + box.x+u;
-            const auto old = result.color[index];
-            if (!base.colorHasAlpha) {
-                // Preserve AND/XOR inversion outside the badge. Partial opacity
-                // cannot be mixed with XOR in a native Win32 cursor.
-                if (coverage*2 < total) continue;
-                result.color[index] = (r/coverage << 16) | (g/coverage << 8) | (b/coverage);
-                result.mask[index] = 0;
-                continue;
+            if (coverage) {
+                badge.pixels[v*size+u] = ((coverage*255+total/2)/total << 24) |
+                    (r/coverage << 16) | (g/coverage << 8) | (b/coverage);
             }
-            const auto remaining = (total-coverage)*(old >> 24);
-            const auto alpha = coverage*255 + remaining;
-            const auto channel = [&](unsigned value, int shift) {
-                return ((value*255 + remaining*((old >> shift)&255) + alpha/2) / alpha) << shift;
-            };
-            result.color[index] = ((alpha+total/2)/total << 24) |
-                                  channel(r,16) | channel(g,8) | channel(b,0);
-            result.mask[index] = 0;
         }
+    }
+    return badge;
+}
+
+enum class BaseLayout { Arrow, Hand, Centered };
+struct Span {
+    int left = 10000, right = -10000;
+    void include(int x) {
+        left = std::min(left, x);
+        right = std::max(right, x);
+    }
+};
+struct Footprint {
+    explicit Footprint(int size = 0) : rows(size), painted(size) {}
+    std::vector<Span> rows, painted;
+    Span x, y;  // All painted samples, including the soft edges below alpha 96.
+};
+
+void AddContour(Footprint& footprint, const Badge& badge) {
+    for (int y = 0; y < badge.size; ++y) {
+        for (int x = 0; x < badge.size; ++x) {
+            const auto alpha = badge.pixels[y*badge.size+x] >> 24;
+            if (alpha >= 96) footprint.rows[y].include(x);
+            if (alpha) {
+                footprint.painted[y].include(x);
+                footprint.x.include(x);
+                footprint.y.include(y);
+            }
+        }
+    }
+}
+
+// Accessed under the replacement lock. Cache only row extents, independent
+// of theme colors, modifiers, the active source and its transparency.
+const Footprint& DragContour(int grid) {
+    static std::array<Footprint, kMaxSourceSize/2+1> contours;
+    auto& rows = contours[grid];
+    if (rows.rows.empty()) {
+        Footprint combined(grid);
+        for (auto type : {CursorType::DragCopy, CursorType::DragMove, CursorType::DragLink})
+            AddContour(combined, RasterBadge(grid, type, {}));
+        rows = std::move(combined);
+    }
+    return rows;
+}
+
+struct BadgePosition { int x, y; }; // top left relative to the click
+std::optional<BadgePosition> LocateIndicator(const CursorSource& source, BaseLayout layout,
+                                             const Footprint& contour, double scale) {
+    constexpr int origin = kMaxSourceSize;
+    std::array<Span, 2*origin> rows;
+    Span horizontal, vertical;
+    for (const auto& frame : source.frames) {
+        const auto& im = frame.image;
+        if (im.width > origin || im.height > origin ||
+            unsigned(im.hotX) >= unsigned(im.width) || unsigned(im.hotY) >= unsigned(im.height) ||
+            im.color.size() != size_t(im.width)*im.height || im.mask.size() < im.color.size())
+            return std::nullopt;
+        for (int y = 0; y < im.height; ++y) {
+            for (int x = 0; x < im.width; ++x) {
+                const int i = y*im.width+x;
+                if (im.colorHasAlpha ? im.color[i] >> 24 < 96 :
+                    (im.mask[i] & 0xffffff) && !(im.color[i] & 0xffffff)) continue;
+                horizontal.include(x-im.hotX);
+                vertical.include(y-im.hotY);
+                rows[origin+y-im.hotY].include(x-im.hotX);
+            }
+        }
+    }
+    if (vertical.left > vertical.right) return std::nullopt;
+    const bool mirror = layout != BaseLayout::Centered && horizontal.left+horizontal.right < 0;
+    const int size = int(contour.rows.size());
+    const double cx = (horizontal.left+horizontal.right)*.5*(mirror ? -1 : 1);
+    const double cy = (vertical.left+vertical.right)*.5;
+    const double half = (size-1)*.5;
+    const double gap = 1.5*scale;
+    const int radius = int(std::ceil(3*scale));
+    // Rightmost allowed obstacle in each row, dilated by the Euclidean gap.
+    // The hand protects the fingertip; only the palm may overlap the badge.
+    std::vector<int> edge(2*(origin+radius+size), -10000);
+    const int offset = int(edge.size()/2);
+    for (int row = vertical.left; row <= vertical.right; ++row) {
+        const auto& span = rows[origin+row];
+        if (span.left > span.right || (layout == BaseLayout::Hand && row > cy)) continue;
+        const int right = mirror ? -span.left : span.right;
+        for (int dy = 0; dy <= int(std::ceil(gap)); ++dy) {
+            const double y = std::max(0, dy-1);
+            const int x = right+1+int(std::ceil(std::sqrt(gap*gap-y*y)));
+            for (int sign : {-1,1}) {
+                auto& limit = edge[offset+row+sign*dy];
+                limit = std::max(limit, x);
+            }
+        }
+    }
+    // Intersect the usable canvas in hotspot coordinates across all frames.
+    int minX = -origin, maxX = origin, minY = -origin, maxY = origin;
+    for (const auto& frame : source.frames) {
+        const auto& im = frame.image;
+        minX = std::max(minX, -im.hotX-contour.x.left);
+        maxX = std::min(maxX, im.width-1-im.hotX-contour.x.right);
+        minY = std::max(minY, -im.hotY-contour.y.left);
+        maxY = std::min(maxY, im.height-1-im.hotY-contour.y.right);
+    }
+    if (mirror) {
+        std::swap(minX, maxX);
+        minX = 1-size-minX;
+        maxX = 1-size-maxX;
+    }
+    BadgePosition best{};
+    double score = 1e12;
+    const int end = std::max(vertical.right+int(std::ceil(gap)), radius)+1;
+    const int start = int(std::ceil(cy-half));
+    for (int y = std::min(start, minY); y <= end; ++y) {
+        const double dy = y+half-cy;
+        int x = int(std::ceil(cx-half));
+        if (layout == BaseLayout::Hand)
+            x = std::max(x, int(std::round(std::max(horizontal.right,-horizontal.left)-half)));
+        for (int i = 0; i < size; ++i) {
+            // Protect the click even from a faint antialiased fringe.
+            const auto& ink = contour.painted[i];
+            if (std::abs(y+i) <= radius && ink.left <= ink.right) {
+                const int first = mirror ? size-1-ink.right : ink.left;
+                const int safe = 1+int(std::sqrt(radius*radius-(y+i)*(y+i)));
+                x = std::max(x, safe-first);
+            }
+            if (contour.rows[i].left > contour.rows[i].right) continue;
+            const int first = mirror ? size-1-contour.rows[i].right : contour.rows[i].left;
+            x = std::max(x, edge[offset+y+i]-first);
+        }
+        const bool fits = y >= minY && y <= maxY && std::max(x,minX) <= maxX;
+        // Use the upper side only if the lower side would need extra space.
+        if (y < start && !fits) continue;
+        const int preferred = int(std::round(cx+dy-half));
+        x = fits ? std::clamp(preferred, std::max(x,minX), maxX) : std::max(x,preferred);
+        const double dx = x+half-cx;
+        const double cost = (!fits ? 1e9 : y < start ? 1e8 : 0) + dx*dx + dy*dy + 2*(dx-dy)*(dx-dy);
+        if (cost < score) {
+            best = {mirror ? 1-size-x : x, y};
+            score = cost;
+        }
+    }
+    return best;
+}
+
+void PaintBadge(CursorImage& out, const Badge& badge, BadgePosition pos) {
+    for (int y = 0; y < badge.size; ++y) {
+        for (int x = 0; x < badge.size; ++x) {
+            const auto pixel = badge.pixels[y*badge.size+x];
+            const auto a = pixel >> 24;
+            if (!a) continue;
+            const int i = (pos.y+out.hotY+y)*out.width+pos.x+out.hotX+x;
+            if (!out.colorHasAlpha) {
+                if (a < 128) continue;
+                out.color[i] = pixel & 0xffffff;
+            } else {
+                const auto old = out.color[i];
+                const auto remaining = (255-a)*(old >> 24);
+                const auto alpha = a*255 + remaining;
+                const auto channel = [&](int shift) {
+                    return ((a*255*((pixel >> shift)&255) + remaining*((old >> shift)&255)
+                             + alpha/2) / alpha) << shift;
+                };
+                out.color[i] = ((alpha+127)/255 << 24) | channel(16) | channel(8) | channel(0);
+            }
+            out.mask[i] = 0;
+        }
+    }
+}
+
+CursorSource ComposeIndicator(const CursorSource& source, CursorType action, BaseLayout layout) {
+    if (source.frames.empty()) return {};
+    const auto& first = source.frames.front().image;
+    const int grid = (std::min(first.width, first.height)+1)/2;
+    if (grid < 8 || grid > kMaxSourceSize/2) return {};
+    const auto badge = RasterBadge(grid, action, source.indicator);
+    const bool shared = layout == BaseLayout::Arrow && source.indicator.shape == IndicatorShape::None &&
+        (action == CursorType::DragCopy || action == CursorType::DragMove || action == CursorType::DragLink);
+    Footprint rows(badge.size);
+    if (!shared) AddContour(rows, badge);
+    const auto& bounds = shared ? DragContour(grid) : rows;
+    const auto pos = LocateIndicator(source, layout, bounds, grid/16.);
+    if (!pos) return {};
+
+    // Pad only where needed. The click and each frame's artwork move together.
+    CursorSource result;
+    size_t pixels = 0;
+    for (const auto& frame : source.frames) {
+        const auto& base = frame.image;
+        const int dx = std::max(0, -base.hotX-pos->x-bounds.x.left);
+        const int dy = std::max(0, -base.hotY-pos->y-bounds.y.left);
+        CursorImage out;
+        out.width = dx+std::max(base.width, base.hotX+pos->x+bounds.x.right+1);
+        out.height = dy+std::max(base.height, base.hotY+pos->y+bounds.y.right+1);
+        const int limit = source.frames.size() > 1 ? 256 : kMaxSourceSize;
+        pixels += size_t(out.width)*out.height;
+        if (out.width > limit || out.height > limit || pixels > kMaxReplacementPixels) return {};
+        out.hotX = base.hotX+dx;
+        out.hotY = base.hotY+dy;
+        out.colorHasAlpha = base.colorHasAlpha;
+        out.mask.assign(out.width*out.height, 0xffffff);
+        out.color.resize(out.mask.size());
+        for (int y = 0; y < base.height; ++y) {
+            const int at = (y+dy)*out.width+dx;
+            std::copy_n(base.color.begin()+y*base.width, base.width, out.color.begin()+at);
+            std::copy_n(base.mask.begin()+y*base.width, base.width, out.mask.begin()+at);
+        }
+        PaintBadge(out, badge, *pos);
+        result.frames.push_back({std::move(out), frame.duration});
     }
     return result;
 }
 
 HCURSOR MakeReplacement(const CursorSource& source, const CursorMapping& mapping, bool smooth) {
     if (mapping.role == Role::Indicator || mapping.role == Role::WordCopy) {
-        if (source.frames.empty()) return nullptr;
-        auto image = DrawIndicator(source.frames.front().image, mapping.type, source.indicator);
-        return image ? MakeCursor(*image) : nullptr;
+        auto rendered = ComposeIndicator(source, mapping.type, mapping.role == Role::Indicator
+                                            ? BaseLayout::Arrow : BaseLayout::Centered);
+        return MakeCursorSequence(rendered, [](const CursorImage& image) -> const CursorImage& {
+            return image;
+        });
     }
     return MakeCursorSequence(source, [&](const CursorImage& image) {
         return TransformCursor(image, mapping, smooth);
@@ -3002,6 +3103,19 @@ std::optional<CursorImage> CleanResource(HCURSOR input, PCWSTR expectedModule, W
 
 std::array<HCURSOR, kRoleCount> g_compositeInputs{};
 
+void PrepareIndicatorBase(CursorImage& image) {
+    if (image.colorHasAlpha) return;
+    auto pixels = MaskToAlphaPixels(image);
+    if (!pixels.empty()) {
+        image.color = std::move(pixels);
+        image.colorHasAlpha = true;
+    } else if (image.color.empty()) {
+        image.color.assign(image.mask.begin() + image.mask.size()/2, image.mask.end());
+        for (auto& pixel : image.color) pixel &= 0xFFFFFF;
+    }
+    image.mask.resize(image.color.size());
+}
+
 bool RefreshSource(Role role, HCURSOR input = nullptr) {
     const size_t index = static_cast<size_t>(role);
     const bool prepareSmoothing = std::any_of(
@@ -3027,35 +3141,29 @@ bool RefreshSource(Role role, HCURSOR input = nullptr) {
     }
     CursorSource source;
     if (composite) {
-        // Use only the first arrow frame. Never flatten an XOR cursor into opaque pixels.
-        auto image = ReadCursor(firstFrame ? firstFrame : cursor, false);
-        if (!image) return false;
         if (role == Role::WordCopy) {
             constexpr auto& mapping = kMappings[MappingSlot(Role::WordCopy, CursorType::DragCopy)];
             if (!(g_enabledTypes.load() & TypeBit(mapping.baseType))) {
-                if (auto clean = CleanResource(input, L"wwlib.dll", mapping.cleanId)) {
-                    image = std::move(clean);
-                }
+                if (auto clean = CleanResource(input, L"wwlib.dll", mapping.cleanId))
+                    source.frames.push_back({std::move(*clean), 0});
             }
         }
-        if (!image->colorHasAlpha) {
-            auto pixels = MaskToAlphaPixels(*image);
-            if (!pixels.empty()) {
-                image->color = std::move(pixels);
-                image->colorHasAlpha = true;
-            } else if (image->color.empty()) {
-                image->color.assign(image->mask.begin() + image->mask.size()/2, image->mask.end());
-                for (auto& pixel : image->color) pixel &= 0xFFFFFF;
-            }
-            image->mask.resize(image->color.size());
-        }
+        if (source.frames.empty())
+            source = ReadCursorSource(cursor, false, firstFrame, steps, frameInfo);
+        if (source.frames.empty()) return false;
+        for (auto& frame : source.frames) PrepareIndicatorBase(frame.image);
         if (role == Role::WordCopy) {
-            if (!RefreshSource(Role::Indicator)) return false;
-            source.indicator = g_sources[size_t(Role::Indicator)]->indicator;
+            // The palette donor is independent of the base and its animation budget.
+            const auto arrow = LoadCursorW(nullptr, IDC_ARROW);
+            DWORD rate = 0, count = 0;
+            auto first = arrow && frameInfo ? frameInfo(arrow, 0, 0, &rate, &count) : nullptr;
+            auto sample = ReadCursor(first ? first : arrow, false);
+            if (sample) PrepareIndicatorBase(*sample);
+            source.indicator = ResolveIndicator(sample ? *sample : source.frames.front().image,
+                                                g_indicators);
         } else {
-            source.indicator = ResolveIndicator(*image, g_indicators);
+            source.indicator = ResolveIndicator(source.frames.front().image, g_indicators);
         }
-        source.frames.push_back({std::move(*image), 0});
     } else {
         source = ReadCursorSource(cursor, prepareSmoothing, firstFrame, steps, frameInfo);
     }

@@ -38,7 +38,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 
 ### Limitations
 
-- Action indicators use a static frame of the normal pointer. Applications that draw their own drag feedback keep it. Inverted pointers keep their XOR behavior with hard edges on the indicator.
+- Action indicators keep a fixed position relative to the click throughout the animation. Applications that draw their own drag feedback keep it. Inverted pointers keep their XOR behavior with hard edges on the indicator.
 - System cursor repair uses files on local fixed drives. If Explorer exits before it can restore a repaired pointer, the pointer can stay in place until Windows reloads the scheme.
 - Replacement applies to recognized pointers displayed through Windows cursor APIs. The application controls whether autoscroll is available, its speed, and its direction.
 - Excel and Firefox draw their stationary autoscroll markers separately. These markers keep their original appearance.
@@ -81,7 +81,7 @@ In Windhawk, open **Explore**, search for **Cursor Scheme Extension**, open its 
 
 To update a local installation, open its editor, replace the source, and compile it again.
 
-When updating from 1.0.2 or earlier, run [Migrate-Settings.ps1](Tools/Migrate-Settings.ps1) with a new `-BackupPath` before compiling to preserve the **Selection arrows** preference. See the [tool instructions](Tools/TOOLS.md).
+When updating from 1.6.6 or earlier, run [Migrate-Settings.ps1](Tools/Migrate-Settings.ps1) with a new `-BackupPath` before compiling to preserve selection arrows and migrate the previous background shape. See the [tool instructions](Tools/TOOLS.md).
 
 [Windhawk editing mode guide](https://github.com/ramensoftware/windhawk/wiki/Editing-mode-guidelines)
 
@@ -109,13 +109,13 @@ Under **Application exclusions**, below the family switches, add one executable 
 
 Supported sources include OLE, Common Controls, Chromium, Gecko, MSHTML, EdgeHTML, VCL and selected Office resources. Dragging without an explicit operation uses the Move indicator. Disabling an explicit action restores the original pointer.
 
-Indicators scale with the cursor and share a position away from the hotspot. Indicators favor a diagonal position beside the pointer, on the side opposite the hotspot. All three shapes use the rounded square to measure spacing from the visible pointer outline. Large pointers may overlap the indicator. **Background shape** defaults to **No background**. **Square** and **Circle** enable the background color.
+The move, copy and link indicators share a position on the arrow. The mod checks the outline across all frames and expands the canvas when needed. **Background** adds an opaque circle and is off by default.
 
 **Icon**, **Background** and **Outline** accept `auto`, `cursor` (main pointer color), `cursorAccent` (pointer accent), `outline` (the normal pointer’s outline), `accent` (Windows accent), `highlight` (Windows selection color) and `#RRGGBB`. An empty or invalid value uses `auto`. If the pointer has no distinct outline, `outline` falls back to the default for that field.
 
 With `auto`, the icon uses the pointer accent, then the Working in Background accent, the Windows accent and finally the selection color. The background uses the pointer’s main color or white. The outline uses the color sampled from the edge of the pointer. The `cursor` and `cursorAccent` presets use the same sources and fallbacks as the automatic background and icon colors, respectively.
 
-The mod adjusts the background if its contrast with the icon falls below 3∶1. A square or circle keeps an explicit frame color. An automatic frame must contrast with the final background. Without a background, the outline must contrast with the icon even if a color was set explicitly. When an automatic outline is unavailable or contrast needs correction, the mod chooses the higher-contrast color from `#FFFFFF` and `#181818`. Saved values stay unchanged.
+The mod adjusts the background if its contrast with the icon falls below 3∶1. A circle keeps an explicit frame color. An automatic frame must contrast with the final background. Without a background, the outline must contrast with the icon even if a color was set explicitly. When an automatic outline is unavailable or contrast needs correction, the mod chooses the higher-contrast color from `#FFFFFF` and `#181818`. Saved values stay unchanged.
 
 ### Transparency
 

@@ -17,6 +17,10 @@ if ($names -contains 'cursors.downSelection' -and $names -notcontains 'cursors.s
 foreach ($key in 'targets.vcl', 'targets.other') {
     if ($names -notcontains $key) { $changes[$key] = 1 }
 }
+if ($names -notcontains 'indicators.parameters.backplate') {
+    $shape = $settingsKey.GetValue('indicators.parameters.shape')
+    $changes['indicators.parameters.backplate'] = [int]($shape -in 'circle', 'square')
+}
 if (!$changes.Count) {
     [pscustomobject]@{ Changed = $false }
     return

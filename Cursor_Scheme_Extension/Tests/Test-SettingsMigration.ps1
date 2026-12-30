@@ -7,6 +7,25 @@ if (!$OutputDirectory) {
 $testPath = 'HKCU:\Software\DSN\WindhawkTests\' + [guid]::NewGuid()
 $tool = Join-Path (Split-Path $PSScriptRoot -Parent) 'Tools\Migrate-Settings.ps1'
 try {
+    foreach ($shape in 'none', 'circle', 'square', 'absent') {
+        $path = Join-Path $testPath $shape
+        New-Item -Path $path -Force | Out-Null
+        if ($shape -ne 'absent') {
+            New-ItemProperty $path -Name 'indicators.parameters.shape' -Value $shape | Out-Null
+        }
+        New-ItemProperty $path -Name 'indicators.parameters.color.icon' -Value '#002244' | Out-Null
+        $backup = Join-Path $OutputDirectory "$shape.reg"
+        $result = & $tool -SettingsPath $path -BackupPath $backup
+        $key = 'indicators.parameters.backplate'
+        $expected = [int]($shape -in 'circle', 'square')
+        if ((Get-ItemPropertyValue $path -Name $key) -ne $expected) { throw "Shape $shape" }
+        Set-ItemProperty $path -Name $key -Value (1-$expected)
+        $result = & $tool -SettingsPath $path -BackupPath $backup
+        if ($result.Changed -or (Get-ItemPropertyValue $path -Name $key) -eq $expected -or
+            (Get-ItemPropertyValue $path -Name 'indicators.parameters.color.icon') -ne '#002244') {
+            throw "Repeat $shape"
+        }
+    }
     foreach ($value in 0, 1) {
         $path = Join-Path $testPath "legacy-$value"
         New-Item -Path $path -Force | Out-Null

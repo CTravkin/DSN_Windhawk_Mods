@@ -52,9 +52,10 @@ for (const locale of locales) {
   const [, , indicators, smoothing, master, transparency, extras] = settings;
   assert.equal(indicators.value.map(x => x.key).join(), 'move,copy,link,parameters');
   assert(indicators.value.slice(0, 3).every(x => x.value === true && x.description));
-  const [shape, color] = indicators.value[3].value;
-  assert.equal(shape.value, 'none');
-  assert.equal(shape.options.length, 3);
+  const [backplate, color] = indicators.value[3].value;
+  assert.equal(backplate.key, 'backplate');
+  assert.equal(backplate.value, false);
+  assert(backplate.description);
   for (const field of color.value) {
     assert.equal(field.value, 'auto');
     const lines = field.description.split(/\r?\n/);
@@ -133,10 +134,7 @@ assert.equal(engine['targets.other'], 1);
 assert.equal(engine['targets.vcl'], 1);
 assert.equal(engine['indicators.parameters.color.outline'], 'auto');
 assert.equal(engine['cursors.unavailable'], 1);
-for (const suffix of suffixes) {
-  const options = raw[2].indicators[3].parameters[0]['$options' + suffix];
-  assert.equal(options.map(x => Object.keys(x)[0]).join(), 'none,square,circle');
-}
+assert.equal(engine['indicators.parameters.backplate'], 0);
 assert.equal(engine['extras.fixLocationAndPerson'], 1);
 assert(Object.hasOwn(engine, 'cursors.selectionArrows'));
 assert(!Object.hasOwn(engine, 'cursors.downSelection'));
@@ -159,7 +157,7 @@ for (const [key, value] of Object.entries(transparencyDefaults)) {
 }
 for (const [key, value] of Object.entries(engine)) {
   if (key.startsWith('indicators.parameters.')) {
-    assert.equal(value, key.endsWith('.shape') ? 'none' : 'auto');
+    assert.equal(value, key.endsWith('.backplate') ? 0 : 'auto');
     continue;
   }
   if (expectedParameters.some(parameter => key === `transparency.${parameter}`)) continue;

@@ -161,7 +161,7 @@ int wmain(int argc, wchar_t** argv) {
         };
         const std::array themes = {
             Theme{L"aero", argv[2], L"aero_", large, IndicatorShape::None},
-            Theme{L"w11", argv[3], L"", 96, IndicatorShape::Square},
+            Theme{L"w11", argv[3], L"", 96, IndicatorShape::Circle},
             Theme{L"vision", argv[4], L"", large, IndicatorShape::Circle}};
         for (size_t i = 0; i < themes.size(); ++i) {
             const auto& theme = themes[i];
@@ -187,13 +187,16 @@ int wmain(int argc, wchar_t** argv) {
             workingCursor = LoadFile(std::filesystem::path(theme.folder) /
                                      (std::wstring(theme.prefix) + L"working.ani"));
             const auto arrow = LoadFile(role(L"arrow"));
-            const auto image = ReadCursor(arrow, false);
+            auto image = ReadCursor(arrow, false);
             if (!image) throw std::runtime_error("Read arrow failed");
+            PrepareIndicatorBase(*image);
             const auto style = ResolveIndicator(*image, {theme.shape});
             for (WORD id : {3, 4}) {
-                const auto result = DrawIndicator(*image, kMappings[OleSlot(id)].type, style);
-                if (!result) throw std::runtime_error("Draw indicator failed");
-                const auto cursor = MakeCursor(*result);
+                CursorSource base;
+                base.frames.push_back({*image, 0});
+                base.indicator = style;
+                const auto cursor = MakeReplacement(base, kMappings[OleSlot(id)], false);
+                if (!cursor) throw std::runtime_error("Draw indicator failed");
                 Save(cursor, label(id == 3 ? L"copy" : L"link").c_str());
                 DestroyCursor(cursor);
             }
