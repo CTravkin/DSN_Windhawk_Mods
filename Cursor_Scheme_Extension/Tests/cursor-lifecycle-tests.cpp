@@ -2031,7 +2031,6 @@ void CacheBoundaries() {
     std::vector<HCURSOR> originals;
     for (int i = 0; i < 65; ++i) originals.push_back(Fixture(0xff010101 + i));
     Replacement model{nullptr, false, ++g_nextGeneration};
-    Check(!InstanceFor(model, originals[0], *src, mapping) && !g_replacementPixels, "failed template");
     model.cursor = MakeCursor(image);
     HCURSOR published = nullptr;
     for (unsigned i = 0; i < originals.size(); ++i) {
@@ -2042,6 +2041,19 @@ void CacheBoundaries() {
     }
     Check(g_replacementPixels == kMaxReplacementPixels && g_instances.size() == 64 &&
           InstanceFor(model, originals[0], *src, mapping) == published, "reuse after pixel saturation");
+    g_watchStarted = true;
+    g_needsRefresh[size_t(mapping.role)] = false;
+    g_nextSourceProbe[size_t(mapping.role)] = GetTickCount64() + 60000;
+    const auto user = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+    const auto gdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    for (WORD id = 32656; id <= 32662; ++id) {
+        SetCursorForMatch(originals.back(), {SystemSlot(id), Target::Windows});
+        Check(GetCursor() == originals.back() && g_replacements[SystemSlot(id)] &&
+              !g_replacements[SystemSlot(id)]->cursor, "no rejected static templates");
+    }
+    SetCursorHook(nullptr);
+    Check(GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) == user &&
+          GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) == gdi, "no allocation at pixel cap");
     for (unsigned i = 1; i <= 65; ++i) {
         auto h = TransparentCursorFor(model.cursor, i);
         Check((h != model.cursor) == (i <= 64), "transparency pixel threshold");

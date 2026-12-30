@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.7.7
+// @version         1.7.9
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 70
+// Build: 73
 
 // ==WindhawkModReadme==
 /*
@@ -68,7 +68,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 - Excel and Firefox draw their stationary autoscroll markers separately. These markers keep their original appearance.
 - Monochrome cursors that invert the background are drawn without smoothing. They keep their original appearance below 50% transparency and are hidden at 50% or above.
 - Each mod load creates at most 128 replacement instances per process. Returning to a previously used scheme or smoothing setting reuses matching instances. When the limit is reached, cursors that need a new replacement are shown in their original form.
-- Replacement images share a budget of 4,194,304 pixels. Replacements and transparency variants together can use 512 animation frames beyond the first frame of each pointer.
+- Published replacement images share a budget of 4,194,304 pixels. Replacements and transparency variants together can use 512 animation frames beyond the first frame of each pointer.
 - Each mod load can create up to 256 transparency variants per process, with a total budget of 4.2 million pixels. Existing variants remain usable. If a needed variant cannot be created, the cursor is shown without added transparency.
 - After disabling, the application restores its pointer at its next cursor update, usually the next mouse move. Replacement cursor handles remain allocated until the process exits so that pointers still used by Windows stay valid.
 
@@ -849,6 +849,7 @@ Under **Application exclusions**, below the family switches, add one executable 
 #include <string>
 #include <string_view>
 #include <utility>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -3666,13 +3667,35 @@ HCURSOR InstanceFor(Replacement& image, HCURSOR original,
     const auto count = source.frames.size();
     if (g_instances.size() >= maxInstances || !count ||
         count - 1 > kMaxExtraFrames - g_extraFrames) return nullptr;
-    if (image.pixels > kMaxReplacementPixels - g_replacementPixels) return nullptr;
+    if (g_replacementPixels == kMaxReplacementPixels ||
+        image.pixels > kMaxReplacementPixels - g_replacementPixels) return nullptr;
+    // Grow the bounded registry before allocating a native template. Moving a
+    // CursorInstance into reserved storage cannot allocate or throw.
+    static_assert(std::is_nothrow_move_constructible_v<CursorInstance>);
+    if (g_instances.empty()) g_instances.reserve(maxInstances);
     // Never retain an extra native ANI template. CopyImage would flatten it.
     HCURSOR cursor = nullptr;
     if (count > 1) {
         cursor = MakeReplacement(source, mapping, image.smooth);
-    } else if (image.cursor) {
+    } else {
+        // Defer static templates until after cache lookup and admission. Keep
+        // only templates which have yielded a published instance.
+        if (!image.cursor) {
+            image.cursor = MakeReplacement(source, mapping, image.smooth);
+            if (!image.cursor) return nullptr;
+            image.pixels = OutputPixels(image.cursor, 1);
+            if (!image.pixels || image.pixels > kMaxReplacementPixels - g_replacementPixels) {
+                DestroyCursor(image.cursor);
+                image.cursor = nullptr;
+                return nullptr;
+            }
+        }
         cursor = static_cast<HCURSOR>(CopyImage(image.cursor, IMAGE_CURSOR, 0, 0, 0));
+        if (!cursor) {
+            DestroyCursor(image.cursor);
+            image.cursor = nullptr;
+            return nullptr;
+        }
     }
     if (cursor) {
         try {
@@ -3776,9 +3799,7 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match, size_t assigned = k
                     image.reset();
                 }
                 if (!image) {
-                    const auto model = source.frames.size() == 1
-                        ? MakeReplacement(source, mapping, smooth) : nullptr;
-                    image = Replacement{model, smooth, ++g_nextGeneration};
+                    image = Replacement{nullptr, smooth, ++g_nextGeneration};
                 }
                 if (HCURSOR instance = InstanceFor(*image, cursor, source, mapping)) {
                     display = instance;
