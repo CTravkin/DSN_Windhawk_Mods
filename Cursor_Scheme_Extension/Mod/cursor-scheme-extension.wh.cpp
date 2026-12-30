@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.12.1
+// @version         1.12.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 87
+// Build: 88
 
 // ==WindhawkModReadme==
 /*
@@ -5007,8 +5007,11 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match, size_t assigned = k
 
         std::unique_lock lock(g_mutex);
         HCURSOR display = cursor;
-        const bool excludedHost = hostWindow && !g_excludedApplications.empty() &&
-                                  IsExcludedHostWindow(hostWindow);
+        // The first exclusion can arrive between the fast check and this
+        // lock. Skip both effects for this event if we skipped the lookup.
+        // A lookup that ran but found no window still permits substitution.
+        const bool excludedHost = !g_excludedApplications.empty() &&
+                                  (!checkHost || IsExcludedHostWindow(hostWindow));
         const auto slot = SelectSlot(match, excludedHost, assigned);
         if (!g_stopping && hostReady && slot != kUnknownSlot) {
             const auto& mapping = kMappings[slot];

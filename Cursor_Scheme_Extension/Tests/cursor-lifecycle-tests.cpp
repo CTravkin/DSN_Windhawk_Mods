@@ -2284,6 +2284,35 @@ void PointerRoles() {
           "preserve slant in both orientations");
 }
 
+void FirstExclusion() {
+    // Reproduce the state at lock acquisition when the pre-lock observation
+    // of g_hasExclusions was false and UpdateSettings just filled the list.
+    auto original = Fixture(0xff123456);
+    const CursorMatch match{SelectionSlot(4), Target::Chromium};
+    simulateHostLookup = true;
+    simulatedWindowAtPointer = AppWindow();
+    g_excludedApplications = {L"new-host.exe"};
+    for (bool fade : {false, true}) {
+        g_hasExclusions = false;
+        g_pointerTransparency = {fade, 50, 50, ~0u};
+        g_transparencyGroups = fade ? ~0u : 0;
+        g_activeTransparencyStep = 128;
+        g_transparencyMessage = WM_APP + 4;
+        SetCursorForMatch(original, match);
+        Check(GetCursor() == original, "first exclusion blocks both effects during publication");
+        g_hasExclusions = true;
+        SetCursorForMatch(original, match);
+        Check(GetCursor() != original && !!FindTransparencyVariant(GetCursor()) == fade,
+              "allowed window recovers on the next event");
+    }
+    DestroyWindow(simulatedWindowAtPointer);
+    simulatedWindowAtPointer = nullptr;
+    simulateHostLookup = false;
+    SetCursorHook(nullptr);
+    Finish();
+    DestroyCursor(original);
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -2392,6 +2421,7 @@ int main(int argc, char** argv) {
     else if (test == "extra-actions") ExtraActions();
     else if (test == "sheet-actions") SheetActions();
     else if (test == "pointer-roles") PointerRoles();
+    else if (test == "first-exclusion") FirstExclusion();
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);
