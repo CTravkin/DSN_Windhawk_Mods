@@ -14,7 +14,12 @@
 #   .\build.ps1 -Shell      bundle + test\desktops_in_shell.exe/.dll, which try
 #                           Win+Tab in the shell itself
 param([switch]$Bundle, [switch]$Harness, [switch]$Check, [switch]$Shell, [string]$Python = 'python')
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = 'Stop'
+# Failure to start a tool leaves LASTEXITCODE unchanged in an existing session.
+trap {
+    Write-Error -ErrorRecord $_ -ErrorAction Continue
+    exit 1
+}
 if (-not $Bundle -and -not $Harness -and -not $Check -and -not $Shell) { $Harness = $true }
 
 $root = $PSScriptRoot
