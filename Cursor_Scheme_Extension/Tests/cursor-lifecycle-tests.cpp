@@ -1903,6 +1903,61 @@ void SourceFilters() {
     Finish();
 }
 
+void Recognition() {
+    HMODULE ole = LoadLibraryW(L"ole32.dll");
+    auto a = LoadCursorW(ole, MAKEINTRESOURCEW(2));
+    auto b = LoadCursorW(ole, MAKEINTRESOURCEW(5));
+    const auto first = ReadResourceSlot(a, false);
+    const auto second = ReadResourceSlot(b, false);
+    Check(a && b && first.original == a && second.original == b && first.resourceId == 2 &&
+          second.resourceId == 5 && first.slot == second.slot, "two inputs retain their identity");
+    const auto office = ReadResourceSlot(a, true);
+    Check(office.target == Target::Office && first.target == Target::Windows, "same raster, different context");
+    g_enabledTypes = 0;
+    g_enabledTargets = ~0u;
+    SetCursorWithRules(a, [](const CursorMatch& m) {
+        return m.original && m.resourceId == 2 ? OleSlot(1) : kUnknownSlot;
+    });
+    Check(GetCursor() != a && GetCursorHook() == a, "hook resolves rule with all automatic types off");
+    Check(IdentifyPointerGroup(GetCursor()) == PointerGroup::MoveAndResize,
+          "refresh classifies the original drag, not the assigned no-drop");
+    Check(OfficeShapeCandidate(L"mfc140u.dll", 30987) && OfficeShapeCandidate(L"RICHED20.dll", 107) &&
+          OfficeShapeCandidate(L"GrooveIntlResource.dll", 1) &&
+          !OfficeShapeCandidate(L"GrooveIntlResource.dll", 21) &&
+          !OfficeShapeCandidate(L"other.dll", 30987), "Office compatibility and exclusions");
+    Check(!ChromiumResourceModule(L"other.dll") && !OfficeResourceModule(L"other.dll") &&
+          !HasChromiumPanningResources(L"other.dll") && OfficeResourceModule(L"WWLIB.dll") &&
+          ChromiumResourceModule(L"chrome.dll"), "module gates for named resources");
+    SetCursorHook(a);
+    Check(GetCursor() == a, "empty rules preserve original");
+    for (auto target : {Target::Windows, Target::Office, Target::Chromium, Target::Gecko,
+                        Target::Qt, Target::Vcl, Target::Other}) {
+        CursorMatch input{kUnknownSlot, target, Gesture::None, a, 2};
+        g_enabledTargets = TargetBit(target);
+        Check(!ReplacementEnabled(input) && SelectSlot(input, false, OleSlot(1)) == OleSlot(1) &&
+              SelectSlot(input, true, OleSlot(1)) == kUnknownSlot, "assignment priority");
+        SetCursorForMatch(a, input, OleSlot(1));
+        Check(GetCursor() != a && GetCursorHook() == a, "explicit test replacement");
+        auto display = GetCursor();
+        Check(SetCursorHook(display) == a && GetCursor() == a, "no second transformation");
+        g_enabledTargets = ~TargetBit(target);
+        Check(SelectSlot(input, false, OleSlot(1)) == kUnknownSlot, "disabled known source");
+        g_processExcluded = true;
+        g_enabledTargets = TargetBit(target);
+        Check(SelectSlot(input, false, OleSlot(1)) == kUnknownSlot, "excluded rule");
+        g_processExcluded = false;
+    }
+    g_enabledTargets = ~0u;
+    g_enabledTypes = TypeBit(CursorType::DragMove);
+    CursorMatch drag{kUnknownSlot, Target::Other, Gesture::Drag};
+    Check(SelectSlot(drag, false) == OleSlot(2), "operation-neutral drag");
+    drag.slot = OleSlot(3);
+    Check(!ReplacementEnabled(drag), "explicit disabled copy cannot become move");
+    SetCursorHook(nullptr);
+    Finish();
+    FreeLibrary(ole);
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -2003,6 +2058,7 @@ int main(int argc, char** argv) {
     else if (test == "refresh") SourceRefresh();
     else if (test == "command-line") ChromiumCommandLines();
     else if (test == "sources") SourceFilters();
+    else if (test == "recognition") Recognition();
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);

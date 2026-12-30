@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.7.1
+// @version         1.7.5
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 64
+// Build: 68
 
 // ==WindhawkModReadme==
 /*
@@ -883,6 +883,9 @@ struct CursorMapping {
     CursorType type;
     unsigned eighthTurns = 0;
     bool mirror = false;
+    // Optional clean resource from the same module as the incoming cursor.
+    WORD cleanId = 0;
+    CursorType baseType = CursorType::Move;
 };
 
 constexpr WORD kFirstAutoscrollId = 32652;
@@ -1428,9 +1431,17 @@ constexpr std::array kOfficeShapes = {
 
 enum class Target { Windows, Chromium, Gecko, Qt, Office, Vcl, Other };
 
+enum class Gesture { None, Drag };
+
+// Keep the original handle (including unnamed cursors) and resource ID even
+// when no automatic slot exists. Named resources are addressable via the
+// original handle without retaining an unloaded module or heap-owned TLS.
 struct CursorMatch {
     size_t slot = kUnknownSlot;
     Target target = Target::Other;
+    Gesture gesture = Gesture::None;
+    HCURSOR original = nullptr;
+    WORD resourceId = 0;
 };
 
 std::array<CursorShape, kLastAutoscrollId - kFirstAutoscrollId + 1> g_referenceShapes;
@@ -1852,14 +1863,17 @@ size_t FindQtSplitterSlot(const CursorImage& image) {
 }
 
 BOOL CALLBACK FindChromiumPanningResource(HMODULE module, LPCWSTR, LPWSTR name, LONG_PTR data) {
-    auto& found = *reinterpret_cast<bool*>(data);
+    auto& found = *reinterpret_cast<unsigned*>(data);
     try {
         const auto image = LoadResourceImage(module, name);
         if (image) {
             const auto slot = FindFingerprintSlot(*image, kChromiumCursors);
-            if (slot != kUnknownSlot && kMappings[slot].systemId >= kFirstAutoscrollId) {
-                found = true;
-                return FALSE;
+            if (slot != kUnknownSlot) {
+                const auto id = kMappings[slot].systemId;
+                if (id >= kFirstAutoscrollId && id <= kLastAutoscrollId) {
+                    found |= 1u << (id - kFirstAutoscrollId);
+                    if (found & (found - 1)) return FALSE;
+                }
             }
         }
         return TRUE;
@@ -1871,14 +1885,44 @@ BOOL CALLBACK FindChromiumPanningResource(HMODULE module, LPCWSTR, LPWSTR name, 
 bool HasChromiumPanningResources(PCWSTR name) {
     // IdentifyCursor already caches recognition; no heap-owned TLS may outlive
     // this DLL on a host UI thread.
-    bool matches = false;
+    unsigned matches = 0;
     HMODULE module = nullptr;
     if (*name && GetModuleHandleExW(0, name, &module)) {
         EnumResourceNamesW(module, MAKEINTRESOURCEW(12), FindChromiumPanningResource,
                            reinterpret_cast<LONG_PTR>(&matches));
         FreeLibrary(module);
     }
-    return matches;
+    return (matches & (matches - 1)) != 0;
+}
+
+bool OfficeResourceModule(PCWSTR path) {
+    constexpr PCWSTR names[] = {
+        L"EXCEL.EXE", L"excelcnv.exe", L"GRAPH.EXE", L"WWLIB.DLL", L"VISLIB.DLL", L"OART.DLL",
+        L"PPINTL.DLL", L"MSACCESS.EXE", L"MSQRY32.EXE", L"MSORES.DLL", L"OUTLLIBR.COMMON.DLL",
+        L"WINPROJ.EXE", L"ONINTL.DLL", L"VBE7.DLL", L"VBEUIRES.DLL", L"VVIEWER.DLL",
+        L"VVIEWRES.DLL", L"CMAX20.DLL", L"IETAG.DLL", L"MERES.DLL", L"MSCOMCTL.OCX",
+        L"MSO99LRES.DLL", L"ORGCHART.EXE", L"SGRES.DLL", L"STSLIST.DLL", L"mso20win32client.dll",
+    };
+    for (auto name : names) if (HasModuleName(path, name)) return true;
+    return false;
+}
+
+bool OfficeShapeCandidate(PCWSTR path, WORD id) {
+    if (!*path || OfficeResourceModule(path)) return true;
+    if (HasModuleName(path, L"GrooveIntlResource.dll")) return id == 1 || id == 20;
+    if (HasModuleName(path, L"riched20.dll")) {
+        return id == 107 || id == 108 || (id >= 112 && id <= 122);
+    }
+    if (HasModuleName(path, L"mfc140.dll") || HasModuleName(path, L"mfc140u.dll")) {
+        return id == 16919 || id == 30983 || id == 30984 || id == 30987 ||
+               (id >= 30998 && id <= 31008);
+    }
+    return false;
+}
+
+bool ChromiumResourceModule(PCWSTR path) {
+    return HasModuleName(path, L"chrome.dll") || HasModuleName(path, L"msedge.dll") ||
+           HasModuleName(path, L"libcef.dll") || HasModuleName(path, L"browser.dll");
 }
 
 // The same high resource IDs are also used by unrelated frameworks.
@@ -1895,7 +1939,7 @@ CursorMatch VclResource(PCWSTR module, WORD id) {
     }
 }
 
-CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
+CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     ICONINFOEXW info{sizeof(info)};
     if (!GetIconInfoExW(cursor, &info)) {
         return {};
@@ -1910,6 +1954,7 @@ CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
     if (info.fIcon) {
         return {};
     }
+    resourceId = info.wResID;
     if (HasModuleName(info.szModName, L"USER32") ||
         HasModuleName(info.szModName, L"user32.dll")) {
         // Native move and resize handles already use the active Windows scheme.
@@ -1927,6 +1972,12 @@ CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
     const auto vcl = VclResource(info.szModName, info.wResID);
     if (vcl.target == Target::Vcl) return vcl;
     const bool named = *info.szModName;
+    const auto fallback = [&]() -> CursorMatch {
+        if (HasModuleName(info.szModName, L"xul.dll")) return {kUnknownSlot, Target::Gecko};
+        if (ChromiumResourceModule(info.szModName)) return {kUnknownSlot, Target::Chromium};
+        if (OfficeResourceModule(info.szModName)) return {kUnknownSlot, Target::Office};
+        return {};
+    };
     const bool gecko = HasModuleName(info.szModName, L"xul.dll");
     const size_t geckoSlot = gecko ? ResourceSlot(info.wResID, kGeckoResources) : kUnknownSlot;
     if (gecko && geckoSlot == kUnknownSlot) {
@@ -1959,14 +2010,16 @@ CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
             }
         }
         if (chromiumSlot != kUnknownSlot &&
-            (!office || HasChromiumPanningResources(info.szModName))) {
+            ((!office && ChromiumResourceModule(info.szModName)) ||
+             HasChromiumPanningResources(info.szModName))) {
             return {chromiumSlot, Target::Chromium};
         }
-        if (office) {
+        if (office && OfficeShapeCandidate(info.szModName, info.wResID)) {
             const auto slot = FindFingerprintSlot(image, kOfficeResizeCursors);
-            return {slot != kUnknownSlot ? slot : FindOfficeSlot(MakeShape(image)), Target::Office};
+            const auto found = slot != kUnknownSlot ? slot : FindOfficeSlot(MakeShape(image));
+            if (found != kUnknownSlot) return {found, Target::Office};
         }
-        return {};
+        return fallback();
     };
     const auto image = ReadCursorBitmaps(cursor, bitmaps, false, kShapeSize * 2);
     if (image) {
@@ -1982,7 +2035,7 @@ CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
     HMODULE module = nullptr;
     if (!named || (!info.wResID && !*name) ||
         !GetModuleHandleExW(0, info.szModName, &module)) {
-        return {};
+        return fallback();
     }
 
     std::optional<CursorImage> resource;
@@ -1993,7 +2046,15 @@ CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
         throw;
     }
     FreeLibrary(module);
-    return resource ? findSlot(*resource) : CursorMatch{};
+    return resource ? findSlot(*resource) : fallback();
+}
+
+CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
+    WORD id = 0;
+    auto match = ClassifyCursor(cursor, office, id);
+    match.original = cursor;
+    match.resourceId = id;
+    return match;
 }
 
 CursorMatch IdentifyCursor(HCURSOR cursor) {
@@ -2943,13 +3004,20 @@ HWND FindCursorWindow(DWORD threadId, HWND atPointer) {
     // may have embedded children in several unrelated top-level windows.
     const HWND root = GetAncestor(atPointer, GA_ROOT);
     if (!root) return nullptr;
+    thread_local HWND previousChild;
     thread_local HWND previousRoot;
+    if (previousRoot == root && previousChild &&
+        GetWindowThreadProcessId(previousChild, nullptr) == threadId &&
+        GetAncestor(previousChild, GA_ROOT) == root) {
+        return previousChild;
+    }
     thread_local ULONGLONG retryAfter;
     const auto now = GetTickCount64();
     if (previousRoot == root && now < retryAfter) return nullptr;
     ChildWindowSearch search{threadId};
     EnumChildWindows(root, FindOwnedChild, reinterpret_cast<LPARAM>(&search));
     previousRoot = root;
+    previousChild = search.window;
     retryAfter = search.window ? 0 : now + 250;
     return search.window;
 }
@@ -3049,10 +3117,23 @@ bool IsExcludedHostWindow(HWND window) {
     return IsExcluded(host.path, g_excludedApplications);
 }
 
+// Callers may supply a resolved rule without changing the recognized input.
+// The current release has no user-defined rules.
+size_t SelectSlot(CursorMatch match, bool excludedHost, size_t assigned = kUnknownSlot) {
+    if (excludedHost || g_processExcluded.load(std::memory_order_acquire) ||
+        !(g_enabledTargets.load(std::memory_order_acquire) & TargetBit(match.target))) {
+        return kUnknownSlot;
+    }
+    if (assigned < kMappings.size()) return assigned;
+    const auto automatic = match.slot == kUnknownSlot && match.gesture == Gesture::Drag
+        ? OleSlot(2) : match.slot;
+    return automatic < kMappings.size() &&
+        (g_enabledTypes.load(std::memory_order_acquire) & TypeBit(kMappings[automatic].type))
+        ? automatic : kUnknownSlot;
+}
+
 bool ReplacementEnabled(CursorMatch match) {
-    return match.slot != kUnknownSlot && !g_processExcluded.load(std::memory_order_acquire) &&
-           (g_enabledTargets.load(std::memory_order_acquire) & TargetBit(match.target)) &&
-           (g_enabledTypes.load(std::memory_order_acquire) & TypeBit(kMappings[match.slot].type));
+    return SelectSlot(match, false) != kUnknownSlot;
 }
 
 const TransparencyVariant* FindTransparencyVariant(HCURSOR cursor) {
@@ -3113,6 +3194,7 @@ SystemPointerGroupCacheEntry* FindSystemPointerGroup(HCURSOR cursor) {
 }
 
 std::optional<PointerGroup> KnownPointerGroup(HCURSOR cursor, CursorMatch match) {
+    if (match.gesture == Gesture::Drag && match.slot == kUnknownSlot) return PointerGroup::MoveAndResize;
     if (match.slot != kUnknownSlot) {
         return PointerGroupForType(kMappings[match.slot].type);
     }
@@ -3145,11 +3227,7 @@ PointerGroup PointerGroupForCursor(HCURSOR cursor, CursorMatch match) {
 PointerGroup IdentifyPointerGroup(HCURSOR cursor) {
     {
         std::lock_guard lock(g_mutex);
-        for (const auto& instance : g_instances) {
-            if (instance.cursor == cursor) {
-                return PointerGroupForType(kMappings[instance.slot].type);
-            }
-        }
+        cursor = LogicalCursor(cursor);
     }
     return PointerGroupForCursor(cursor, IdentifyCursor(cursor));
 }
@@ -3593,9 +3671,9 @@ HCURSOR WINAPI GetCursorHook() {
     return LogicalCursor(g_getCursorOriginal());
 }
 
-HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
+HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match, size_t assigned = kUnknownSlot) {
     try {
-        const bool enabled = ReplacementEnabled(match);
+        const bool enabled = SelectSlot(match, false, assigned) != kUnknownSlot;
         const auto observedStep = ObservedPointerTransparencyStep();
         const auto groups = g_transparencyGroups.load();
         const bool hasTransparency = cursor && g_transparencyMessage && groups && !g_processExcluded.load() &&
@@ -3635,32 +3713,31 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
         HCURSOR display = cursor;
         const bool excludedHost = hostWindow && !g_excludedApplications.empty() &&
                                   IsExcludedHostWindow(hostWindow);
-        if (!g_stopping && ReplacementEnabled(match) && hostReady) {
-            if (!excludedHost) {
-                const auto& mapping = kMappings[match.slot];
-                const size_t role = static_cast<size_t>(mapping.role);
-                CheckCursorSettings();
-                if ((!g_needsRefresh[role] && g_sources[role] &&
-                     GetTickCount64() < g_nextSourceProbe[role]) ||
-                    RefreshSource(mapping.role)) {
-                    const auto& source = *g_sources[role];
-                    const bool smooth = (g_smoothingTypes & TypeBit(mapping.type)) != 0;
-                    auto& image = g_replacements[match.slot];
-                    if (image && image->smooth != smooth) {
-                        if (image->cursor) {
-                            g_retired.push_back(image->cursor);
-                        }
-                        image.reset();
-                    }
-                    if (!image) {
-                        image = Replacement{MakeReplacement(source, mapping, smooth),
-                                            smooth, ++g_nextGeneration};
-                    }
+        const auto slot = SelectSlot(match, excludedHost, assigned);
+        if (!g_stopping && hostReady && slot != kUnknownSlot) {
+            const auto& mapping = kMappings[slot];
+            const size_t role = static_cast<size_t>(mapping.role);
+            CheckCursorSettings();
+            if ((!g_needsRefresh[role] && g_sources[role] &&
+                 GetTickCount64() < g_nextSourceProbe[role]) ||
+                RefreshSource(mapping.role)) {
+                const auto& source = *g_sources[role];
+                const bool smooth = (g_smoothingTypes & TypeBit(mapping.type)) != 0;
+                auto& image = g_replacements[slot];
+                if (image && image->smooth != smooth) {
                     if (image->cursor) {
-                        if (HCURSOR instance = InstanceFor(*image, cursor, source, mapping)) {
-                            display = instance;
-                            g_hasInstances.store(true);
-                        }
+                        g_retired.push_back(image->cursor);
+                    }
+                    image.reset();
+                }
+                if (!image) {
+                    image = Replacement{MakeReplacement(source, mapping, smooth),
+                                        smooth, ++g_nextGeneration};
+                }
+                if (image->cursor) {
+                    if (HCURSOR instance = InstanceFor(*image, cursor, source, mapping)) {
+                        display = instance;
+                        g_hasInstances.store(true);
                     }
                 }
             }
@@ -3691,7 +3768,8 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match) {
     }
 }
 
-HCURSOR WINAPI SetCursorHook(HCURSOR cursor) {
+using RuleLookup = size_t (*)(const CursorMatch&);
+HCURSOR SetCursorWithRules(HCURSOR cursor, RuleLookup lookup) {
     try {
         // Also accept handles obtained through a visual snapshot API.
         if (g_hasInstances.load() || g_hasTransparencyVariants.load()) {
@@ -3699,15 +3777,21 @@ HCURSOR WINAPI SetCursorHook(HCURSOR cursor) {
             cursor = LogicalCursor(cursor);
         }
         const bool hasReplacements = g_enabledTargets.load(std::memory_order_acquire) &&
-                                     g_enabledTypes.load(std::memory_order_acquire);
-        const bool shouldIdentify = !g_processExcluded.load(std::memory_order_acquire) &&
+                                     (lookup || g_enabledTypes.load(std::memory_order_acquire));
+        const bool shouldIdentify = cursor && !g_processExcluded.load(std::memory_order_acquire) &&
             (hasReplacements || (g_transparencyMessage && g_transparencyGroups.load() &&
              ObservedPointerTransparencyStep().value_or(g_activeTransparencyStep.load())));
         const auto match = shouldIdentify ? IdentifyCursor(cursor) : CursorMatch{};
-        return SetCursorForMatch(cursor, match);
+        const auto assigned = lookup && shouldIdentify &&
+            (g_enabledTargets.load() & TargetBit(match.target)) ? lookup(match) : kUnknownSlot;
+        return SetCursorForMatch(cursor, match, assigned);
     } catch (...) {
         return g_setCursorOriginal(cursor);
     }
+}
+
+HCURSOR WINAPI SetCursorHook(HCURSOR cursor) {
+    return SetCursorWithRules(cursor, nullptr);
 }
 
 PointerTransparencySettings ReadPointerTransparencySettings() {
