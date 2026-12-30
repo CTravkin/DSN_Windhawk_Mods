@@ -4,7 +4,7 @@
 
 DSN Windhawk Mods — набор модов Windhawk для Windows. Каждый мод можно установить отдельно.
 
-## Моды
+## Компоненты
 
 | Мод | ID Windhawk | Описание |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ DSN Windhawk Mods — набор модов Windhawk для Windows. Кажды�
 | [Modern Run Dialog UI](Modern_Run_Dialog_UI/README.ru.md) | `modern-run-dialog-ui` | Заменяет окно «Выполнить» (Win + R) и диалог запуска новой задачи в Диспетчере задач, добавляя темы, историю, подсказки и собственные команды |
 | [Hyprland Windows](Hyprland_Windows/README.ru.md) | `hyprland-windows` | Перемещение и изменение размера окон жестами мыши, скрытие заголовков и переключение рабочих столов |
 
-## Лицензии
+## Авторы и лицензии
 
 Основная [лицензия MIT](LICENSE) распространяется на собственные моды DSN.
 
