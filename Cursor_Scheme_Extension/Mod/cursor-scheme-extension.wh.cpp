@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.9.4
+// @version         1.10.3
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 80
+// Build: 84
 
 // ==WindhawkModReadme==
 /*
@@ -53,6 +53,9 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 When updating from 1.6.6 or earlier, enable **Background** if the previous indicator used a square or circle. Local installations can migrate the setting before compilation with [Migrate-Settings.ps1](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Cursor_Scheme_Extension/Tools/Migrate-Settings.ps1).
 
 ### Additional features
+
+- **Office actions** include rotation, object anchors and Format Painter on an arrow, text pointer or crosshair. With cell selection disabled, Excel’s own crosshair is used when available.
+- **Windows actions** include the context menu, help or prohibition beside a hand, and the compact disc pointer.
 
 - **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during supported drag operations. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
 - **Indicator colors** follow the pointer’s accent, main color and outline by default. Each color field accepts `auto`, `cursor` (main color), `cursorAccent` (pointer accent), `outline` (pointer outline), `accent` (Windows accent), `highlight` (Windows selection color) or `#RRGGBB`. A low-contrast standalone outline is adjusted even for custom colors. An explicit frame color on a circle is preserved.
@@ -420,6 +423,97 @@ Under **Application exclusions**, below the family switches, add one executable 
       $description:de-DE: "Diagonaler Pfeil, wenn beim Ziehen eine Verknüpfung zum Objekt erstellt wird"
       $description:pt-BR: "Seta diagonal quando um vínculo para o objeto é criado ao arrastá-lo"
       $description:zh-CN: "拖动对象以创建链接时显示的斜箭头"
+    - rotate: true
+      $name: "Rotation"
+      $name:ru-RU: "Поворот"
+      $name:es-ES: "Giro"
+      $name:de-DE: "Drehung"
+      $name:pt-BR: "Rotação"
+      $name:zh-CN: "旋转"
+      $description: "Circular arrow on hover and a double arrow while rotating"
+      $description:ru-RU: "Круговая стрелка при наведении и двойная при повороте"
+      $description:es-ES: "Flecha circular al señalar y doble al girar"
+      $description:de-DE: "Kreispfeil beim Zeigen und Doppelpfeil beim Drehen"
+      $description:pt-BR: "Seta circular ao apontar e dupla ao girar"
+      $description:zh-CN: "悬停时显示环形箭头，旋转时显示双箭头"
+    - formatPainter: true
+      $name: "Format Painter"
+      $name:ru-RU: "Формат по образцу"
+      $name:es-ES: "Copiar formato"
+      $name:de-DE: "Format übertragen"
+      $name:pt-BR: "Pincel de Formatação"
+      $name:zh-CN: "格式刷"
+      $description: "Brush when copying formatting between text, cells or objects"
+      $description:ru-RU: "Кисть при переносе форматирования текста, ячеек и объектов"
+      $description:es-ES: "Pincel al copiar el formato de texto, celdas y objetos"
+      $description:de-DE: "Pinsel beim Übertragen der Formatierung von Text, Zellen und Objekten"
+      $description:pt-BR: "Pincel ao copiar a formatação de texto, células e objetos"
+      $description:zh-CN: "复制文本、单元格或对象格式时显示画笔"
+    - contextMenu: true
+      $name: "Context menu"
+      $name:ru-RU: "Контекстное меню"
+      $name:es-ES: "Menú contextual"
+      $name:de-DE: "Kontextmenü"
+      $name:pt-BR: "Menu de contexto"
+      $name:zh-CN: "上下文菜单"
+      $description: "Three bars when an application requests a context menu pointer"
+      $description:ru-RU: "Три полосы при вызове указателя контекстного меню приложением"
+      $description:es-ES: "Tres barras cuando una aplicación solicita el puntero de menú contextual"
+      $description:de-DE: "Drei Balken beim Kontextmenüzeiger einer Anwendung"
+      $description:pt-BR: "Três barras quando o aplicativo solicita o ponteiro de menu de contexto"
+      $description:zh-CN: "应用请求上下文菜单指针时显示三条横线"
+    - handHelp: true
+      $name: "Help"
+      $name:ru-RU: "Справка"
+      $name:es-ES: "Ayuda"
+      $name:de-DE: "Hilfe"
+      $name:pt-BR: "Ajuda"
+      $name:zh-CN: "帮助"
+      $description: "Question mark beside the hand pointer"
+      $description:ru-RU: "Вопросительный знак рядом с указателем в виде руки"
+      $description:es-ES: "Signo de interrogación junto al puntero de mano"
+      $description:de-DE: "Fragezeichen neben dem Handzeiger"
+      $description:pt-BR: "Ponto de interrogação ao lado do ponteiro de mão"
+      $description:zh-CN: "手形指针旁显示问号"
+    - handBlocked: true
+      $name: "Action unavailable"
+      $name:ru-RU: "Действие запрещено"
+      $name:es-ES: "Acción no permitida"
+      $name:de-DE: "Aktion nicht zulässig"
+      $name:pt-BR: "Ação não permitida"
+      $name:zh-CN: "禁止操作"
+      $description: "Prohibition symbol beside the hand pointer"
+      $description:ru-RU: "Знак запрета рядом с указателем в виде руки"
+      $description:es-ES: "Símbolo de prohibición junto al puntero de mano"
+      $description:de-DE: "Verbotszeichen neben dem Handzeiger"
+      $description:pt-BR: "Símbolo de proibição ao lado do ponteiro de mão"
+      $description:zh-CN: "手形指针旁显示禁止符号"
+    - anchor: true
+      $name: "Object anchor"
+      $name:ru-RU: "Привязка объекта"
+      $name:es-ES: "Ancla de objeto"
+      $name:de-DE: "Objektanker"
+      $name:pt-BR: "Âncora de objeto"
+      $name:zh-CN: "对象锚点"
+      $description: "Anchor when moving an object anchor to another paragraph"
+      $description:ru-RU: "Якорь при переносе привязки объекта к другому абзацу"
+      $description:es-ES: "Ancla al vincular un objeto a otro párrafo"
+      $description:de-DE: "Anker beim Verschieben einer Objektverankerung in einen anderen Absatz"
+      $description:pt-BR: "Âncora ao mover o vínculo de um objeto para outro parágrafo"
+      $description:zh-CN: "将对象锚点移到其他段落时显示锚点"
+    - disc: true
+      $name: "Compact disc"
+      $name:ru-RU: "Компакт-диск"
+      $name:es-ES: "Disco compacto"
+      $name:de-DE: "CD"
+      $name:pt-BR: "Disco compacto"
+      $name:zh-CN: "光盘"
+      $description: "Disc when accessing optical media"
+      $description:ru-RU: "Круглый диск при обращении к носителю"
+      $description:es-ES: "Disco al acceder a un medio óptico"
+      $description:de-DE: "Scheibe beim Zugriff auf optische Medien"
+      $description:pt-BR: "Disco ao acessar uma mídia óptica"
+      $description:zh-CN: "访问光学介质时显示圆盘"
     - parameters:
         - backplate: false
           $name: "Background"
@@ -576,12 +670,12 @@ Under **Application exclusions**, below the family switches, add one executable 
   $name:de-DE: "Aktionsanzeigen"
   $name:pt-BR: "Indicadores de ação"
   $name:zh-CN: "操作指示器"
-  $description: "Icons next to the current scheme’s normal pointer that show the action being performed"
-  $description:ru-RU: "Значки рядом со стандартным указателем текущей схемы, показывающие выполняемое действие"
-  $description:es-ES: "Iconos junto al puntero normal del esquema actual que indican la acción en curso"
-  $description:de-DE: "Symbole neben dem Standardzeiger des aktuellen Schemas, die die ausgeführte Aktion anzeigen"
-  $description:pt-BR: "Ícones ao lado do ponteiro padrão do esquema atual que indicam a ação em andamento"
-  $description:zh-CN: "在当前方案的常规指针旁显示表示当前操作的图标"
+  $description: "Show action icons beside or in place of the current scheme’s pointer"
+  $description:ru-RU: "Отрисовка значков действий рядом с указателем текущей схемы или вместо него"
+  $description:es-ES: "Iconos de acción junto al puntero del esquema actual o en su lugar"
+  $description:de-DE: "Aktionssymbole neben oder anstelle des Zeigers im aktuellen Schema"
+  $description:pt-BR: "Ícones de ação ao lado do ponteiro do esquema atual ou no lugar dele"
+  $description:zh-CN: "在当前方案的指针旁显示操作图标，或用图标替代指针"
 - smoothing:
     - autoscrollOrigin: true
       $name: "Autoscroll activation"
@@ -811,6 +905,7 @@ Under **Application exclusions**, below the family switches, add one executable 
 // ==/WindhawkModSettings==
 
 #include <windows.h>
+#include <psapi.h>
 #include <windhawk_utils.h>
 
 #include <algorithm>
@@ -834,7 +929,9 @@ namespace {
 
 enum class Role : size_t {
     Vertical, Horizontal, Move, Up, Arrow, Link, Cross, Text, ResizeNwse, ResizeNesw,
-    Unavailable, Indicator, WordCopy, Count,
+    Unavailable,
+    Indicator, WordCopy, TextBrush, CellBrush, HelpHand, BlockedHand, RotateHover, RotateActive,
+    Count,
 };
 
 enum class CursorType {
@@ -851,6 +948,7 @@ enum class CursorType {
     DragMove,
     DragCopy,
     DragLink,
+    Rotate, Brush, Menu, HandHelp, HandBlocked, Anchor, Disc,
 };
 
 constexpr uint32_t TypeBit(CursorType type) {
@@ -927,8 +1025,12 @@ constexpr PointerGroup PointerGroupForSystemId(WORD id) {
 
 constexpr PointerGroup PointerGroupForType(CursorType type) {
     switch (type) {
-    case CursorType::Unavailable:
+    case CursorType::Unavailable: case CursorType::HandBlocked: case CursorType::Disc:
         return PointerGroup::BusyAndUnavailable;
+    case CursorType::Rotate: case CursorType::Anchor:
+        return PointerGroup::MoveAndResize;
+    case CursorType::Menu: case CursorType::HandHelp:
+        return PointerGroup::LinksAndButtons;
     case CursorType::DragMove: case CursorType::DragCopy: case CursorType::DragLink:
         return PointerGroup::MoveAndResize;
     case CursorType::AutoscrollOrigin: case CursorType::AutoscrollArrows:
@@ -1058,6 +1160,17 @@ constexpr std::array kMappings = {
     CursorMapping{0, Role::Indicator, CursorType::DragMove},
     CursorMapping{0, Role::Indicator, CursorType::DragCopy},
     CursorMapping{0, Role::Indicator, CursorType::DragLink},
+    CursorMapping{0, Role::Indicator, CursorType::Rotate},
+    CursorMapping{0, Role::Indicator, CursorType::Brush},
+    CursorMapping{0, Role::Indicator, CursorType::Anchor},
+    CursorMapping{0, Role::Indicator, CursorType::Disc},
+    CursorMapping{0, Role::Indicator, CursorType::Menu},
+    CursorMapping{0, Role::TextBrush, CursorType::Brush},
+    CursorMapping{0, Role::CellBrush, CursorType::Brush, 0, false, 257, CursorType::Cell},
+    CursorMapping{0, Role::HelpHand, CursorType::HandHelp},
+    CursorMapping{0, Role::BlockedHand, CursorType::HandBlocked},
+    CursorMapping{0, Role::RotateHover, CursorType::Rotate},
+    CursorMapping{0, Role::RotateActive, CursorType::Rotate},
     CursorMapping{0, Role::WordCopy, CursorType::DragCopy, 0, false, 1340, CursorType::Move},
 };
 
@@ -1134,7 +1247,17 @@ constexpr std::array kOfficeResizeCursors = {
 const std::array kRoleIds = {
     IDC_SIZENS, IDC_SIZEWE, IDC_SIZEALL, IDC_UPARROW, IDC_ARROW, IDC_HAND, IDC_CROSS, IDC_IBEAM,
     IDC_SIZENWSE, IDC_SIZENESW, IDC_NO, IDC_ARROW, IDC_SIZEALL,
+    IDC_IBEAM, IDC_CROSS, IDC_HAND, IDC_HAND, IDC_ARROW, IDC_ARROW,
 };
+static_assert(kRoleIds.size() == size_t(Role::Count));
+
+constexpr bool IsComposite(Role role) {
+    return role >= Role::Indicator && role < Role::Count;
+}
+
+constexpr bool IsStandaloneRotation(Role role) {
+    return role == Role::RotateHover || role == Role::RotateActive;
+}
 constexpr size_t kRoleCount = static_cast<size_t>(Role::Count);
 constexpr size_t kUnknownSlot = kMappings.size();
 constexpr int kMaxSourceSize = 512;
@@ -1961,6 +2084,66 @@ size_t WebDragSlot(const CursorImage& image) {
     return kUnknownSlot;
 }
 
+// PowerPoint can report a resource mapping as U+0001 followed by its
+// tagged module handle. Never infer the originating DLL from the ID alone.
+bool IsPowerPointResource(std::wstring_view name) {
+    if (HasModuleName(name,L"ppintl.dll")) return true;
+    // WOW64 also returns a 16-digit string. Reject addresses that would
+    // truncate in this process instead of aliasing an unrelated mapping.
+    if ((name.size() != 17 && name.size() != 1+2*sizeof(uintptr_t)) || name.front() != 1)
+        return false;
+    uint64_t handle = 0;
+    for (auto c : name.substr(1)) {
+        handle <<= 4;
+        if (c >= L'0' && c <= L'9') handle |= c-L'0';
+        else if (c >= L'a' && c <= L'f') handle |= c-L'a'+10;
+        else if (c >= L'A' && c <= L'F') handle |= c-L'A'+10;
+        else return false;
+    }
+    if (!(handle & 3) || handle > UINTPTR_MAX) return false;
+    auto address = reinterpret_cast<void*>(uintptr_t(handle) & ~uintptr_t{3});
+    MEMORY_BASIC_INFORMATION region{};
+    if (!address || !VirtualQuery(address, &region, sizeof(region)) ||
+        region.AllocationBase != address || (region.Type != MEM_IMAGE && region.Type != MEM_MAPPED))
+        return false;
+    wchar_t path[1024];
+    const auto length = K32GetMappedFileNameW(GetCurrentProcess(),address,path,ARRAYSIZE(path));
+    return length && length < ARRAYSIZE(path) && HasModuleName({path,length},L"ppintl.dll");
+}
+
+// Exact module/resource pairs only. Office numbers recur in unrelated files.
+CursorMatch ActionResource(PCWSTR module, WORD id, bool office) {
+    if (id == 9817 && (HasModuleName(module, L"mshtml.dll") || HasModuleName(module, L"edgehtml.dll")))
+        return {MappingSlot(Role::Indicator, CursorType::Menu), Target::Windows};
+    if (id == 1002 && HasModuleName(module, L"shell32.dll"))
+        return {MappingSlot(Role::HelpHand, CursorType::HandHelp), Target::Windows};
+    if (id == 103 && HasModuleName(module, L"explorerframe.dll"))
+        return {MappingSlot(Role::BlockedHand, CursorType::HandBlocked), Target::Windows};
+    if (id == 32663 && (HasModuleName(module, L"user32.dll") || HasModuleName(module, L"USER32")))
+        return {MappingSlot(Role::Indicator, CursorType::Disc), Target::Windows};
+    if (!office) return {};
+    if (HasModuleName(module, L"wwlib.dll")) {
+        switch (id) {
+        case 1225: return {MappingSlot(Role::Indicator, CursorType::Brush), Target::Office};
+        case 1200: return {MappingSlot(Role::TextBrush, CursorType::Brush), Target::Office};
+        case 1424: return {MappingSlot(Role::Indicator, CursorType::Rotate), Target::Office};
+        case 1330: return {MappingSlot(Role::Indicator, CursorType::Anchor), Target::Office};
+        }
+    }
+    if (id == 3868 && IsPowerPointResource(module))
+        return {MappingSlot(Role::Indicator, CursorType::Brush), Target::Office};
+    if (id == 290 && HasModuleName(module, L"excel.exe"))
+        return {MappingSlot(Role::CellBrush, CursorType::Brush), Target::Office};
+    if (HasModuleName(module, L"oart.dll")) {
+        switch (id) {
+        case 2031: return {MappingSlot(Role::Indicator, CursorType::Rotate), Target::Office};
+        case 2032: return {MappingSlot(Role::RotateHover, CursorType::Rotate), Target::Office};
+        case 2030: return {MappingSlot(Role::RotateActive, CursorType::Rotate), Target::Office};
+        }
+    }
+    return {};
+}
+
 CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     ICONINFOEXW info{sizeof(info)};
     if (!GetIconInfoExW(cursor, &info)) {
@@ -1977,6 +2160,11 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
         return {};
     }
     resourceId = info.wResID;
+    const auto action = ActionResource(info.szModName, resourceId, office);
+    if (action.slot != kUnknownSlot) return action;
+    // A scheme file can erase the USER32 name. Compare only the system handle.
+    if (!resourceId && cursor == LoadCursorW(nullptr, MAKEINTRESOURCEW(32663)))
+        return {MappingSlot(Role::Indicator, CursorType::Disc), Target::Windows};
     if (HasModuleName(info.szModName, L"USER32") ||
         HasModuleName(info.szModName, L"user32.dll")) {
         // Native move and resize handles already use the active Windows scheme.
@@ -2727,9 +2915,84 @@ double Segment(double x, double y, double a, double b, double c, double d) {
     return std::hypot(x-t*u, y-t*v);
 }
 
+struct RotationGlyph {
+    static constexpr double tipX = 4.75, tipY = -1, center = (tipX-tipY)*.5;
+    const double radius = center*std::sqrt(2.);
+    double endX = 0, endY = 0;
+
+    static double Head(double x, double y) {
+        const double u = tipX-x, v = tipY-y;
+        const double a = std::max(u,v);
+        return std::hypot(std::min(u,v), a < 0 ? a : std::max(0., a-2.5));
+    }
+
+    explicit RotationGlyph(double stroke) {
+        // Find the circular endpoint with a 1.6-unit gap to the arrowhead.
+        double lo = 0, hi = 1.5707963267948966;
+        for (int i = 0; i < 40; ++i) {
+            const double angle = (lo+hi)*.5;
+            endX = radius*std::cos(angle);
+            endY = radius*std::sin(angle);
+            if (Head(endX,endY)-2*stroke < 1.6) lo = angle;
+            else hi = angle;
+        }
+    }
+
+    double Distance(double x, double y, bool active) const {
+        auto tip = [](double u, double v) {
+            return std::min(Head(u,v), Segment(u,v,center,-center,tipX,tipY));
+        };
+        double d = tip(x,y);
+        if (active) d = std::min(d, tip(-x,-y));
+        if (active && x < 0) { x = -x; y = -y; }
+        const bool gap = x >= 0 && x+y > 0 && y*endX < x*endY;
+        return std::min(d, gap ? std::min(std::hypot(x-endX,y-endY), std::hypot(x-center,y+center))
+                               : std::abs(std::hypot(x,y)-radius));
+    }
+};
+
+double HelpGlyph(double x, double y, double s) {
+    constexpr double q = .7071067811865475, r = 2.5;
+    const double end = 5-1.2-2*s;
+    // At intermediate scales rounding can consume the whole straight stem.
+    // Shorten the fillet just enough to retain the 1.2-unit gap above the dot.
+    const double fillet = std::clamp(end/(1/q-1)-r, 0., 1.);
+    const double start = std::min(end, (r+fillet)*(1/q-1));
+    double d = std::min(std::hypot(x,y-5), std::hypot(x,y-std::clamp(y,start,end)));
+    const double b = y+r;
+    if (b <= 0 || (x >= 0 && b <= x)) {
+        d = std::min(d, std::abs(std::hypot(x,b)-r));
+    } else {
+        d = std::min(d, std::hypot(x+r,b));
+    }
+    d = std::min(d, Segment(x,y,r*q,r*q-r,fillet*(1-q),start-fillet*q));
+    if (x <= fillet && y <= start && x-fillet <= y-start)
+        d = std::min(d, std::abs(std::hypot(x-fillet,y-start)-fillet));
+    return d-s;
+}
+
 // Signed distances in the 16-unit glyph grid. End caps are half the actual
 // rounded stroke width. Neither the grid nor the stroke depends on the plate.
 double IndicatorGlyph(CursorType action, double x, double y, double stroke) {
+    const double a = std::abs(x), b = std::abs(y);
+    switch (action) {
+    case CursorType::Brush: {
+        const double u = std::abs(x+y)*.7071067811865475, v = (y-x)*.7071067811865475;
+        const double bar = -.25-stroke, bristles = v-.95-1.5*stroke;
+        return std::min({Segment(u,v,0,-5.5+stroke,0,bar)-stroke,
+                         RoundBox(u,v-bar,3,stroke,v < bar ? stroke : 0),
+                         RoundBox(u,bristles,3,1.5*stroke,bristles > 0 ? stroke : 0)});
+    }
+    case CursorType::Menu: return RoundBox(x,std::min(b,std::abs(b-2*stroke-1.2)),4,stroke,stroke);
+    case CursorType::HandHelp: return HelpGlyph(x,y,stroke);
+    case CursorType::HandBlocked:
+        return std::min(std::abs(std::hypot(x,y)-5), Segment(x,y,-3.54,-3.54,3.54,3.54))-1;
+    case CursorType::Disc: return std::abs(std::hypot(x,y)-3.5)-2;
+    case CursorType::Anchor:
+        return std::min({std::abs(std::hypot(x,y+3)-(1+stroke))-stroke,
+                         RoundBox(x,y-1.5,stroke,3.5,0), Segment(a,y,0,5,4,2)-stroke});
+    default: break;
+    }
     const double corner = std::min(.8, stroke);
     if (action == CursorType::DragCopy) {
         return RoundBox(std::max(std::abs(x),std::abs(y)),
@@ -2749,12 +3012,17 @@ struct Badge {
     std::vector<uint32_t> pixels;
 };
 
-Badge RasterBadge(int grid, CursorType action, const IndicatorStyle& style) {
+Badge RasterBadge(int grid, CursorType action, const IndicatorStyle& style,
+                  Role role = Role::Indicator) {
     const bool plate = style.shape == IndicatorShape::Circle;
+    // Keep the glyph on the same pixel grid in both modes. The 27-unit
+    // circle at grid 24 has two half-covered edges on a 28-pixel canvas.
     const int size = grid + (plate ? 2*int(std::ceil(grid/16.)) : 0);
     Badge badge{size, std::vector<uint32_t>(size*size)};
     const double scale = 16. / grid;
     const double stroke = std::round(grid / 8.) * .5 * scale;
+    std::optional<RotationGlyph> rotation;
+    if (action == CursorType::Rotate) rotation.emplace(stroke);
     constexpr int samples = 4, total = samples*samples;
     for (int v = 0; v < size; ++v) {
         for (int u = 0; u < size; ++u) {
@@ -2763,11 +3031,15 @@ Badge RasterBadge(int grid, CursorType action, const IndicatorStyle& style) {
                 for (int i = 0; i < samples; ++i) {
                     const double x = (u+(i+.5)/samples-size*.5)*scale;
                     const double y = (v+(j+.5)/samples-size*.5)*scale;
-                    const double d = IndicatorGlyph(action,x,y,stroke);
+                    const double d = rotation
+                        ? rotation->Distance(x,y,role == Role::RotateActive)-stroke
+                        : IndicatorGlyph(action,x,y,stroke);
                     uint32_t color = style.icon;
                     if (d > 0) {
                         if (!plate) {
-                            if (d > .8) continue;
+                            // Leave the optical disc's 3-unit aperture open.
+                            if (d > .8 || (action == CursorType::Disc && std::hypot(x,y) < 1.5))
+                                continue;
                             color = style.border;
                         } else {
                             const double edge = std::hypot(x,y)-9;
@@ -2791,6 +3063,12 @@ Badge RasterBadge(int grid, CursorType action, const IndicatorStyle& style) {
 }
 
 enum class BaseLayout { Arrow, Hand, Centered };
+
+BaseLayout LayoutFor(Role role) {
+    if (role == Role::Indicator) return BaseLayout::Arrow;
+    if (role == Role::HelpHand || role == Role::BlockedHand) return BaseLayout::Hand;
+    return BaseLayout::Centered;
+}
 struct Span {
     int left = 10000, right = -10000;
     void include(int x) {
@@ -2999,9 +3277,21 @@ CursorSource ComposeIndicator(const CursorSource& source, CursorType action, Bas
 }
 
 HCURSOR MakeReplacement(const CursorSource& source, const CursorMapping& mapping, bool smooth) {
-    if (mapping.role == Role::Indicator || mapping.role == Role::WordCopy) {
-        auto rendered = ComposeIndicator(source, mapping.type, mapping.role == Role::Indicator
-                                            ? BaseLayout::Arrow : BaseLayout::Centered);
+    if (IsStandaloneRotation(mapping.role)) {
+        if (source.frames.empty()) return nullptr;
+        const auto& arrow = source.frames.front().image;
+        const int grid = int(std::round(.75*std::min(arrow.width,arrow.height)));
+        if (grid < 12) return nullptr;
+        auto badge = RasterBadge(grid, mapping.type, source.indicator, mapping.role);
+        CursorImage out{badge.size, badge.size, badge.size/2, badge.size/2};
+        out.color = std::move(badge.pixels);
+        out.colorHasAlpha = true;
+        out.mask.reserve(out.color.size());
+        for (auto pixel : out.color) out.mask.push_back(pixel >> 24 ? 0 : 0xffffff);
+        return MakeCursor(out);
+    }
+    if (IsComposite(mapping.role)) {
+        auto rendered = ComposeIndicator(source, mapping.type, LayoutFor(mapping.role));
         return MakeCursorSequence(rendered, [](const CursorImage& image) -> const CursorImage& {
             return image;
         });
@@ -3131,7 +3421,7 @@ bool RefreshSource(Role role, HCURSOR input = nullptr) {
     DWORD steps = 1;
     DWORD duration = 0;
     HCURSOR firstFrame = frameInfo ? frameInfo(cursor, 0, 0, &duration, &steps) : cursor;
-    const bool composite = role == Role::Indicator || role == Role::WordCopy;
+    const bool composite = IsComposite(role);
     const bool animated = !composite && firstFrame && steps > 1;
     auto& previous = g_sources[index];
     if (!g_needsRefresh[index] && animated && previous &&
@@ -3141,10 +3431,16 @@ bool RefreshSource(Role role, HCURSOR input = nullptr) {
     }
     CursorSource source;
     if (composite) {
-        if (role == Role::WordCopy) {
-            constexpr auto& mapping = kMappings[MappingSlot(Role::WordCopy, CursorType::DragCopy)];
+        if (IsStandaloneRotation(role)) {
+            auto arrow = ReadCursor(firstFrame ? firstFrame : cursor, false);
+            if (!arrow) return false;
+            source.frames.push_back({std::move(*arrow), 0});
+        } else if (role == Role::WordCopy || role == Role::CellBrush) {
+            const auto& mapping = kMappings[MappingSlot(role,
+                role == Role::WordCopy ? CursorType::DragCopy : CursorType::Brush)];
             if (!(g_enabledTypes.load() & TypeBit(mapping.baseType))) {
-                if (auto clean = CleanResource(input, L"wwlib.dll", mapping.cleanId))
+                auto module = role == Role::WordCopy ? L"wwlib.dll" : L"excel.exe";
+                if (auto clean = CleanResource(input, module, mapping.cleanId))
                     source.frames.push_back({std::move(*clean), 0});
             }
         }
@@ -3152,7 +3448,7 @@ bool RefreshSource(Role role, HCURSOR input = nullptr) {
             source = ReadCursorSource(cursor, false, firstFrame, steps, frameInfo);
         if (source.frames.empty()) return false;
         for (auto& frame : source.frames) PrepareIndicatorBase(frame.image);
-        if (role == Role::WordCopy) {
+        if (role == Role::WordCopy || role == Role::CellBrush || role == Role::TextBrush) {
             // The palette donor is independent of the base and its animation budget.
             const auto arrow = LoadCursorW(nullptr, IDC_ARROW);
             DWORD rate = 0, count = 0;
@@ -3162,7 +3458,10 @@ bool RefreshSource(Role role, HCURSOR input = nullptr) {
             source.indicator = ResolveIndicator(sample ? *sample : source.frames.front().image,
                                                 g_indicators);
         } else {
-            source.indicator = ResolveIndicator(source.frames.front().image, g_indicators);
+            auto colors = g_indicators;
+            if (role == Role::BlockedHand && colors.icon.mode == ColorMode::Auto)
+                colors.icon = {ColorMode::Custom, 0xdf0000};
+            source.indicator = ResolveIndicator(source.frames.front().image, colors);
         }
     } else {
         source = ReadCursorSource(cursor, prepareSmoothing, firstFrame, steps, frameInfo);
@@ -4614,6 +4913,13 @@ void UpdateSettings() {
         std::pair{CursorType::DragMove, L"indicators.move"},
         std::pair{CursorType::DragCopy, L"indicators.copy"},
         std::pair{CursorType::DragLink, L"indicators.link"},
+        std::pair{CursorType::Rotate, L"indicators.rotate"},
+        std::pair{CursorType::Brush, L"indicators.formatPainter"},
+        std::pair{CursorType::Menu, L"indicators.contextMenu"},
+        std::pair{CursorType::HandHelp, L"indicators.handHelp"},
+        std::pair{CursorType::HandBlocked, L"indicators.handBlocked"},
+        std::pair{CursorType::Anchor, L"indicators.anchor"},
+        std::pair{CursorType::Disc, L"indicators.disc"},
     };
     uint32_t enabledTypes = 0;
     for (const auto& [type, name] : cursorSettings) {
@@ -4635,8 +4941,7 @@ void UpdateSettings() {
     const auto indicators = ReadIndicatorSettings();
     std::lock_guard lock(g_mutex);
     g_indicators = indicators;
-    g_needsRefresh[static_cast<size_t>(Role::Indicator)] = true;
-    g_needsRefresh[static_cast<size_t>(Role::WordCopy)] = true;
+    std::fill(g_needsRefresh.begin()+size_t(Role::Indicator), g_needsRefresh.end(), true);
     const uint32_t changedSmoothing = g_smoothingTypes ^ smoothingTypes;
     if (changedSmoothing) {
         for (const auto& mapping : kMappings) {

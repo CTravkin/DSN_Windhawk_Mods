@@ -29,6 +29,9 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 
 ### Additional features
 
+- **Office actions** include rotation, object anchors and Format Painter on an arrow, text pointer or crosshair. With cell selection disabled, Excel’s own crosshair is used when available.
+- **Windows actions** include the context menu, help or prohibition beside a hand, and the compact disc pointer.
+
 - **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during supported drag operations. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
@@ -106,6 +109,8 @@ Under **Application exclusions**, below the family switches, add one executable 
 **Smoothing** has separate switches for **Autoscroll activation**, **Autoscroll arrows**, and **Selection arrows**. Autoscroll smoothing covers all eight directions.
 
 ### Action indicators
+
+In auto mode, the prohibition symbol is always red. An explicit icon color takes precedence.
 
 Supported sources include OLE, Common Controls, Chromium, Gecko, MSHTML, EdgeHTML, VCL and selected Office resources. Dragging without an explicit operation uses the Move indicator. Disabling an explicit action restores the original pointer.
 

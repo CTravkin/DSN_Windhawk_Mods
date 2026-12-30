@@ -2103,6 +2103,91 @@ void IndicatorFrames() {
           "refuse oversized animation");
 }
 
+void ExtraActions() {
+    struct Pair { PCWSTR module; WORD id; Role role; CursorType type; PointerGroup group; };
+    constexpr auto input = PointerGroup::InputAndSelection, move = PointerGroup::MoveAndResize,
+                   link = PointerGroup::LinksAndButtons, busy = PointerGroup::BusyAndUnavailable;
+    const Pair cases[] = {
+        {L"WWLIB.DLL",1225,Role::Indicator,CursorType::Brush,input},
+        {L"ppintl.dll",3868,Role::Indicator,CursorType::Brush,input},
+        {L"wwlib.dll",1200,Role::TextBrush,CursorType::Brush,input},
+        {L"excel.exe",290,Role::CellBrush,CursorType::Brush,input},
+        {L"wwlib.dll",1424,Role::Indicator,CursorType::Rotate,move},
+        {L"oart.dll",2031,Role::Indicator,CursorType::Rotate,move},
+        {L"oart.dll",2032,Role::RotateHover,CursorType::Rotate,move},
+        {L"oart.dll",2030,Role::RotateActive,CursorType::Rotate,move},
+        {L"wwlib.dll",1330,Role::Indicator,CursorType::Anchor,move},
+        {L"mshtml.dll",9817,Role::Indicator,CursorType::Menu,link},
+        {L"edgehtml.dll",9817,Role::Indicator,CursorType::Menu,link},
+        {L"shell32.dll",1002,Role::HelpHand,CursorType::HandHelp,link},
+        {L"ExplorerFrame.dll",103,Role::BlockedHand,CursorType::HandBlocked,busy},
+        {L"USER32",32663,Role::Indicator,CursorType::Disc,busy},
+    };
+    for (double grid : {16.,20.,24.,32.}) {
+        const double s = std::round(grid/8.)*8/grid;
+        const double end = 5-s-1.2;
+        Check(std::abs(HelpGlyph(0,end,s)) < 1e-6 && std::abs(HelpGlyph(0,end+1.2,s)) < 1e-6 &&
+              HelpGlyph(0,end+.6,s) > .599, "help gap after rounding");
+    }
+    Check(!IsPowerPointResource(L"\1xyz") && !IsPowerPointResource(L"\x0001" L"0000000000000002") &&
+          !IsPowerPointResource(L"other-ppintl.dll"), "reject unverified resource handles");
+    auto mapped = LoadLibraryExW(L"shell32.dll", nullptr, LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE);
+    if (mapped) {
+        wchar_t name[18]{};
+        swprintf_s(name, L"\x0001%016llx", static_cast<unsigned long long>(uintptr_t(mapped)));
+        Check(!IsPowerPointResource(name), "foreign 16-digit resource mapping");
+        FreeLibrary(mapped);
+    }
+    Check(SystemSlot(32663) == kUnknownSlot, "disc is outside autoscroll");
+    for (const auto& c : cases) {
+        auto match = ActionResource(c.module, c.id, true);
+        const bool office = c.group == input || c.group == move;
+        Check(match.slot != kUnknownSlot && match.slot == MappingSlot(c.role,c.type) &&
+              match.target == (office ? Target::Office : Target::Windows) &&
+              KnownPointerGroup(nullptr,match) == c.group, "action identity and group");
+        Check((ActionResource(c.module,c.id,false).slot == kUnknownSlot) == office &&
+              ActionResource(L"unrelated.dll",c.id,true).slot == kUnknownSlot, "require source");
+        g_enabledTypes = ~TypeBit(c.type);
+        Check(!ReplacementEnabled(match) && KnownPointerGroup(nullptr,match) == c.group, "action off");
+        g_enabledTypes = ~0u;
+        g_enabledTargets = ~TargetBit(match.target);
+        Check(!ReplacementEnabled(match), "source off");
+        g_enabledTargets = ~0u;
+        Check(RefreshSource(c.role), "fallback when no clean resource is available");
+        const auto& source = *g_sources[size_t(c.role)];
+        auto h = MakeReplacement(source,kMappings[match.slot],false);
+        Check(h && Readable(h), "native action");
+        if (h) DestroyCursor(h);
+    }
+    for (auto shape : {IndicatorShape::Circle, IndicatorShape::None}) {
+        g_indicators = {shape};
+        Check(RefreshSource(Role::BlockedHand), "resolve hand");
+        auto style = g_sources[size_t(Role::BlockedHand)]->indicator;
+        Check(style.icon == 0xdf0000 && IndicatorContrast(style.icon,
+              shape == IndicatorShape::None ? style.border : style.background) >= 3,
+              "automatic red and protective contrast");
+        auto disc = RasterBadge(16,CursorType::Disc,style);
+        Check(disc.pixels[(disc.size+1)*(disc.size/2)] ==
+              (shape == IndicatorShape::None ? 0 : 0xff000000|style.background), "disc opening");
+        auto one = RasterBadge(24,CursorType::Rotate,style,Role::RotateHover);
+        auto two = RasterBadge(24,CursorType::Rotate,style,Role::RotateActive);
+        Check(one.size == (shape == IndicatorShape::Circle ? 28 : 24) &&
+              one.pixels != two.pixels, "standalone rotation size and state");
+        for (auto role : {Role::RotateHover, Role::RotateActive}) {
+            const auto plain = RasterBadge(24, CursorType::Rotate, {IndicatorShape::None, 0xff0000}, role);
+            const auto circle = RasterBadge(24, CursorType::Rotate, {IndicatorShape::Circle, 0xff0000}, role);
+            for (int y = 0; y < plain.size; ++y)
+                for (int x = 0; x < plain.size; ++x) {
+                    const auto a = plain.pixels[y*24+x], b = circle.pixels[(y+2)*28+x+2];
+                    Check((a >> 16 & 255) == (b >> 16 & 255), "rotation ink aligned to hotspot");
+                }
+        }
+        g_indicators.icon = {ColorMode::Custom, 0x123456};
+        Check(RefreshSource(Role::BlockedHand) &&
+              g_sources[size_t(Role::BlockedHand)]->indicator.icon == 0x123456, "explicit hand color");
+    }
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -2208,6 +2293,7 @@ int main(int argc, char** argv) {
     else if (test == "cache-boundaries") CacheBoundaries();
     else if (test == "drag-sources") DragSources();
     else if (test == "indicator-frames") IndicatorFrames();
+    else if (test == "extra-actions") ExtraActions();
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);

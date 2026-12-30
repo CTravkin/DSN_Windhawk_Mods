@@ -50,9 +50,9 @@ for (const locale of locales) {
   assert.equal(JSON.stringify(settings.map(x => x.key)),
     JSON.stringify(['targets', 'cursors', 'indicators', 'smoothing', 'transparencyEnabled', 'transparency', 'extras']));
   const [, , indicators, smoothing, master, transparency, extras] = settings;
-  assert.equal(indicators.value.map(x => x.key).join(), 'move,copy,link,parameters');
-  assert(indicators.value.slice(0, 3).every(x => x.value === true && x.description));
-  const [backplate, color] = indicators.value[3].value;
+  assert.equal(indicators.value.map(x => x.key).join(), 'move,copy,link,rotate,formatPainter,contextMenu,handHelp,handBlocked,anchor,disc,parameters');
+  assert(indicators.value.slice(0, -1).every(x => x.value === true && x.description));
+  const [backplate, color] = indicators.value.at(-1).value;
   assert.equal(backplate.key, 'backplate');
   assert.equal(backplate.value, false);
   assert(backplate.description);
@@ -70,7 +70,7 @@ for (const locale of locales) {
     'cursor,cursorAccent,outline,accent,highlight,#RRGGBB', locale);
   assert(!color.description.includes('auto'));
   if (locale === 'ru-ru') {
-    assert.equal(indicators.value[3].description, 'Общие настройки внешнего вида индикаторов');
+    assert.equal(indicators.value.at(-1).description, 'Общие настройки внешнего вида индикаторов');
     assert.equal(color.value[2].name, 'Контур');
     assert.equal(legend[2], 'outline — цвет контура курсора');
     assert.equal(legend[4], 'highlight — цвет выделения Windows');
@@ -129,7 +129,7 @@ function check(items) {
 }
 check(raw);
 const engine = parser.extractInitialSettingsForEngine(source);
-assert.equal(Object.keys(engine).length, 41);
+assert.equal(Object.keys(engine).length, 48);
 assert.equal(engine['targets.other'], 1);
 assert.equal(engine['targets.vcl'], 1);
 assert.equal(engine['indicators.parameters.color.outline'], 'auto');
