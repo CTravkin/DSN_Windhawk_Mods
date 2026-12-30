@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.7.9
+// @version         1.8.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 73
+// Build: 75
 
 // ==WindhawkModReadme==
 /*
@@ -52,7 +52,7 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 
 ### Additional features
 
-- **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during standard OLE drag and drop. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
+- **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during supported drag operations. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
 - **Indicator colors** follow the pointer’s accent, main color and outline by default. Each color field accepts `auto`, `cursor` (main color), `cursorAccent` (pointer accent), `outline` (pointer outline), `accent` (Windows accent), `highlight` (Windows selection color) or `#RRGGBB`. A low-contrast standalone outline is adjusted even for custom colors. An explicit frame color on a square or circle is preserved.
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
@@ -98,7 +98,7 @@ Select a pointer scheme in Windows, then open the mod's **Settings**. **Applicat
 | Chromium | Chrome, Edge, Electron, and compatible embedded browsers |
 | Gecko | Firefox and compatible apps: cell selection, resizing, and vertical text |
 | Qt | Panel splitters in applications with a Qt interface |
-| VCL | Splitters and no-drop pointers in WinSCP and AIMP |
+| VCL | Splitters, dragging and no-drop pointers in WinSCP and AIMP |
 | Other sources | Recognized pointers outside the listed sources |
 
 An app can use several sources. Source switches control replacements only. Exclusions also disable transparency.
@@ -386,12 +386,12 @@ Under **Application exclusions**, below the family switches, add one executable 
       $name:de-DE: "Verschieben"
       $name:pt-BR: "Mover"
       $name:zh-CN: "移动"
-      $description: "Arrow when changing the position of an object"
-      $description:ru-RU: "Стрелка при изменении положения объекта"
-      $description:es-ES: "Flecha al cambiar la posición de un objeto"
-      $description:de-DE: "Pfeil beim Verschieben eines Objekts"
-      $description:pt-BR: "Seta ao mudar a posição de um objeto"
-      $description:zh-CN: "移动对象时显示的箭头"
+      $description: "Arrow for moving or dragging without a specified operation"
+      $description:ru-RU: "Стрелка при перемещении и перетаскивании без указания операции"
+      $description:es-ES: "Flecha al mover o arrastrar sin una operación especificada"
+      $description:de-DE: "Pfeil beim Verschieben oder Ziehen ohne festgelegte Aktion"
+      $description:pt-BR: "Seta ao mover ou arrastar sem operação definida"
+      $description:zh-CN: "移动或未指定操作的拖动箭头"
     - copy: true
       $name: "Copy"
       $name:ru-RU: "Копирование"
@@ -856,7 +856,7 @@ namespace {
 
 enum class Role : size_t {
     Vertical, Horizontal, Move, Up, Arrow, Link, Cross, Text, ResizeNwse, ResizeNesw,
-    Unavailable, Indicator, Count,
+    Unavailable, Indicator, WordCopy, Count,
 };
 
 enum class CursorType {
@@ -1080,6 +1080,7 @@ constexpr std::array kMappings = {
     CursorMapping{0, Role::Indicator, CursorType::DragMove},
     CursorMapping{0, Role::Indicator, CursorType::DragCopy},
     CursorMapping{0, Role::Indicator, CursorType::DragLink},
+    CursorMapping{0, Role::WordCopy, CursorType::DragCopy, 0, false, 1340, CursorType::Move},
 };
 
 struct ResourceMapping {
@@ -1154,7 +1155,7 @@ constexpr std::array kOfficeResizeCursors = {
 
 const std::array kRoleIds = {
     IDC_SIZENS, IDC_SIZEWE, IDC_SIZEALL, IDC_UPARROW, IDC_ARROW, IDC_HAND, IDC_CROSS, IDC_IBEAM,
-    IDC_SIZENWSE, IDC_SIZENESW, IDC_NO, IDC_ARROW,
+    IDC_SIZENWSE, IDC_SIZENESW, IDC_NO, IDC_ARROW, IDC_SIZEALL,
 };
 constexpr size_t kRoleCount = static_cast<size_t>(Role::Count);
 constexpr size_t kUnknownSlot = kMappings.size();
@@ -1163,7 +1164,7 @@ constexpr int kMaxSourceSize = 512;
 consteval size_t OleTypeSlot(CursorType type) {
     size_t slot = kUnknownSlot;
     for (size_t i = 0; i < kMappings.size(); ++i) {
-        if (kMappings[i].type != type) continue;
+        if (kMappings[i].type != type || kMappings[i].cleanId) continue;
         if (slot != kUnknownSlot) return kUnknownSlot;
         slot = i;
     }
@@ -1183,6 +1184,15 @@ constexpr size_t OleSlot(WORD id) {
     // OLE shares one no-drop pointer and repeats move, copy and link for scrolling.
     if (id == 1) return kOleSlots[0];
     return id >= 2 && id <= 7 ? kOleSlots[1 + (id - 2) % 3] : kUnknownSlot;
+}
+
+constexpr size_t MappingSlot(Role role, CursorType type, unsigned turns = 0, bool mirror = false) {
+    for (size_t i = 0; i < kMappings.size(); ++i) {
+        const auto& entry = kMappings[i];
+        if (entry.role == role && entry.type == type &&
+            entry.eighthTurns == turns && entry.mirror == mirror) return i;
+    }
+    return kUnknownSlot;
 }
 
 constexpr size_t SystemSlot(WORD id) {
@@ -1942,11 +1952,35 @@ CursorMatch VclResource(PCWSTR module, WORD id) {
         return {};
     }
     switch (id) {
+    case 32763: case 32766: return {kUnknownSlot, Target::Vcl, Gesture::Drag};
     case 32764: return {SystemSlot(kVerticalResizeId), Target::Vcl};
     case 32765: return {SystemSlot(kHorizontalResizeId), Target::Vcl};
     case 32767: return {OleSlot(1), Target::Vcl};
     default: return {kUnknownSlot, Target::Vcl};
     }
+}
+
+size_t OfficeDragSlot(PCWSTR module, WORD id) {
+    if (id == 1360 && HasModuleName(module, L"wwlib.dll"))
+        return MappingSlot(Role::WordCopy, CursorType::DragCopy);
+    if ((id == 1020 && HasModuleName(module, L"wwlib.dll")) ||
+        (id == 269 && HasModuleName(module, L"excel.exe")) ||
+        (id == 264 && HasModuleName(module, L"graph.exe")) ||
+        (id == 10001 && HasModuleName(module, L"vislib.dll")) ||
+        (id == 2025 && HasModuleName(module, L"oart.dll"))) return OleSlot(3);
+    return kUnknownSlot;
+}
+
+// These rasters also occur in Office. Check engine provenance separately.
+size_t WebDragSlot(const CursorImage& image) {
+    if (image.width != 32 || image.height != 32 || image.hotX != 7 || image.hotY != 4)
+        return kUnknownSlot;
+    uint64_t hash = 0xcbf29ce484222325;
+    for (auto plane : {&image.mask, &image.color})
+        for (auto pixel : *plane) hash = (hash ^ pixel) * 0x100000001b3;
+    if (hash == 0x374a7669e46be5b1) return OleSlot(3);
+    if (hash == 0xe10e1764c91e4385) return OleSlot(4);
+    return kUnknownSlot;
 }
 
 CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
@@ -1976,8 +2010,19 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
         return {OleSlot(info.wResID), office ? Target::Office : Target::Windows};
     }
     if (HasModuleName(info.szModName, L"comctl32.dll")) {
+        if (info.wResID == 104 || info.wResID == 105) {
+            return {OleSlot(info.wResID == 104 ? 3 : 2), Target::Windows};
+        }
         return {ResourceSlot(info.wResID, kCommonControlsResources),
                 office ? Target::Office : Target::Windows};
+    }
+    if (HasModuleName(info.szModName, L"mshtml.dll") || HasModuleName(info.szModName, L"edgehtml.dll")) {
+        return {info.wResID == 9819 ? OleSlot(3) : info.wResID == 9820 ? OleSlot(4) : kUnknownSlot,
+                Target::Windows};
+    }
+    if (office) {
+        const auto drag = OfficeDragSlot(info.szModName, info.wResID);
+        if (drag != kUnknownSlot) return {drag, Target::Office};
     }
     const auto vcl = VclResource(info.szModName, info.wResID);
     if (vcl.target == Target::Vcl) return vcl;
@@ -1990,7 +2035,8 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     };
     const bool gecko = HasModuleName(info.szModName, L"xul.dll");
     const size_t geckoSlot = gecko ? ResourceSlot(info.wResID, kGeckoResources) : kUnknownSlot;
-    if (gecko && geckoSlot == kUnknownSlot) {
+    const bool geckoDrag = gecko && (info.wResID == 4104 || info.wResID == 4105);
+    if (gecko && !geckoDrag && geckoSlot == kUnknownSlot) {
         return {kUnknownSlot, Target::Gecko};
     }
     const bool qtCandidate = !named && bitmaps.hbmColor &&
@@ -2002,6 +2048,16 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     }
 
     const auto findSlot = [&](const CursorImage& image) -> CursorMatch {
+        if (named) {
+            const auto web = WebDragSlot(image);
+            if (geckoDrag) {
+                const auto expected = OleSlot(info.wResID == 4104 ? 3 : 4);
+                return {web == expected ? web : kUnknownSlot, Target::Gecko};
+            }
+            if (!gecko && web != kUnknownSlot &&
+                ((!office && ChromiumResourceModule(info.szModName)) ||
+                 HasChromiumPanningResources(info.szModName))) return {web, Target::Chromium};
+        }
         const auto chromiumSlot = named ? FindFingerprintSlot(image, kChromiumCursors)
                                         : kUnknownSlot;
         if (gecko) {
@@ -2844,7 +2900,7 @@ std::optional<CursorImage> DrawIndicator(const CursorImage& base, CursorType act
 }
 
 HCURSOR MakeReplacement(const CursorSource& source, const CursorMapping& mapping, bool smooth) {
-    if (mapping.role == Role::Indicator) {
+    if (mapping.role == Role::Indicator || mapping.role == Role::WordCopy) {
         if (source.frames.empty()) return nullptr;
         auto image = DrawIndicator(source.frames.front().image, mapping.type, source.indicator);
         return image ? MakeCursor(*image) : nullptr;
@@ -2923,7 +2979,30 @@ CursorSource ReadCursorSource(HCURSOR cursor, bool prepareSmoothing, HCURSOR fir
     return source;
 }
 
-bool RefreshSource(Role role) {
+std::optional<CursorImage> CleanResource(HCURSOR input, PCWSTR expectedModule, WORD id) {
+    ICONINFOEXW info{sizeof(info)};
+    if (!input || !GetIconInfoExW(input, &info)) return std::nullopt;
+    IconBitmaps bits;
+    bits.hbmMask = info.hbmMask;
+    bits.hbmColor = info.hbmColor;
+    BITMAP mask{};
+    if (!HasModuleName(info.szModName, expectedModule) ||
+        !GetObjectW(bits.hbmMask, sizeof(mask), &mask)) return std::nullopt;
+    const int width = mask.bmWidth, height = mask.bmHeight / (bits.hbmColor ? 1 : 2);
+    if (width <= 0 || height <= 0 || width > kMaxSourceSize || height > kMaxSourceSize) return std::nullopt;
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(0, info.szModName, &module)) return std::nullopt;
+    const auto cursor = static_cast<HCURSOR>(LoadImageW(module, MAKEINTRESOURCEW(id),
+                                                       IMAGE_CURSOR, width, height, 0));
+    FreeLibrary(module);
+    if (!cursor) return std::nullopt;
+    struct Release { HCURSOR h; ~Release() { DestroyCursor(h); } } release{cursor};
+    return ReadCursor(cursor, false);
+}
+
+std::array<HCURSOR, kRoleCount> g_compositeInputs{};
+
+bool RefreshSource(Role role, HCURSOR input = nullptr) {
     const size_t index = static_cast<size_t>(role);
     const bool prepareSmoothing = std::any_of(
         kMappings.begin(), kMappings.end(), [role](const CursorMapping& mapping) {
@@ -2938,7 +3017,8 @@ bool RefreshSource(Role role) {
     DWORD steps = 1;
     DWORD duration = 0;
     HCURSOR firstFrame = frameInfo ? frameInfo(cursor, 0, 0, &duration, &steps) : cursor;
-    const bool animated = role != Role::Indicator && firstFrame && steps > 1;
+    const bool composite = role == Role::Indicator || role == Role::WordCopy;
+    const bool animated = !composite && firstFrame && steps > 1;
     auto& previous = g_sources[index];
     if (!g_needsRefresh[index] && animated && previous &&
         previous->firstAnimationFrame == firstFrame) {
@@ -2946,10 +3026,18 @@ bool RefreshSource(Role role) {
         return true;
     }
     CursorSource source;
-    if (role == Role::Indicator) {
+    if (composite) {
         // Use only the first arrow frame. Never flatten an XOR cursor into opaque pixels.
         auto image = ReadCursor(firstFrame ? firstFrame : cursor, false);
         if (!image) return false;
+        if (role == Role::WordCopy) {
+            constexpr auto& mapping = kMappings[MappingSlot(Role::WordCopy, CursorType::DragCopy)];
+            if (!(g_enabledTypes.load() & TypeBit(mapping.baseType))) {
+                if (auto clean = CleanResource(input, L"wwlib.dll", mapping.cleanId)) {
+                    image = std::move(clean);
+                }
+            }
+        }
         if (!image->colorHasAlpha) {
             auto pixels = MaskToAlphaPixels(*image);
             if (!pixels.empty()) {
@@ -2961,7 +3049,12 @@ bool RefreshSource(Role role) {
             }
             image->mask.resize(image->color.size());
         }
-        source.indicator = ResolveIndicator(*image, g_indicators);
+        if (role == Role::WordCopy) {
+            if (!RefreshSource(Role::Indicator)) return false;
+            source.indicator = g_sources[size_t(Role::Indicator)]->indicator;
+        } else {
+            source.indicator = ResolveIndicator(*image, g_indicators);
+        }
         source.frames.push_back({std::move(*image), 0});
     } else {
         source = ReadCursorSource(cursor, prepareSmoothing, firstFrame, steps, frameInfo);
@@ -2980,6 +3073,7 @@ bool RefreshSource(Role role) {
         previous = std::make_shared<const CursorSource>(std::move(source));
     }
 
+    g_compositeInputs[index] = input;
     g_needsRefresh[index] = false;
     // Registry notifications refresh immediately. A bounded fallback also sees
     // SetSystemCursor changes and works when the registry watch is unavailable.
@@ -3786,9 +3880,10 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match, size_t assigned = k
             const auto& mapping = kMappings[slot];
             const size_t role = static_cast<size_t>(mapping.role);
             CheckCursorSettings();
-            if ((!g_needsRefresh[role] && g_sources[role] &&
+            const auto input = mapping.cleanId ? cursor : nullptr;
+            if ((!g_needsRefresh[role] && g_sources[role] && g_compositeInputs[role] == input &&
                  GetTickCount64() < g_nextSourceProbe[role]) ||
-                RefreshSource(mapping.role)) {
+                RefreshSource(mapping.role, input)) {
                 const auto& source = *g_sources[role];
                 const bool smooth = (g_smoothingTypes & TypeBit(mapping.type)) != 0;
                 auto& image = g_replacements[slot];
@@ -4433,6 +4528,7 @@ void UpdateSettings() {
     std::lock_guard lock(g_mutex);
     g_indicators = indicators;
     g_needsRefresh[static_cast<size_t>(Role::Indicator)] = true;
+    g_needsRefresh[static_cast<size_t>(Role::WordCopy)] = true;
     const uint32_t changedSmoothing = g_smoothingTypes ^ smoothingTypes;
     if (changedSmoothing) {
         for (const auto& mapping : kMappings) {
@@ -4531,6 +4627,7 @@ void Wh_ModUninit() {
     // queue. They contain no mod callbacks and remain valid until process exit.
     // Windhawk can unload this DLL normally; the next native SetCursor restores
     // the application's pointer without running code from an unloaded image.
+    g_compositeInputs.fill(nullptr);
     g_instances.clear();
     g_extraFrames = g_replacementPixels = 0;
     g_hasInstances.store(false);

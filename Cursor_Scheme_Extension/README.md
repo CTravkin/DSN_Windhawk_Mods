@@ -29,7 +29,7 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 
 ### Additional features
 
-- **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during standard OLE drag and drop. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
+- **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during supported drag operations. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
 - **System cursor repair** restores the active scheme’s Location Select and Person Select pointers throughout the session when Windows falls back to Aero.
@@ -96,7 +96,7 @@ Select a pointer scheme in Windows, then open the mod's **Settings** in Windhawk
 | Chromium | Chrome, Edge, Electron, and compatible embedded browsers |
 | Gecko | Firefox and compatible apps: cell selection, resizing, and vertical text |
 | Qt | Panel splitters in applications with a Qt interface |
-| VCL | Splitters and no-drop pointers in WinSCP and AIMP |
+| VCL | Splitters, dragging and no-drop pointers in WinSCP and AIMP |
 | Other sources | Recognized pointers outside the listed sources |
 
 An app can use several sources. Source switches control replacements only. Exclusions also disable transparency.
@@ -106,6 +106,8 @@ Under **Application exclusions**, below the family switches, add one executable 
 **Smoothing** has separate switches for **Autoscroll activation**, **Autoscroll arrows**, and **Selection arrows**. Autoscroll smoothing covers all eight directions.
 
 ### Action indicators
+
+Supported sources include OLE, Common Controls, Chromium, Gecko, MSHTML, EdgeHTML, VCL and selected Office resources. Dragging without an explicit operation uses the Move indicator. Disabling an explicit action restores the original pointer.
 
 Indicators scale with the cursor and share a position away from the hotspot. Indicators favor a diagonal position beside the pointer, on the side opposite the hotspot. All three shapes use the rounded square to measure spacing from the visible pointer outline. Large pointers may overlap the indicator. **Background shape** defaults to **No background**. **Square** and **Circle** enable the background color.
 

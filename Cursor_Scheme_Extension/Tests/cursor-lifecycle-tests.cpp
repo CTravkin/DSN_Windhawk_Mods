@@ -2065,6 +2065,44 @@ void CacheBoundaries() {
     for (auto h : originals) DestroyCursor(h);
 }
 
+void DragSources() {
+    for (auto name : {L"WinSCP.exe", L"AIMP.Runtime.dll"}) {
+        for (auto id : {32763, 32766}) {
+            auto m = VclResource(name, id);
+            Check(m.gesture == Gesture::Drag && SelectSlot(m, false) == OleSlot(2), "neutral VCL drag");
+            g_enabledTypes &= ~TypeBit(CursorType::DragMove);
+            Check(!ReplacementEnabled(m), "disabled move restores neutral drag");
+            g_enabledTypes = ~0u;
+        }
+    }
+    for (auto [module, id] : {std::pair{L"wwlib.dll",1020}, {L"EXCEL.EXE",269},
+                              {L"GRAPH.EXE",264}, {L"VISLIB.dll",10001}, {L"oart.dll",2025}}) {
+        Check(OfficeDragSlot(module, id) == OleSlot(3) && OfficeDragSlot(L"foreign.dll", id) == kUnknownSlot,
+              "exact Office copy pairs");
+        g_enabledTypes &= ~TypeBit(CursorType::DragCopy);
+        Check(!ReplacementEnabled({OfficeDragSlot(module, id), Target::Office}), "explicit copy off");
+        g_enabledTypes = ~0u;
+    }
+    Check(!CleanResource(nullptr, L"wwlib.dll", 1340) &&
+          !CleanResource(LoadCursorW(nullptr, IDC_ARROW), L"wwlib.dll", 1340),
+          "clean resource requires the original module");
+    const auto word = OfficeDragSlot(L"WWLIB.dll", 1360);
+    Check(word != OleSlot(3) && word < kMappings.size() && kMappings[word].cleanId == 1340 &&
+          kMappings[word].type == CursorType::DragCopy, "Word copy retains move base");
+    Check(OfficeDragSlot(L"oart.dll",2048) == kUnknownSlot &&
+          OfficeDragSlot(L"winproj.exe",1036) == kUnknownSlot &&
+          OfficeDragSlot(L"wwlib.dll",1040) == kUnknownSlot, "ordinary and unconfirmed drags");
+    for (auto target : {Target::Windows, Target::Office, Target::Chromium, Target::Gecko,
+                        Target::Qt, Target::Vcl, Target::Other}) {
+        CursorMatch input{kUnknownSlot,target,Gesture::Drag};
+        Check(SelectSlot(input,false) == OleSlot(2), "uniform drag");
+        g_enabledTargets &= ~TargetBit(target);
+        Check(!ReplacementEnabled(input), "neutral drag obeys source");
+        g_enabledTargets = ~0u;
+    }
+    Finish();
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -2168,6 +2206,7 @@ int main(int argc, char** argv) {
     else if (test == "recognition") Recognition();
     else if (test == "resource-budget") ResourceBudget();
     else if (test == "cache-boundaries") CacheBoundaries();
+    else if (test == "drag-sources") DragSources();
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);
