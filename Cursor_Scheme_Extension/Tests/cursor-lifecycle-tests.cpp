@@ -1958,6 +1958,101 @@ void Recognition() {
     FreeLibrary(ole);
 }
 
+void ResourceBudget() {
+    CursorImage image;
+    image.width = 66;
+    image.height = 65;
+    image.hotX = 2;
+    image.hotY = 5;
+    image.colorHasAlpha = true;
+    image.mask.resize(66 * 65);
+    image.color.assign(image.mask.size(), 0xff31629a);
+    auto source = std::make_shared<CursorSource>();
+    for (unsigned i = 0; i < 129; ++i) {
+        image.color[0] = 0xff000000 + i;
+        source->frames.push_back({image, 3});
+    }
+    auto slot = SystemSlot(32655);
+    const auto& mapping = kMappings[slot];
+    auto& stored = g_sources[static_cast<size_t>(mapping.role)];
+    stored = source;
+    Replacement model{MakeReplacement(*source, mapping, false), false, ++g_nextGeneration};
+    auto first = Fixture(0xff010101), second = Fixture(0xff020202);
+    Check(model.cursor && OutputPixels(model.cursor, 129) == 129 * 66 * 65, "expanded ANI size");
+    Check(TransparentCursorFor(model.cursor, 80) == model.cursor, "foreign ANI keeps input limit");
+    auto a = InstanceFor(model, first, *source, mapping);
+    auto b = InstanceFor(model, second, *source, mapping);
+    Check(a && b && a != b && LogicalCursor(a) == first && LogicalCursor(b) == second,
+          "distinct originals share frames, not handles");
+    auto va = TransparentCursorFor(a, 80), vb = TransparentCursorFor(b, 80);
+    Check(va != a && vb != b && LogicalCursor(va) == first && LogicalCursor(vb) == second,
+          "expanded owned ANI can be reread");
+    Check(g_extraFrames == kMaxExtraFrames && g_transparencyVariants.size() == 2 &&
+          g_transparencyVariants[0].source == g_transparencyVariants[1].source,
+          "equal animation sources are shared");
+    Check(TransparentCursorFor(b, 120) == b && TransparentCursorFor(a, 80) == va &&
+          InstanceFor(model, first, *source, mapping) == a, "reuse at frame budget");
+    const auto before = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+    const auto gdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    g_watchStarted = true;
+    g_needsRefresh[size_t(mapping.role)] = false;
+    g_nextSourceProbe[size_t(mapping.role)] = GetTickCount64() + 60000;
+    for (WORD id = 32656; id <= 32662; ++id) {
+        SetCursorForMatch(first, {SystemSlot(id), Target::Windows});
+        Check(GetCursor() == first && g_replacements[SystemSlot(id)] &&
+              !g_replacements[SystemSlot(id)]->cursor, "no rejected ANI templates");
+    }
+    SetCursorHook(nullptr);
+    Check(GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) == before &&
+          GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) == gdi, "no allocation at frame cap");
+    auto third = Fixture(0xff030303);
+    Check(!InstanceFor(model, third, *source, mapping), "reject a fifth 129-frame instance");
+    printf("published=%zu variants=%zu frames=%zu pixels=%zu/%zu user=%lu gdi=%lu\n",
+           g_instances.size(), g_transparencyVariants.size(), g_extraFrames,
+           g_replacementPixels, g_transparencyPixels, GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS),
+           GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS));
+    DestroyCursor(model.cursor);
+    Finish();
+    Check(!g_extraFrames && !g_replacementPixels && !g_transparencyPixels &&
+          Readable(a) && Readable(b) && Readable(va) && Readable(vb), "published handles survive unload");
+    for (auto h : {first, second, third}) DestroyCursor(h);
+}
+
+void CacheBoundaries() {
+    CursorImage image;
+    image.width = image.height = 256;
+    image.colorHasAlpha = true;
+    image.color.assign(65536, 0xff215f92);
+    image.mask.resize(65536);
+    auto src = std::make_shared<CursorSource>();
+    src->frames.push_back({image, 0});
+    const auto& mapping = kMappings[SystemSlot(32655)];
+    g_sources[size_t(mapping.role)] = src;
+    std::vector<HCURSOR> originals;
+    for (int i = 0; i < 65; ++i) originals.push_back(Fixture(0xff010101 + i));
+    Replacement model{nullptr, false, ++g_nextGeneration};
+    Check(!InstanceFor(model, originals[0], *src, mapping) && !g_replacementPixels, "failed template");
+    model.cursor = MakeCursor(image);
+    HCURSOR published = nullptr;
+    for (unsigned i = 0; i < originals.size(); ++i) {
+        auto h = InstanceFor(model, originals[i], *src, mapping);
+        if (!i) published = h;
+        Check(bool(h) == (i < 64), "pixel threshold");
+        if (h) Check(LogicalCursor(h) == originals[i], "pixel threshold identity");
+    }
+    Check(g_replacementPixels == kMaxReplacementPixels && g_instances.size() == 64 &&
+          InstanceFor(model, originals[0], *src, mapping) == published, "reuse after pixel saturation");
+    for (unsigned i = 1; i <= 65; ++i) {
+        auto h = TransparentCursorFor(model.cursor, i);
+        Check((h != model.cursor) == (i <= 64), "transparency pixel threshold");
+    }
+    Check(g_transparencyPixels == kMaxTransparencyPixels, "separate pixel limits");
+    DestroyCursor(model.cursor);
+    Finish();
+    Check(Readable(published), "published cursor survives pixel saturation and unload");
+    for (auto h : originals) DestroyCursor(h);
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -2059,6 +2154,8 @@ int main(int argc, char** argv) {
     else if (test == "command-line") ChromiumCommandLines();
     else if (test == "sources") SourceFilters();
     else if (test == "recognition") Recognition();
+    else if (test == "resource-budget") ResourceBudget();
+    else if (test == "cache-boundaries") CacheBoundaries();
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);

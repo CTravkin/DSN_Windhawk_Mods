@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.7.5
+// @version         1.7.7
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 68
+// Build: 70
 
 // ==WindhawkModReadme==
 /*
@@ -68,6 +68,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 - Excel and Firefox draw their stationary autoscroll markers separately. These markers keep their original appearance.
 - Monochrome cursors that invert the background are drawn without smoothing. They keep their original appearance below 50% transparency and are hidden at 50% or above.
 - Each mod load creates at most 128 replacement instances per process. Returning to a previously used scheme or smoothing setting reuses matching instances. When the limit is reached, cursors that need a new replacement are shown in their original form.
+- Replacement images share a budget of 4,194,304 pixels. Replacements and transparency variants together can use 512 animation frames beyond the first frame of each pointer.
 - Each mod load can create up to 256 transparency variants per process, with a total budget of 4.2 million pixels. Existing variants remain usable. If a needed variant cannot be created, the cursor is shown without added transparency.
 - After disabling, the application restores its pointer at its next cursor update, usually the next mouse move. Replacement cursor handles remain allocated until the process exits so that pointers still used by Windows stay valid.
 
@@ -905,6 +906,13 @@ constexpr unsigned kResetTransparencyStep = kTransparencySteps + 1;
 constexpr DWORD kTransparencyMessageMaxAgeMs = 250;
 constexpr unsigned kMaxTransparencyVariants = 256;
 constexpr size_t kMaxTransparencyPixels = 4 * 1024 * 1024;
+constexpr size_t kMaxReplacementPixels = 4 * 1024 * 1024;
+constexpr size_t kMaxInputAnimationPixels = 512 * 1024;
+// Four 129-step animations already cost 520 USER and 1548 GDI objects.
+// Reserve one frame per static handle and bound additional frames separately.
+constexpr size_t kMaxExtraFrames = 512;
+size_t g_extraFrames;
+size_t g_replacementPixels;
 constexpr ULONGLONG kCursorSourceProbeIntervalMs = 1000;
 constexpr size_t kRecentTransparencySources = 8;
 constexpr DWORD kTransparencyFrameMs = 10;
@@ -1296,6 +1304,7 @@ struct Replacement {
     HCURSOR cursor = nullptr;
     bool smooth = false;
     uint64_t generation = 0;
+    size_t pixels = 0;
 };
 
 struct CursorInstance {
@@ -2884,10 +2893,10 @@ void CheckCursorSettings() {
 }
 
 CursorSource ReadCursorSource(HCURSOR cursor, bool prepareSmoothing, HCURSOR firstFrame,
-                              DWORD steps, GetCursorFrameInfoFn frameInfo) {
+                              DWORD steps, GetCursorFrameInfoFn frameInfo,
+                              size_t maxPixels = kMaxInputAnimationPixels) {
     CursorSource source;
     if (firstFrame && steps > 1) {
-        constexpr size_t maxPixels = 512 * 1024;
         size_t pixels = 0;
         source.firstAnimationFrame = firstFrame;
         for (DWORD step = 0; step < steps && steps <= kMaxAnimationSteps; ++step) {
@@ -3259,7 +3268,11 @@ const std::shared_ptr<const CursorSource>& RefreshTransparencySource(HCURSOR ori
     DWORD steps = 1;
     DWORD rate = 0;
     const HCURSOR first = frameInfo ? frameInfo(original, 0, 0, &rate, &steps) : original;
-    auto image = ReadCursorSource(original, false, first, steps, frameInfo);
+    // Published composites can have a larger canvas than the input ANI.
+    const bool owned = std::any_of(g_instances.begin(), g_instances.end(),
+        [original](const auto& item) { return item.cursor == original; });
+    auto image = ReadCursorSource(original, false, first, steps, frameInfo,
+                                  owned ? kMaxTransparencyPixels : kMaxInputAnimationPixels);
     for (auto& frame : image.frames) {
         // Mask-derived pixels have binary alpha, so the same pixels also work for smoothing.
         if (!frame.image.colorHasAlpha) {
@@ -3276,7 +3289,7 @@ const std::shared_ptr<const CursorSource>& RefreshTransparencySource(HCURSOR ori
             std::array<const CursorSource*, kMaxTransparencyVariants> compared;
             auto end = compared.begin();
             for (const auto& variant : g_transparencyVariants) {
-                if (variant.original != original || variant.source.get() == previous ||
+                if (variant.source.get() == previous ||
                     std::find(compared.begin(), end, variant.source.get()) != end) {
                     continue;
                 }
@@ -3321,7 +3334,8 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
     for (const auto& frame : frames) {
         pixels += size_t(frame.image.width) * frame.image.height;
     }
-    if (g_transparencyVariants.size() >= kMaxTransparencyVariants ||
+    if (frames.empty() || frames.size() - 1 > kMaxExtraFrames - g_extraFrames ||
+        g_transparencyVariants.size() >= kMaxTransparencyVariants ||
         pixels > kMaxTransparencyPixels - g_transparencyPixels) {
         return original;
     }
@@ -3338,6 +3352,7 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
         throw;
     }
     g_transparencyPixels += pixels;
+    g_extraFrames += frames.size() - 1;
     g_hasTransparencyVariants.store(true);
     return cursor;
 }
@@ -3609,6 +3624,25 @@ LRESULT WINAPI DispatchMessageAHook(const MSG* message) {
     return HandlePointerTransparencyMessage(message) ? 0 : g_dispatchMessageAOriginal(message);
 }
 
+// Inspect the rendered dimensions, including rotation and expanded canvases.
+// Only invoked for a new native instance, never for a cached cursor.
+size_t OutputPixels(HCURSOR cursor, size_t count) {
+    auto frameInfo = count > 1 ? CursorFrameInfo() : nullptr;
+    if (!count || (count > 1 && !frameInfo)) return 0;
+    size_t total = 0;
+    for (DWORD i = 0; i < count; ++i) {
+        DWORD steps = 1, rate = 0;
+        HCURSOR frame = frameInfo ? frameInfo(cursor, 0, i, &rate, &steps) : cursor;
+        IconBitmaps bits;
+        BITMAP mask{};
+        if (!frame || steps != count || !GetIconInfo(frame, &bits) ||
+            !GetObjectW(bits.hbmMask, sizeof(mask), &mask) || mask.bmWidth <= 0 || mask.bmHeight <= 0) return 0;
+        total += size_t(mask.bmWidth) * (mask.bmHeight / (bits.hbmColor ? 1 : 2));
+        if (total > kMaxReplacementPixels) return 0;
+    }
+    return total;
+}
+
 HCURSOR InstanceFor(Replacement& image, HCURSOR original,
                     const CursorSource& source, const CursorMapping& mapping) {
     for (const auto& instance : g_instances) {
@@ -3629,17 +3663,28 @@ HCURSOR InstanceFor(Replacement& image, HCURSOR original,
     }
     // Keep a pathological application from accumulating unlimited native handles.
     constexpr size_t maxInstances = 128;
-    if (g_instances.size() >= maxInstances) {
-        return nullptr;
+    const auto count = source.frames.size();
+    if (g_instances.size() >= maxInstances || !count ||
+        count - 1 > kMaxExtraFrames - g_extraFrames) return nullptr;
+    if (image.pixels > kMaxReplacementPixels - g_replacementPixels) return nullptr;
+    // Never retain an extra native ANI template. CopyImage would flatten it.
+    HCURSOR cursor = nullptr;
+    if (count > 1) {
+        cursor = MakeReplacement(source, mapping, image.smooth);
+    } else if (image.cursor) {
+        cursor = static_cast<HCURSOR>(CopyImage(image.cursor, IMAGE_CURSOR, 0, 0, 0));
     }
-    // CopyImage flattens ANI, so animations must be instantiated from their frames.
-    const bool animated = source.frames.size() > 1;
-    const HCURSOR cursor = animated ? MakeReplacement(source, mapping, image.smooth)
-        : static_cast<HCURSOR>(CopyImage(image.cursor, IMAGE_CURSOR, 0, 0, 0));
     if (cursor) {
         try {
+            if (!image.pixels) image.pixels = OutputPixels(cursor, count);
+            if (!image.pixels || image.pixels > kMaxReplacementPixels - g_replacementPixels) {
+                DestroyCursor(cursor);
+                return nullptr;
+            }
             g_instances.push_back({cursor, original, image.generation, slot, image.smooth,
                                    g_sources[static_cast<size_t>(mapping.role)]});
+            g_replacementPixels += image.pixels;
+            g_extraFrames += count - 1;
         } catch (...) {
             DestroyCursor(cursor);
             throw;
@@ -3731,14 +3776,13 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match, size_t assigned = k
                     image.reset();
                 }
                 if (!image) {
-                    image = Replacement{MakeReplacement(source, mapping, smooth),
-                                        smooth, ++g_nextGeneration};
+                    const auto model = source.frames.size() == 1
+                        ? MakeReplacement(source, mapping, smooth) : nullptr;
+                    image = Replacement{model, smooth, ++g_nextGeneration};
                 }
-                if (image->cursor) {
-                    if (HCURSOR instance = InstanceFor(*image, cursor, source, mapping)) {
-                        display = instance;
-                        g_hasInstances.store(true);
-                    }
+                if (HCURSOR instance = InstanceFor(*image, cursor, source, mapping)) {
+                    display = instance;
+                    g_hasInstances.store(true);
                 }
             }
         }
@@ -4467,6 +4511,7 @@ void Wh_ModUninit() {
     // Windhawk can unload this DLL normally; the next native SetCursor restores
     // the application's pointer without running code from an unloaded image.
     g_instances.clear();
+    g_extraFrames = g_replacementPixels = 0;
     g_hasInstances.store(false);
     g_transparencyVariants.clear();
     g_transparencyPixels = 0;
