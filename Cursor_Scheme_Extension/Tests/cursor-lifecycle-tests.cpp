@@ -57,8 +57,10 @@ LSTATUS WINAPI TestRegGetValue(HKEY key, PCWSTR subkey, PCWSTR value, DWORD flag
     return ERROR_SUCCESS;
 }
 
+unsigned cursorResourceLoads;
 HANDLE WINAPI TestLoadImage(HINSTANCE module, LPCWSTR name, UINT type, int width,
                             int height, UINT flags) {
+    if (module && type == IMAGE_CURSOR && !flags) ++cursorResourceLoads;
     if (simulateSystemSelector && (flags & LR_LOADFROMFILE)) ++systemSelectorFileLoads;
     if (pendingSystemSelector && (flags & LR_LOADFROMFILE) && name == systemSelectorLoadTrigger) {
         if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
@@ -104,7 +106,7 @@ HCURSOR WINAPI TestLoadCursor(HINSTANCE module, LPCWSTR name) {
         ++systemSelectorReads;
         return simulatedSystemSelector;
     }
-    if (simulateScheme && !module && name == IDC_UPARROW) return schemeCursor;
+    if (simulateScheme && !module && name == IDC_IBEAM) return schemeCursor;
     return LoadCursorW(module, name);
 }
 
@@ -115,9 +117,24 @@ BOOL WINAPI TestIconInfo(HICON cursor, PICONINFO info) {
     return found;
 }
 
+// Lifecycle fixtures exercise a rotated text pointer with a simulated
+// named provider. Recognition tests also send the same raster anonymously.
+std::atomic<HCURSOR> namedFixtures[512]{};
+std::atomic<unsigned> fixtureCount;
+
 BOOL WINAPI TestIconInfoEx(HICON cursor, PICONINFOEXW info) {
     ++cursorResourceChecks;
-    return GetIconInfoExW(cursor, info);
+    if (!GetIconInfoExW(cursor, info)) return FALSE;
+    if (!*info->szModName && info->xHotspot == 4 && info->yHotspot == 6) {
+        for (const auto& handle : namedFixtures) {
+            if (handle.load() == cursor) {
+                wcscpy_s(info->szModName, L"fixture/riched20.dll");
+                info->wResID = 129;
+                break;
+            }
+        }
+    }
+    return TRUE;
 }
 
 int TestIntSetting(PCWSTR name, ...) {
@@ -130,7 +147,7 @@ int TestIntSetting(PCWSTR name, ...) {
         return transparencyPercentSetting;
     }
     if (setting.starts_with(L"transparency")) return 0;
-    return wcscmp(name, L"cursors.selectionArrows") == 0 ? selectionArrowsSetting : 1;
+    return wcscmp(name, L"cursors.input.selectionArrows") == 0 ? selectionArrowsSetting : 1;
 }
 
 PCWSTR TestStringSetting(PCWSTR, ...) { return L""; }
@@ -220,6 +237,8 @@ BOOL WINAPI TestModuleHandle(DWORD flags, LPCWSTR address, HMODULE* module) {
         !(flags & GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT)) {
         ++ownModuleReferences;
     }
+    if (!flags && address && !wcscmp(address, L"fixture/riched20.dll"))
+        return GetModuleHandleExW(0, nullptr, module);
     return GetModuleHandleExW(flags, address, module);
 }
 
@@ -689,7 +708,7 @@ void Check(bool value, const char* name) {
     }
 }
 
-HCURSOR Fixture(uint32_t color) {
+HCURSOR Fixture(uint32_t color, bool named = true) {
     const auto& shape = kOfficeShapes[2].second;
     CursorImage image;
     image.width = shape.width;
@@ -708,7 +727,9 @@ HCURSOR Fixture(uint32_t color) {
         }
     }
     ++nativeCreates;
-    return MakeCursor(image);
+    auto cursor = MakeCursor(image);
+    if (named) namedFixtures[fixtureCount++ % ARRAYSIZE(namedFixtures)] = cursor;
+    return cursor;
 }
 
 HWND AppWindow() {
@@ -1214,7 +1235,7 @@ void Start() {
     g_enabledTypes = UINT32_MAX;
     g_enabledTargets = UINT32_MAX;
     g_isOffice = true;
-    g_smoothingTypes = TypeBit(CursorType::SelectionArrows);
+    g_smoothingTypes = TypeBit(CursorType::VerticalText);
     g_needsRefresh.fill(true);
     g_nextSourceProbe.fill(0);
 }
@@ -1521,7 +1542,7 @@ void ReuseInstances() {
     Check(smooth != original && sharp != original && smooth != sharp,
           "both smoothing variants have native instances");
     for (unsigned i = 0; i < 150; ++i) {
-        g_smoothingTypes = i % 2 ? 0 : TypeBit(CursorType::SelectionArrows);
+        g_smoothingTypes = i % 2 ? 0 : TypeBit(CursorType::VerticalText);
         g_needsRefresh.fill(true);
         SetCursorHook(original);
         Check(GetCursor() == (i % 2 ? sharp : smooth),
@@ -1533,6 +1554,76 @@ void ReuseInstances() {
     SetCursorHook(nullptr);
     Finish();
     DestroyCursor(original);
+}
+
+void LookupAndCompositeCache() {
+    simulateScheme = true;
+    simulatedTime = 100;
+    // Private handles from the same former hash bucket must not evict one
+    // another. Old Windows handle values are not stable after destruction.
+    std::vector<HCURSOR> all;
+    std::array<std::vector<HCURSOR>, 32> buckets;
+    for (unsigned i = 0; i < 65; ++i) {
+        auto h = Fixture(0xff124000 + i);
+        all.push_back(h);
+        const auto k = reinterpret_cast<uintptr_t>(h);
+        buckets[(k ^ (k >> 16)) % 32].push_back(h);
+    }
+    const auto group = std::find_if(buckets.begin(), buckets.end(),
+                                    [](const auto& b) { return b.size() >= 3; });
+    Check(group != buckets.end(), "have three colliding inputs");
+    for (int i = 0; i < 3; ++i)
+        Check(IdentifyCursor((*group)[i]).original == (*group)[i], "cached input identity");
+    const auto reads = cursorResourceChecks;
+    for (int i = 0; i < 150; ++i) IdentifyCursor((*group)[i % 3]);
+    Check(cursorResourceChecks == reads, "three colliding inputs remain warm");
+    simulatedTime += kCursorSourceProbeIntervalMs;
+    IdentifyCursor((*group)[0]);
+    Check(cursorResourceChecks == reads + 1, "expired handle is reclassified");
+
+    // The synthetic provider lacks a clean resource. Its fallback must obey
+    // the same cache boundaries as a native Word or Excel base.
+    g_watchStarted = true;
+    g_enabledTypes = ~TypeBit(CursorType::Cell);
+    const auto slot = MappingSlot(Role::CellBrush, CursorType::Brush);
+    const auto role = size_t(Role::CellBrush);
+    const CursorMatch match{slot, Target::Office};
+    const auto set = [&](int i) {
+        SetCursorForMatch(all[i], match);
+        Check(GetCursorHook() == all[i], "published composite keeps its original");
+        return GetCursor();
+    };
+    const auto first = set(0);
+    const auto deadline = g_nextSourceProbe[role];
+    simulatedTime += 250;
+    const auto second = set(1);
+    Check(first != second && first != all[0] && second != all[1], "private composites");
+    const auto before = cursorResourceChecks;
+    for (int i = 0; i < 100; ++i)
+        Check(set(i % 2) == (i % 2 ? second : first), "alternate cached bases");
+    Check(cursorResourceChecks == before, "no new reads for alternating inputs");
+    simulatedTime = deadline;
+    set(0);
+    Check(cursorResourceChecks > before, "first deadline independent from second");
+    const auto after = cursorResourceChecks;
+    set(1);
+    Check(cursorResourceChecks == after, "second deadline preserved");
+    g_needsRefresh[role] = true;
+    set(0);
+    const auto refreshed = cursorResourceChecks;
+    set(1);
+    Check(cursorResourceChecks > refreshed, "refresh invalidates both inputs");
+    g_enabledTypes = ~0u;
+    g_needsRefresh[role] = true;
+    set(0);
+    const auto schemeDeadline = g_nextSourceProbe[role];
+    simulatedTime += 10;
+    set(1);
+    Check(!g_compositeInputs[role] && g_nextSourceProbe[role] == schemeDeadline,
+          "scheme base does not depend on the original");
+    SetCursorHook(nullptr);
+    Finish();
+    for (auto h : all) DestroyCursor(h);
 }
 
 void SourceRefresh() {
@@ -1618,7 +1709,7 @@ void IndicatorColors() {
     constexpr uint32_t blue = 0x0064a0;
     for (int y = 12; y < 18; ++y)
         for (int x = 12; x < 18; ++x) colored.color[y*32+x] = 0xff000000 | blue;
-    for (auto shape : {IndicatorShape::Circle, IndicatorShape::Square}) {
+    for (auto shape : {IndicatorShape::Circle}) {
         const auto swapped = ResolveIndicator(colored, {shape, mainColor, accent, accent});
         Check(swapped.icon == body && swapped.background == blue && swapped.border == blue,
               "use main color for the icon and pointer accent for fill and fixed frame");
@@ -1635,9 +1726,9 @@ void IndicatorColors() {
     Check(same.icon == blue && same.border == ContrastPaper(blue),
           "protect unbacked icons even with explicit pointer colors");
     const auto plain = ResolveIndicator(image, {IndicatorShape::None, {}, {}, {}});
-    const auto fixedAccent = ResolveIndicator(image, {IndicatorShape::Square, light, {}, accent});
+    const auto fixedAccent = ResolveIndicator(image, {IndicatorShape::Circle, light, {}, accent});
     Check(plain.icon == fixedAccent.border, "fallback accent is shared by all fields");
-    for (auto shape : {IndicatorShape::None, IndicatorShape::Circle, IndicatorShape::Square}) {
+    for (auto shape : {IndicatorShape::None, IndicatorShape::Circle}) {
         const bool backed = shape != IndicatorShape::None;
         const auto automatic = ResolveIndicator(image, {shape, light, dark, {}});
         Check(automatic.border == (backed ? 0xffffff : edge),
@@ -1670,7 +1761,7 @@ void IndicatorColors() {
     auto flat = image;
     std::fill(flat.color.begin(), flat.color.end(), 0xff000000 | body);
     Check(!PointerOutline(flat, body), "solid fill is not an outline");
-    const auto fallback = ResolveIndicator(flat, {IndicatorShape::Square, dark, sample, sample});
+    const auto fallback = ResolveIndicator(flat, {IndicatorShape::Circle, dark, sample, sample});
     Check(fallback.background == body && fallback.border == 0x181818,
           "missing outline uses the field default and shared dark fallback");
     image.colorHasAlpha = false;
@@ -1699,117 +1790,69 @@ void ActionIndicators() {
         base.width = base.height = n;
         base.colorHasAlpha = true;
         base.color.resize(n*n);
-        base.mask.resize(n*n);
-        // A straight edge isolates the rounding of the scaled gap.
-        if (n % 32 == 0) {
-            const int edge = n*5/16;
-            for (int y = 0; y < n; ++y)
-                std::fill_n(base.color.begin()+y*n, edge, 0xff00bada);
-            const auto spaced = LocateIndicator(base);
-            Check(spaced.x == edge+int(std::lround(1.5*n/32.)) && spaced.size == n/2,
-                  "target 1.5 scaled pixels between a straight edge and the backplate");
-            base.hotX = spaced.x+spaced.size-1;
-            base.hotY = spaced.y+spaced.size/2;
-            const auto safe = LocateIndicator(base);
-            Check(safe.size == spaced.size && (base.hotX < safe.x || base.hotX >= safe.x+safe.size ||
-                  base.hotY < safe.y || base.hotY >= safe.y+safe.size),
-                  "the clearance adjustment must not move onto the hotspot");
-            base.hotX = base.hotY = 0;
-            std::fill(base.color.begin(), base.color.end(), 0);
-        }
-        for (int y = 0; y < n/2; ++y)
-            for (int x = 0; x <= y/2; ++x) base.color[y*n+x] = 0xff00bada;
-        const auto anchor = LocateIndicator(base);
-        for (auto shape : {IndicatorShape::None, IndicatorShape::Square, IndicatorShape::Circle}) {
-            const auto out = DrawIndicator(base, CursorType::DragCopy,
-                                           {shape, 0xff8800, 0xffffff, 0x181818});
-            int left = n, right = -1, top = n, bottom = -1;
-            if (out) for (int i = 0; i < n*n; ++i) {
-                if (out->color[i] != 0xffff8800) continue;
-                left = std::min(left, i%n);
-                right = std::max(right, i%n);
-                top = std::min(top, i/n);
-                bottom = std::max(bottom, i/n);
+        base.mask.assign(n*n, 0xffffff);
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n/2; ++x) base.color[y*n+x] = 0xff00bada;
+        for (auto shape : {IndicatorShape::None, IndicatorShape::Circle}) {
+            CursorSource src;
+            src.frames.push_back({base, 0});
+            src.indicator = {shape, 0xff8800, 0xffffff, 0x181818};
+            int w = 0, h = 0;
+            for (auto action : {CursorType::DragCopy, CursorType::DragMove, CursorType::DragLink}) {
+                const auto result = ComposeIndicator(src, action, BaseLayout::Arrow);
+                Check(result.frames.size() == 1, "compose static arrow");
+                const auto& out = result.frames[0].image;
+                if (!w) { w = out.width; h = out.height; }
+                Check(w == out.width && h == out.height && w >= n && (shape == IndicatorShape::None || w > n) &&
+                      !out.hotX && !out.hotY,
+                      "common drag placement with right padding");
+                for (int y = 0; y <= n*3/32; ++y)
+                    for (int x = 0; x <= n*3/32; ++x)
+                        Check(out.color[y*w+x] == base.color[y*n+x], "no fringe on click");
+                int edge = w;
+                for (int y = 0; y < n; ++y)
+                    Check(std::equal(base.color.begin()+y*n, base.color.begin()+y*n+n/2,
+                                     out.color.begin()+y*w), "preserve visible base");
+                for (int j = 0; j < w*h; ++j) {
+                    if (out.color[j] != 0xff00bada && out.color[j] >> 24 >= 96)
+                        edge = std::min(edge, j%w);
+                }
+                Check(edge < w && edge >= n/2+int(std::ceil(1.5*n/32.)), "scaled contour gap");
+                const auto plain = RasterBadge(n/2,action,{IndicatorShape::None, 0xff0000});
+                const auto plate = RasterBadge(n/2,action,{IndicatorShape::Circle, 0xff0000});
+                const int pad = (plate.size-plain.size)/2;
+                for (int y = 0; y < plain.size; ++y)
+                    for (int x = 0; x < plain.size; ++x)
+                        Check((plain.pixels[y*plain.size+x] == 0xffff0000) ==
+                              (plate.pixels[(y+pad)*plate.size+x+pad] == 0xffff0000),
+                              "plate does not alter the glyph");
             }
-            Check(right >= 0 && left+right+1 == 2*anchor.x+anchor.size &&
-                  top+bottom+1 == 2*anchor.y+anchor.size,
-                  "the plus stays centered at the same position with or without a background");
-        }
-        base.hotX = anchor.x + anchor.size/2;
-        base.hotY = anchor.y + 1;
-        const auto guarded = LocateIndicator(base);
-        Check(guarded.size == anchor.size && (base.hotX < guarded.x || base.hotY < guarded.y ||
-              base.hotX >= guarded.x+guarded.size || base.hotY >= guarded.y+guarded.size),
-              "indicator placement protects a custom hotspot");
-        base.hotX = base.hotY = 0;
-        base.color.assign(n*n, 0xff00bada);
-        for (auto shape : {IndicatorShape::None, IndicatorShape::Square, IndicatorShape::Circle}) {
-            const auto placement = LocateIndicator(base);
-            Check(placement.size >= n/2 && placement.x + placement.size <= n &&
-                  placement.y + placement.size <= n && (placement.x || placement.y),
-                  "large arrows may overlap without shrinking or covering the hotspot");
-            const IndicatorSettings settings{shape, {ColorMode::Custom, 0x00bada},
-                                              {ColorMode::Custom, 0x00bada}};
-            const auto style = ResolveIndicator(base, settings);
-            Check(style.icon == 0x00bada && (shape == IndicatorShape::None ||
-                  IndicatorContrast(style.icon, style.background) >= 3),
-                  "only the low-contrast background changes");
-            for (int id = 2; id <= 4; ++id) {
-                auto out = DrawIndicator(base, kMappings[OleSlot(id)].type, style);
-                Check(out && out->color != base.color && out->hotX == base.hotX &&
-                      out->hotY == base.hotY && out->color.front() == base.color.front(),
-                      "overlay preserves the arrow hotspot");
-            }
+            src.frames[0].image = Mirror(base);
+            const auto mirrored = ComposeIndicator(src, CursorType::DragCopy, BaseLayout::Arrow);
+            const auto& out = mirrored.frames.front().image;
+            Check(out.width == w && out.hotX == w-1 && out.height == h, "mirror placement");
         }
     }
-    // A low arrow with transparent rows above it (including a faint shadow).
-    CursorImage low;
-    low.width = low.height = 32;
-    low.hotX = 3;
-    low.hotY = 9;
+    // A low base leaves room on its right, but not on the ideal diagonal.
+    CursorImage low{32,32,2,18};
     low.colorHasAlpha = true;
-    low.color.resize(32*32);
-    low.mask.assign(32*32, 0xffffff);
-    for (int y = 8; y < 24; ++y) {
-        for (int x = 2; x < 15-std::abs(16-y); ++x) {
-            low.color[y*32+x] = 0xff123456;
-            low.mask[y*32+x] = 0;
-        }
-    }
-    low.color[6*32+3] = 0x01010101;
-    const auto position = LocateIndicator(low);
-    Check(position.shiftUp > 0 && position.shiftUp <= 6 &&
-          position.y+position.size == 32 && position.x < 16 &&
-          std::abs(position.y+position.shiftUp-position.x-7.5) <= 1.5,
-          "use only empty rows to place a low arrow's badge diagonally");
-    const auto reflected = LocateIndicator(Mirror(low));
-    Check(reflected.x == 32-position.x-position.size && reflected.y == position.y &&
-          reflected.shiftUp == position.shiftUp, "mirror the position for left-handed arrows");
-    for (bool alpha : {true, false}) {
-        low.colorHasAlpha = alpha;
-        if (!alpha) low.color[6*32+3] = 0xffffff;  // XOR pixel
-        const auto out = DrawIndicator(low, CursorType::DragMove,
-                                       {IndicatorShape::Square, 0xff8800, 0xffffff, 0x181818});
-        Check(out && out->hotY < low.hotY && out->hotY >= low.hotY-6 &&
-              out->hotX == low.hotX, "move the hotspot with the arrow");
-        if (!out) continue;
-        const int shift = low.hotY-out->hotY;
-        bool intact = true;
-        for (int y = 6; y < 24; ++y) {
-            for (int x = 2; x < 15; ++x) {
-                const int i = y*32+x;
-                if (!low.color[i]) continue;
-                intact &= low.color[i] == out->color[i-shift*32] &&
-                          low.mask[i] == out->mask[i-shift*32];
-            }
-        }
-        Check(intact, "keep the original pointer and faint or inverted pixels relative to the click");
-    }
-    low.hotY = 0;
-    Check(!LocateIndicator(low).shiftUp, "do not shift a hotspot past the top edge");
-
-    // At 128 px the plus extends 20 px from center, followed by a 3.2 px
-    // outline. The edge pixel has partial coverage of the outline color only.
+    low.color.resize(1024);
+    low.mask.resize(1024);
+    for (int y = 12; y < 32; ++y) std::fill_n(low.color.begin()+y*32, 12, 0xff112233);
+    CursorSource lowSource;
+    lowSource.frames.push_back({low,0});
+    auto fitted = ComposeIndicator(lowSource, CursorType::DragCopy, BaseLayout::Arrow);
+    Check(fitted.frames[0].image.width == 32 && fitted.frames[0].image.height == 32,
+          "fit visible badge inside original canvas before padding");
+    std::fill(low.color.begin(), low.color.end(), 0);
+    low.hotX = 8;
+    low.hotY = 29;
+    low.color[29*32+8] = 0xffffffff;
+    lowSource.frames.front().image = low;
+    lowSource.indicator.shape = IndicatorShape::Circle;
+    fitted = ComposeIndicator(lowSource, CursorType::DragCopy, BaseLayout::Arrow);
+    Check(fitted.frames[0].image.width == 32 && fitted.frames[0].image.height == 32,
+          "use free space above a low hotspot before padding");
     CursorImage arrow;
     arrow.width = arrow.height = 128;
     arrow.colorHasAlpha = true;
@@ -1817,20 +1860,19 @@ void ActionIndicators() {
     arrow.mask.assign(128*128, 0xffffff);
     arrow.color[0] = 0xffffffff;
     arrow.mask[0] = 0;
-    const auto box = LocateIndicator(arrow);
-    const int edge = (box.y + box.size/2)*128 + box.x + box.size/2 + 20;
+    const int edge = 32*64 + 32 + 20;
     for (uint32_t rgb : {0xc9484eu, 0xffb900u}) {
         const auto style = ResolveIndicator(arrow, {IndicatorShape::None, {ColorMode::Custom, rgb}});
-        const auto out = DrawIndicator(arrow, CursorType::DragCopy, style);
+        const auto out = RasterBadge(64, CursorType::DragCopy, style);
         const auto outline = ContrastPaper(rgb);
-        Check(out && out->color[edge] == (0xff000000 | outline) &&
-              (out->color[edge+3] & 0xffffff) == outline &&
-              (out->color[edge+3] >> 24) > 0 && (out->color[edge+3] >> 24) < 255 &&
-              !out->color[edge+4], "single thin outline on unbacked indicators");
+        Check(out.pixels[edge] == (0xff000000 | outline) &&
+              (out.pixels[edge+3] & 0xffffff) == outline &&
+              (out.pixels[edge+3] >> 24) > 0 && (out.pixels[edge+3] >> 24) < 255 &&
+              !out.pixels[edge+4], "single thin outline on unbacked indicators");
     }
-    const auto custom = DrawIndicator(arrow, CursorType::DragCopy,
+    const auto custom = RasterBadge(64, CursorType::DragCopy,
                                       {IndicatorShape::None, 0xffffff, 0, 0x0c1e35});
-    Check(custom && custom->color[edge] == 0xff0c1e35, "render the selected outline color");
+    Check(custom.pixels[edge] == 0xff0c1e35, "render the selected outline color");
     HMODULE ole = LoadLibraryW(L"ole32.dll");
     Check(ole != nullptr, "load native drag resources");
     if (ole) {
@@ -1852,7 +1894,7 @@ void ActionIndicators() {
             Check(first && first != h, "OLE pointer is actually replaced");
             if (id == 3) {
                 const auto index = static_cast<size_t>(Role::Indicator);
-                g_indicators.shape = IndicatorShape::Square;
+                g_indicators.shape = IndicatorShape::Circle;
                 g_needsRefresh[index] = true;
                 SetCursorHook(h);
                 Check(GetCursor() != first && GetCursor() != h,
@@ -1878,6 +1920,803 @@ void ActionIndicators() {
         SetCursor(before);
         FreeLibrary(ole);
     }
+    Finish();
+}
+
+void SourceFilters() {
+    Check(!ReplacementEnabled({kUnknownSlot, Target::Other}), "unknown never substituted");
+    for (auto target : {Target::Windows, Target::Office, Target::Chromium, Target::Gecko,
+                        Target::Qt, Target::Vcl, Target::Other}) {
+        const CursorMatch match{OleSlot(1), target};
+        g_enabledTargets = ~TargetBit(target);
+        Check(!ReplacementEnabled(match), "source disabled");
+        g_enabledTargets = TargetBit(target);
+        Check(ReplacementEnabled(match), "source isolated");
+        g_processExcluded = true;
+        Check(!ReplacementEnabled(match), "excluded process");
+        g_processExcluded = false;
+    }
+    Finish();
+}
+
+void Recognition() {
+    HMODULE ole = LoadLibraryW(L"ole32.dll");
+    auto a = LoadCursorW(ole, MAKEINTRESOURCEW(2));
+    auto b = LoadCursorW(ole, MAKEINTRESOURCEW(5));
+    const auto first = ReadResourceSlot(a, false);
+    const auto second = ReadResourceSlot(b, false);
+    Check(a && b && first.original == a && second.original == b && first.resourceId == 2 &&
+          second.resourceId == 5 && first.slot == second.slot, "two inputs retain their identity");
+    const auto office = ReadResourceSlot(a, true);
+    Check(office.target == Target::Office && first.target == Target::Windows, "same raster, different context");
+    g_enabledTypes = 0;
+    g_enabledTargets = ~0u;
+    SetCursorWithRules(a, [](const CursorMatch& m) {
+        return m.original && m.resourceId == 2 ? OleSlot(1) : kUnknownSlot;
+    });
+    Check(GetCursor() != a && GetCursorHook() == a, "hook resolves rule with all automatic types off");
+    Check(IdentifyPointerGroup(GetCursor()) == PointerGroup::MoveAndResize,
+          "refresh classifies the original drag, not the assigned no-drop");
+    Check(OfficeShapeCandidate(L"mfc140u.dll", 30987) && OfficeShapeCandidate(L"RICHED20.dll", 107) &&
+          OfficeShapeCandidate(L"GrooveIntlResource.dll", 1) &&
+          !OfficeShapeCandidate(L"GrooveIntlResource.dll", 21) &&
+          !OfficeShapeCandidate(L"other.dll", 30987), "Office compatibility and exclusions");
+    Check(!OfficeShapeCandidate(L"", 0) && !OfficeResourceModule(L"other.dll") &&
+          WebEngine(nullptr, false) == Target::Other && OfficeResourceModule(L"WWLIB.dll"),
+          "module gates for named resources");
+    Check(WebFamily{0, true, false}.Engine() == Target::Other &&
+          WebFamily{1, true, false}.Engine() == Target::Chromium &&
+          WebFamily{1, true, true}.Engine() == Target::Other &&
+          WebFamily{3, false, true}.Engine() == Target::Chromium &&
+          WebFamily{0, true, true, 12}.Engine() == Target::Gecko &&
+          WebFamily{0, true, false, 15}.Engine() == Target::Other,
+          "independent web families, strict panning in an Office host");
+    Check(ModuleIdentity{L"xul.dll", L"Firefox", L"Mozilla Foundation"}.Gecko() &&
+          !ModuleIdentity{L"xul.dll", L"Unrelated", L"Unrelated"}.Gecko(),
+          "engine provenance independent of grab and grabbing");
+    Check(!ModuleIdentity{L"wwlib.dll", L"Foreign", L"Foreign"}.Office() &&
+          ModuleIdentity{L"wwlib.dll", L"Microsoft Office", L"Microsoft Corporation"}.Office(),
+          "Office requires product provenance");
+    const ModuleIdentity excel{L"excel.exe", L"Microsoft Office", L"Microsoft Corporation"};
+    Check(HasModuleName(ComponentName(L"wwlib.dll", excel), L"excel.exe"),
+          "a conflicting filename cannot repurpose a confirmed component");
+    std::wstring_view shortVersion(L"bad");
+    Check(VersionBlock::Next(shortVersion).key.empty() && shortVersion.empty(), "truncated version block");
+    auto anonymous = Fixture(0xff1055aa, false);
+    Check(ReadResourceSlot(anonymous, true).slot == kUnknownSlot &&
+          ReadResourceSlot(anonymous, false).slot == kUnknownSlot,
+          "a matching Office contour alone does not identify an anonymous cursor");
+    DestroyCursor(anonymous);
+
+    SetCursorHook(a);
+    Check(GetCursor() == a, "empty rules preserve original");
+    for (auto target : {Target::Windows, Target::Office, Target::Chromium, Target::Gecko,
+                        Target::Qt, Target::Vcl, Target::Other}) {
+        CursorMatch input{kUnknownSlot, target, Gesture::None, a, 2};
+        g_enabledTargets = TargetBit(target);
+        Check(!ReplacementEnabled(input) && SelectSlot(input, false, OleSlot(1)) == OleSlot(1) &&
+              SelectSlot(input, true, OleSlot(1)) == kUnknownSlot, "assignment priority");
+        SetCursorForMatch(a, input, OleSlot(1));
+        Check(GetCursor() != a && GetCursorHook() == a, "explicit test replacement");
+        auto display = GetCursor();
+        Check(SetCursorHook(display) == a && GetCursor() == a, "no second transformation");
+        g_enabledTargets = ~TargetBit(target);
+        Check(SelectSlot(input, false, OleSlot(1)) == kUnknownSlot, "disabled known source");
+        g_processExcluded = true;
+        g_enabledTargets = TargetBit(target);
+        Check(SelectSlot(input, false, OleSlot(1)) == kUnknownSlot, "excluded rule");
+        g_processExcluded = false;
+    }
+    g_enabledTargets = ~0u;
+    g_enabledTypes = TypeBit(CursorType::DragMove);
+    CursorMatch drag{kUnknownSlot, Target::Other, Gesture::Drag};
+    Check(SelectSlot(drag, false) == OleSlot(2), "operation-neutral drag");
+    drag.slot = OleSlot(3);
+    Check(!ReplacementEnabled(drag), "explicit disabled copy cannot become move");
+    SetCursorHook(nullptr);
+    Finish();
+    FreeLibrary(ole);
+}
+
+void ResourceBudget() {
+    CursorImage image;
+    image.width = 66;
+    image.height = 65;
+    image.hotX = 2;
+    image.hotY = 5;
+    image.colorHasAlpha = true;
+    image.mask.resize(66 * 65);
+    image.color.assign(image.mask.size(), 0xff31629a);
+    auto source = std::make_shared<CursorSource>();
+    for (unsigned i = 0; i < 129; ++i) {
+        image.color[0] = 0xff000000 + i;
+        source->frames.push_back({image, 3});
+    }
+    auto slot = SystemSlot(32655);
+    const auto& mapping = kMappings[slot];
+    auto& stored = g_sources[static_cast<size_t>(mapping.role)];
+    stored = source;
+    Replacement model{MakeReplacement(*source, mapping, false), false, ++g_nextGeneration};
+    auto first = Fixture(0xff010101), second = Fixture(0xff020202);
+    Check(model.cursor && OutputPixels(model.cursor, 129) == 129 * 66 * 65, "expanded ANI size");
+    Check(TransparentCursorFor(model.cursor, 80) == model.cursor, "foreign ANI keeps input limit");
+    auto a = InstanceFor(model, first, *source, mapping);
+    auto b = InstanceFor(model, second, *source, mapping);
+    Check(a && b && a != b && LogicalCursor(a) == first && LogicalCursor(b) == second,
+          "distinct originals share frames, not handles");
+    auto va = TransparentCursorFor(a, 80), vb = TransparentCursorFor(b, 80);
+    Check(va != a && vb != b && LogicalCursor(va) == first && LogicalCursor(vb) == second,
+          "expanded owned ANI can be reread");
+    Check(g_extraFrames == kMaxExtraFrames && g_transparencyVariants.size() == 2 &&
+          g_transparencyVariants[0].source == g_transparencyVariants[1].source,
+          "equal animation sources are shared");
+    Check(NewRampStride(true) == 4 && NewRampStride(false) == 2, "frame pressure is specific to ANI");
+    const auto unused = MakeReplacement(*source, mapping, false);
+    Check(unused && TransparentCursorFor(unused, 150) == unused && !FindTransparencySource(unused),
+          "frame saturation rejects an unseen animation before caching its raster");
+    DestroyCursor(unused);
+    Check(TransparentCursorFor(b, 120) == b && TransparentCursorFor(a, 80) == va &&
+          InstanceFor(model, first, *source, mapping) == a, "reuse at frame budget");
+    const auto before = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+    const auto gdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    g_watchStarted = true;
+    g_needsRefresh[size_t(mapping.role)] = false;
+    g_nextSourceProbe[size_t(mapping.role)] = GetTickCount64() + 60000;
+    for (WORD id = 32656; id <= 32662; ++id) {
+        SetCursorForMatch(first, {SystemSlot(id), Target::Windows});
+        Check(GetCursor() == first && g_replacements[SystemSlot(id)] &&
+              !g_replacements[SystemSlot(id)]->cursor, "no rejected ANI templates");
+    }
+    SetCursorHook(nullptr);
+    Check(GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) == before &&
+          GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) == gdi, "no allocation at frame cap");
+    auto third = Fixture(0xff030303);
+    Check(!InstanceFor(model, third, *source, mapping), "reject a fifth 129-frame instance");
+    printf("published=%zu variants=%zu frames=%zu pixels=%zu/%zu user=%lu gdi=%lu\n",
+           g_instances.size(), g_transparencyVariants.size(), g_extraFrames,
+           g_replacementPixels, g_transparencyPixels, GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS),
+           GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS));
+    DestroyCursor(model.cursor);
+    Finish();
+    Check(!g_extraFrames && !g_replacementPixels && !g_transparencyPixels &&
+          Readable(a) && Readable(b) && Readable(va) && Readable(vb), "published handles survive unload");
+    for (auto h : {first, second, third}) DestroyCursor(h);
+}
+
+void TransparencyPressure() {
+    auto& prefs = g_pointerTransparency;
+    prefs.enabled = true;
+    prefs.groups = ~0u;
+    prefs.idlePercent = 90;
+    prefs.activePercent = 0;
+    prefs.idleTransitionMs = 1000;
+    prefs.restoreMs = 200;
+    for (int stride = 1; stride <= 4; ++stride) {
+        for (int dir : {0, 1}) {
+            PointerTransparencySettings test = prefs;
+            if (dir) std::swap(test.activePercent, test.idlePercent);
+            const auto high = TransparencyStepForPercent(90);
+            unsigned last = 0;
+            for (unsigned i = 0; i <= high; i += 8) {
+                const auto step = BudgetedStep(i, stride, test);
+                Check(last <= step && step <= high, "ordered ramp grid");
+                last = step;
+            }
+            Check(!BudgetedStep(0, stride, test) && BudgetedStep(high, stride, test) == high,
+                  "exact endpoints for both directions");
+            test.activePercent = 90;
+            test.idlePercent = 100;
+            for (unsigned i = high; i <= 255; ++i)
+                Check(BudgetedStep(i, stride, test) == i, "fine alpha under pressure");
+        }
+    }
+    std::vector<HCURSOR> inputs;
+    for (int i=0; i<14; ++i) inputs.push_back(Fixture(0xff123456, false));
+    const auto idle = TransparencyStepForPercent(90);
+    size_t published = 0;
+    for (int round = 0; round < 2; ++round) {
+        for (const auto h : inputs) {
+            TransparencyRamp ramp;
+            ramp.SnapTo(0, 0);
+            for (bool toIdle : {true, false}) {
+                const unsigned duration = toIdle ? 1000 : 200;
+                const unsigned start = toIdle ? 0 : 1100;
+                unsigned last = toIdle ? 0 : idle;
+                for (unsigned t = 0; t <= duration; t += 10) {
+                    const auto step = PointerTransparencyStep(ramp, prefs, toIdle, start + t);
+                    if (!step) continue;
+                    const auto actual = TransparentCursorFor(h, step, true);
+                    const auto* v = FindTransparencyVariant(actual);
+                    Check(v && actual != h && LogicalCursor(actual) == h,
+                          "a shared image retains a private native handle");
+                    if (!v) continue;
+                    Check(toIdle ? v->step >= last : v->step <= last, "no reverse frames");
+                    if (step == idle) Check(v->step == idle, "idle remains exact under pressure");
+                    last = v->step;
+                }
+            }
+        }
+        if (round) Check(g_transparencyVariants.size() == published, "the second ramp is fully reused");
+        published = g_transparencyVariants.size();
+    }
+    size_t representatives = 0;
+    for (const auto& v : g_transparencyVariants) representatives += v.firstForSource;
+    Check(published < kMaxTransparencyVariants && representatives == 1, "one indexed raster");
+    CursorSource changed = *g_transparencyVariants.front().source;
+    changed.frames[0].image.color[7] ^= 1;
+    Check(!SameTransparencyFrames(changed, *g_transparencyVariants.front().source),
+          "sampling cannot merge a difference inside a frame");
+    const auto first = g_transparencyVariants.front();
+    const auto prior = Fixture(0xff223344, false);
+    prefs.idlePercent = 22;
+    const auto oldStep = TransparencyStepForPercent(22);
+    const auto saved = TransparentCursorFor(prior, oldStep, true);
+    prefs.idlePercent = 90;
+    Check(saved != prior && BudgetedStep(oldStep, FindTransparencyVariant(saved)->stride, prefs) != oldStep,
+          "old endpoint becomes an intermediate level off the new grid");
+    for (unsigned step = 1; step <= 255 && g_transparencyVariants.size() + 1 < kMaxTransparencyVariants; ++step)
+        TransparentCursorFor(inputs.front(), step);
+    const auto last = Fixture(0xff010203, false);
+    Check(g_transparencyVariants.size() + 1 == kMaxTransparencyVariants &&
+          TransparentCursorFor(last, 8, true) == last, "reserve final slot for an endpoint");
+    const auto end = TransparentCursorFor(last, idle, true);
+    Check(end != last && FindTransparencyVariant(end)->step == idle &&
+          g_transparencyVariants.size() == kMaxTransparencyVariants, "last endpoint fits exactly");
+    Check(TransparentCursorFor(prior, oldStep, true) == saved,
+          "reuse an old exact level if the new grid cannot fit");
+    const auto extra = Fixture(0xff00ffff, false);
+    simulateScheme = true;
+    schemeCursor = extra;
+    const auto before = schemeBitmapReads;
+    Check(TransparentCursorFor(extra, 128) == extra && schemeBitmapReads == before,
+          "a new handle cannot allocate or read pixels after saturation");
+    Check(TransparentCursorFor(first.original, first.step) == first.cursor, "previous variant still reachable");
+    Finish();
+    for (auto h : inputs) DestroyCursor(h);
+    DestroyCursor(prior);
+    DestroyCursor(last);
+    DestroyCursor(extra);
+}
+
+void CacheBoundaries() {
+    CursorImage image;
+    image.width = image.height = 256;
+    image.colorHasAlpha = true;
+    image.color.assign(65536, 0xff215f92);
+    image.mask.resize(65536);
+    auto src = std::make_shared<CursorSource>();
+    src->frames.push_back({image, 0});
+    const auto& mapping = kMappings[SystemSlot(32655)];
+    g_sources[size_t(mapping.role)] = src;
+    std::vector<HCURSOR> originals;
+    for (int i = 0; i < 65; ++i) originals.push_back(Fixture(0xff010101 + i));
+    Replacement model{nullptr, false, ++g_nextGeneration};
+    model.cursor = MakeCursor(image);
+    HCURSOR published = nullptr;
+    for (unsigned i = 0; i < originals.size(); ++i) {
+        auto h = InstanceFor(model, originals[i], *src, mapping);
+        if (!i) published = h;
+        Check(bool(h) == (i < 64), "pixel threshold");
+        if (h) Check(LogicalCursor(h) == originals[i], "pixel threshold identity");
+    }
+    Check(g_replacementPixels == kMaxReplacementPixels && g_instances.size() == 64 &&
+          InstanceFor(model, originals[0], *src, mapping) == published, "reuse after pixel saturation");
+    g_watchStarted = true;
+    g_needsRefresh[size_t(mapping.role)] = false;
+    g_nextSourceProbe[size_t(mapping.role)] = GetTickCount64() + 60000;
+    const auto user = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+    const auto gdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    for (WORD id = 32656; id <= 32662; ++id) {
+        SetCursorForMatch(originals.back(), {SystemSlot(id), Target::Windows});
+        Check(GetCursor() == originals.back() && g_replacements[SystemSlot(id)] &&
+              !g_replacements[SystemSlot(id)]->cursor, "no rejected static templates");
+    }
+    SetCursorHook(nullptr);
+    Check(GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) == user &&
+          GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) == gdi, "no allocation at pixel cap");
+    for (unsigned i = 1; i <= 65; ++i) {
+        auto h = TransparentCursorFor(model.cursor, i);
+        Check((h != model.cursor) == (i <= 64), "transparency pixel threshold");
+    }
+    Check(g_transparencyPixels == kMaxTransparencyPixels, "separate pixel limits");
+    DestroyCursor(model.cursor);
+    Finish();
+    Check(Readable(published), "published cursor survives pixel saturation and unload");
+    for (auto h : originals) DestroyCursor(h);
+}
+
+void DragSources() {
+    for (auto id : {32763, 32766}) {
+        const auto m = VclRole(id, L"");
+        Check(m.target == Target::Vcl && m.gesture == Gesture::Drag, "VCL drag resource");
+        Check(SelectSlot(m, false) == OleSlot(2), "neutral VCL drag");
+        g_enabledTypes &= ~TypeBit(CursorType::DragMove);
+        Check(!ReplacementEnabled(m), "disabled move restores neutral drag");
+        g_enabledTypes = ~0u;
+    }
+    for (auto [module, id] : {std::pair{L"wwlib.dll",1020}, {L"EXCEL.EXE",269},
+                              {L"GRAPH.EXE",264}, {L"VISLIB.dll",10001}, {L"oart.dll",2025}}) {
+        Check(OfficeDragSlot(module, id) == OleSlot(3) && OfficeDragSlot(L"foreign.dll", id) == kUnknownSlot,
+              "exact Office copy pairs");
+        g_enabledTypes &= ~TypeBit(CursorType::DragCopy);
+        Check(!ReplacementEnabled({OfficeDragSlot(module, id), Target::Office}), "explicit copy off");
+        g_enabledTypes = ~0u;
+    }
+    Check(!CleanResource(nullptr, L"wwlib.dll", 1340) &&
+          !CleanResource(LoadCursorW(nullptr, IDC_ARROW), L"wwlib.dll", 1340),
+          "clean resource requires the original module");
+    const auto word = OfficeDragSlot(L"WWLIB.dll", 1360);
+    Check(word != OleSlot(3) && word < kMappings.size() && kMappings[word].cleanId == 1340 &&
+          kMappings[word].type == CursorType::DragCopy, "Word copy retains move base");
+    Check(OfficeDragSlot(L"oart.dll",2048) == kUnknownSlot &&
+          OfficeDragSlot(L"winproj.exe",1036) == kUnknownSlot &&
+          OfficeDragSlot(L"wwlib.dll",1040) == kUnknownSlot, "ordinary and unconfirmed drags");
+    for (auto target : {Target::Windows, Target::Office, Target::Chromium, Target::Gecko,
+                        Target::Qt, Target::Vcl, Target::Other}) {
+        CursorMatch input{kUnknownSlot,target,Gesture::Drag};
+        Check(SelectSlot(input,false) == OleSlot(2), "uniform drag");
+        g_enabledTargets &= ~TargetBit(target);
+        Check(!ReplacementEnabled(input), "neutral drag obeys source");
+        g_enabledTargets = ~0u;
+    }
+    Finish();
+}
+
+void IndicatorFrames() {
+    CursorImage mono{32,32,0,0};
+    mono.mask.resize(2048);
+    Check(!PointerColor(mono, false), "monochrome palette donor without color pixels");
+    PrepareIndicatorBase(mono);
+    Check(mono.colorHasAlpha && PointerColor(mono, false) == 0u, "use the first monochrome frame");
+
+    CursorImage base{32,32,15,15};
+    base.colorHasAlpha = true;
+    base.color.assign(1024, 0xff003344);
+    base.mask.assign(1024, 0);
+    CursorSource source;
+    source.indicator = {IndicatorShape::Circle, 0xff8800, 0xffffff, 0x181818};
+    source.frames.push_back({base, 4});
+    base.hotX += 2;
+    base.hotY -= 1;
+    source.frames.push_back({base, 9});
+    auto result = ComposeIndicator(source, CursorType::DragCopy, BaseLayout::Centered);
+    Check(result.frames.size() == 2 && result.frames[1].duration == 9, "keep animation");
+    auto center = [](const CursorImage& im) {
+        const auto i = std::find(im.color.begin(), im.color.end(), 0xffff8800)-im.color.begin();
+        return std::pair{i%im.width-im.hotX, i/im.width-im.hotY};
+    };
+    Check(center(result.frames[0].image) == center(result.frames[1].image), "one animated position");
+    auto h = MakeReplacement(source, kMappings[OleSlot(3)], false);
+    Check(h != nullptr, "expanded native animation");
+    DWORD steps = 0, rate = 0;
+    auto fn = CursorFrameInfo();
+    auto first = fn(h,0,0,&rate,&steps);
+    auto actual = ReadCursorSource(h,false,first,steps,fn);
+    Check(steps == 2 && actual.frames.size() == 2 && actual.frames[0].duration == 4 &&
+          actual.frames[1].duration == 9 && actual.frames[0].image.width > 32 &&
+          center(actual.frames[0].image) == center(actual.frames[1].image),
+          "expanded native animation keeps the relative position and rates");
+    DestroyCursor(h);
+    base.colorHasAlpha = false;
+    base.mask[0] = base.color[0] = 0xffffff;
+    source.frames = {{base,0}};
+    result = ComposeIndicator(source, CursorType::DragLink, BaseLayout::Centered);
+    Check(result.frames[0].image.mask[0] && result.frames[0].image.color[0] == 0xffffff,
+          "preserve XOR");
+    base.width = base.height = 256;
+    base.color.assign(65536,0xffffff);
+    base.mask.assign(65536,0);
+    source.frames = {{base,1},{base,2}};
+    Check(ComposeIndicator(source, CursorType::DragCopy, BaseLayout::Centered).frames.empty(),
+          "refuse oversized animation");
+}
+
+void ExtraActions() {
+    struct Pair { PCWSTR module; WORD id; Role role; CursorType type; PointerGroup group; };
+    constexpr auto input = PointerGroup::InputAndSelection, move = PointerGroup::MoveAndResize,
+                   link = PointerGroup::LinksAndButtons, busy = PointerGroup::BusyAndUnavailable;
+    const Pair cases[] = {
+        {L"WWLIB.DLL",1225,Role::Indicator,CursorType::Brush,input},
+        {L"ppintl.dll",3868,Role::Indicator,CursorType::Brush,input},
+        {L"wwlib.dll",1200,Role::TextBrush,CursorType::Brush,input},
+        {L"excel.exe",290,Role::CellBrush,CursorType::Brush,input},
+        {L"wwlib.dll",1424,Role::Indicator,CursorType::Rotate,move},
+        {L"oart.dll",2031,Role::Indicator,CursorType::Rotate,move},
+        {L"oart.dll",2032,Role::RotateHover,CursorType::Rotate,move},
+        {L"oart.dll",2030,Role::RotateActive,CursorType::Rotate,move},
+        {L"wwlib.dll",1330,Role::Indicator,CursorType::Anchor,move},
+        {L"mshtml.dll",9817,Role::Indicator,CursorType::Menu,link},
+        {L"edgehtml.dll",9817,Role::Indicator,CursorType::Menu,link},
+        {L"shell32.dll",1002,Role::HelpHand,CursorType::HandHelp,link},
+        {L"ExplorerFrame.dll",103,Role::BlockedHand,CursorType::HandBlocked,busy},
+        {L"USER32",32663,Role::Indicator,CursorType::Disc,busy},
+    };
+    for (double grid : {16.,20.,24.,32.}) {
+        const double s = std::round(grid/8.)*8/grid;
+        const double end = 5-s-1.2;
+        Check(std::abs(HelpGlyph(0,end,s)) < 1e-6 && std::abs(HelpGlyph(0,end+1.2,s)) < 1e-6 &&
+              HelpGlyph(0,end+.6,s) > .599, "help gap after rounding");
+    }
+    const auto invalidOwner = [](PCWSTR name) {
+        ICONINFOEXW info{sizeof(info)};
+        wcscpy_s(info.szModName, name);
+        CursorResource owner;
+        return !owner.Resolve(info, nullptr);
+    };
+    Check(invalidOwner(L"\1xyz") && invalidOwner(L"\x0001" L"0000000000000002") &&
+          invalidOwner(L"other-ppintl.dll"), "reject unverified resource handles");
+    auto mapped = LoadLibraryExW(L"shell32.dll", nullptr, LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE);
+    if (mapped) {
+        wchar_t name[18]{};
+        swprintf_s(name, L"\x0001%016llx", static_cast<unsigned long long>(uintptr_t(mapped)));
+        Check(invalidOwner(name), "foreign 16-digit resource mapping");
+        FreeLibrary(mapped);
+    }
+    Check(SystemSlot(32663) == kUnknownSlot, "disc is outside autoscroll");
+    for (const auto& c : cases) {
+        auto match = ActionResource(c.module, c.id, true);
+        const bool office = c.group == input || c.group == move;
+        Check(match.slot != kUnknownSlot && match.slot == MappingSlot(c.role,c.type) &&
+              match.target == (office ? Target::Office : Target::Windows) &&
+              KnownPointerGroup(nullptr,match) == c.group, "action identity and group");
+        Check((ActionResource(c.module,c.id,false).slot == kUnknownSlot) == office &&
+              ActionResource(L"unrelated.dll",c.id,true).slot == kUnknownSlot, "require source");
+        g_enabledTypes = ~TypeBit(c.type);
+        Check(!ReplacementEnabled(match) && KnownPointerGroup(nullptr,match) == c.group, "action off");
+        g_enabledTypes = ~0u;
+        g_enabledTargets = ~TargetBit(match.target);
+        Check(!ReplacementEnabled(match), "source off");
+        g_enabledTargets = ~0u;
+        Check(RefreshSource(c.role), "fallback when no clean resource is available");
+        const auto& source = *g_sources[size_t(c.role)];
+        auto h = MakeReplacement(source,kMappings[match.slot],false);
+        Check(h && Readable(h), "native action");
+        if (h) DestroyCursor(h);
+    }
+    for (auto shape : {IndicatorShape::Circle, IndicatorShape::None}) {
+        g_indicators = {shape};
+        Check(RefreshSource(Role::BlockedHand), "resolve hand");
+        auto style = g_sources[size_t(Role::BlockedHand)]->indicator;
+        Check(style.icon == 0xdf0000 && IndicatorContrast(style.icon,
+              shape == IndicatorShape::None ? style.border : style.background) >= 3,
+              "automatic red and protective contrast");
+        auto disc = RasterBadge(16,CursorType::Disc,style);
+        Check(disc.pixels[(disc.size+1)*(disc.size/2)] ==
+              (shape == IndicatorShape::None ? 0 : 0xff000000|style.background), "disc opening");
+        auto one = RasterBadge(24,CursorType::Rotate,style,Role::RotateHover);
+        auto two = RasterBadge(24,CursorType::Rotate,style,Role::RotateActive);
+        Check(one.size == (shape == IndicatorShape::Circle ? 28 : 24) &&
+              one.pixels != two.pixels, "standalone rotation size and state");
+        for (auto role : {Role::RotateHover, Role::RotateActive}) {
+            const auto plain = RasterBadge(24, CursorType::Rotate, {IndicatorShape::None, 0xff0000}, role);
+            const auto circle = RasterBadge(24, CursorType::Rotate, {IndicatorShape::Circle, 0xff0000}, role);
+            for (int y = 0; y < plain.size; ++y)
+                for (int x = 0; x < plain.size; ++x) {
+                    const auto a = plain.pixels[y*24+x], b = circle.pixels[(y+2)*28+x+2];
+                    Check((a >> 16 & 255) == (b >> 16 & 255), "rotation ink aligned to hotspot");
+                }
+        }
+        g_indicators.icon = {ColorMode::Custom, 0x123456};
+        Check(RefreshSource(Role::BlockedHand) &&
+              g_sources[size_t(Role::BlockedHand)]->indicator.icon == 0x123456, "explicit hand color");
+    }
+}
+
+void SheetActions() {
+    std::array<CursorImage, 4> family;
+    for (int i = 0; i < 4; ++i) {
+        auto& im = family[i];
+        im.width = im.height = 8;
+        im.hotX = (i & 1) ? 4 : 3;
+        im.mask.assign(128, 0xffffff);
+        std::fill_n(im.mask.begin(), (i & 1) ? 56 : 48, 0u);
+        if (i & 2) {
+            for (int pixel : {11, 18, 19, 20, 27}) im.mask[64 + pixel] = 0;
+        }
+    }
+    std::array<unsigned, 4> order{0, 1, 2, 3};
+    do {
+        std::array<CursorImage, 4> permuted;
+        for (int i = 0; i < 4; ++i) permuted[i] = family[order[i]];
+        for (int i = 0; i < 4; ++i)
+            Check(MatchSheet(permuted, 272 + i) == 272 + order[i], "sheet semantics survive ID changes");
+    } while (std::next_permutation(order.begin(), order.end()));
+    family[2].mask[64 + 11] = 0xffffff;
+    Check(!MatchSheet(family, 272), "partial copy mark is ambiguous");
+    family[2] = family[0];
+    Check(!MatchSheet(family, 274), "duplicate sheet image is ambiguous");
+
+    std::array<size_t,4> slots;
+    for (int i = 0; i < 4; ++i) {
+        const auto m = ActionResource(L"EXCEL.EXE",272+i,true);
+        const auto slot = slots[i] = m.slot;
+        Check(slot != kUnknownSlot && SelectSlot(m,false) == slot && m.target == Target::Office &&
+              KnownPointerGroup(nullptr,m) == PointerGroup::MoveAndResize, "sheet group");
+        Check(ActionResource(L"GRAPH.EXE",272+i,true).slot == kUnknownSlot &&
+              ActionResource(L"EXCEL.EXE",272+i,false).slot == kUnknownSlot, "sheet scope");
+        g_enabledTypes &= ~TypeBit(CursorType::Sheet);
+        Check(!ReplacementEnabled(m) && SelectSlot(m,false,slot) == slot, "sheet switch");
+        g_enabledTypes = ~0u;
+        for (int j = 0; j < i; ++j) Check(slots[j] != slot, "distinct sheet identities");
+    }
+    for (auto shape : {IndicatorShape::None, IndicatorShape::Circle}) {
+        for (int grid : {16,20,24,32,48,64}) {
+            for (int i : {0,1}) {
+                const IndicatorStyle style{shape,0xff9933,0xffffff,0x181818};
+                const auto solid = RasterBadge(grid,kMappings[slots[i]].type,style);
+                const auto copy = RasterBadge(grid,kMappings[slots[i+2]].type,style);
+                const int mid = solid.size/2, y = mid-i*grid/8;
+                Check(solid.size == copy.size && solid.pixels[y*solid.size+mid] == 0xffff9933 &&
+                      copy.pixels[y*copy.size+mid] != 0xffff9933, "front sheet plus cutout");
+                for (int p = 0; p < solid.size*solid.size; ++p) {
+                    if (solid.pixels[p] != copy.pixels[p])
+                        Check(std::abs(p%solid.size-mid) <= grid/4 && std::abs(p/solid.size-y) <= grid/4,
+                              "Ctrl changes only the front sheet");
+                }
+            }
+        }
+    }
+    Check(SheetGlyph(0,0,1,false,false)<0 && SheetGlyph(0,0,1,false,true)>0 &&
+          SheetGlyph(0,6,1,true,false)<0 && SheetGlyph(0,6,1,false,false)>0,
+          "D3b single and group extents");
+}
+
+void PointerRoles() {
+    ICONINFOEXW info{};
+    wcscpy(info.szModName, L"C:\\Office\\MSCOMCTL.OCX");
+    wcscpy(info.szResName, L"IDC_NODROP");
+    Check(IsNamedNoDrop(info,true,info.szModName) && !IsNamedNoDrop(info,false,info.szModName), "named Office no drop");
+    info.wResID = 1;
+    Check(!IsNamedNoDrop(info,true,info.szModName), "not a numbered resource");
+    info.wResID = 0;
+    wcscpy(info.szResName, L"IDC_NODROP2");
+    Check(!IsNamedNoDrop(info,true,info.szModName), "no partial name");
+    wcscpy(info.szResName, L"IDC_NODROP");
+    wcscpy(info.szModName, L"other-mscomctl.ocx");
+    Check(!IsNamedNoDrop(info,true,info.szModName), "no foreign named match");
+    Check(PointerResource(L"tabcal.exe",200,false).slot == kUnknownSlot &&
+          PointerResource(L"eudcedit.exe",109,false).slot == kUnknownSlot, "unconfirmed tools");
+    Check(PointerResource(L"wwlib.dll",1447,true).slot == MappingSlot(Role::Pen,CursorType::Pen),
+          "draw table pencil");
+
+    const auto page = PointerResource(L"EXCEL.EXE",346,true);
+    Check(page.slot == MappingSlot(Role::Pages,CursorType::Pages,3), "Excel diagonal inward");
+    Check(PointerResource(L"EXCEL.EXE",349,true).slot == MappingSlot(Role::Pages,CursorType::Pages,7),
+          "Excel diagonal outward");
+    Check(PointerResource(L"VISLIB.DLL",10047,true).slot == SplitterSlot(kHorizontalResizeId) &&
+          PointerResource(L"VISLIB.DLL",10004,true).slot == SystemSlot(kHorizontalResizeId), "guide vs pane");
+    for (auto id : {344,345,346,347,348,349,350,351}) {
+        auto m = PointerResource(L"excel.exe",id,true);
+        g_enabledTypes = TypeBit(CursorType::Resize) | TypeBit(CursorType::SelectionArrows);
+        Check(!ReplacementEnabled(m), "page does not inherit other switches");
+        g_enabledTypes = TypeBit(CursorType::Pages);
+        Check(ReplacementEnabled(m) && KnownPointerGroup(nullptr,m) == PointerGroup::MoveAndResize,
+              "independent page setting");
+    }
+    g_enabledTypes = ~0u;
+    for (auto& mapping : kMappings) {
+        if (mapping.type != CursorType::Pages && mapping.type != CursorType::VerticalText &&
+            mapping.type != CursorType::Pen && mapping.type != CursorType::Precision &&
+            mapping.type != CursorType::Help && mapping.type != CursorType::Special &&
+            mapping.type != CursorType::Arrow && mapping.type != CursorType::SelectionArrows) continue;
+        Check(RefreshSource(mapping.role), "read scheme role");
+        auto& source = *g_sources[size_t(mapping.role)];
+        auto h = MakeReplacement(source,mapping,false);
+        auto image = ReadCursor(h,false);
+        Check(image.has_value(), "native role");
+        if (image && mapping.role == Role::Pages) {
+            Check(image->hotX == image->width/2 && image->hotY == image->height/2,
+                  "center pages");
+        }
+        if (h) DestroyCursor(h);
+    }
+    for (auto id : {314,315,316,317,318,319,320,321})
+        Check(PointerResource(L"excel.exe",id,true).slot == kUnknownSlot, "never map crop handles");
+    for (auto module : {L"unrelated.dll", L"GrooveIntlResource.dll"})
+        for (auto id : {21,259,10041,10047,1280,346,350,1461,1462})
+            Check(PointerResource(module,id,true).slot == kUnknownSlot, "unrelated resource ID");
+    Check(PointerResource(L"excel.exe",259,false).slot == kUnknownSlot, "require Office");
+    Check(PointerResource(L"msftedit.dll",130,false).slot != PointerResource(L"msftedit.dll",129,false).slot &&
+          PointerResource(L"wwlib.dll",1080,true).slot != PointerResource(L"onintl.dll",1017,true).slot,
+          "preserve slant in both orientations");
+}
+
+void FirstExclusion() {
+    // Reproduce the state at lock acquisition when the pre-lock observation
+    // of g_hasExclusions was false and UpdateSettings just filled the list.
+    auto original = Fixture(0xff123456);
+    const CursorMatch match{SelectionSlot(4), Target::Chromium};
+    simulateHostLookup = true;
+    simulatedWindowAtPointer = AppWindow();
+    g_excludedApplications = {L"new-host.exe"};
+    for (bool fade : {false, true}) {
+        g_hasExclusions = false;
+        g_pointerTransparency = {fade, 50, 50, ~0u};
+        g_transparencyGroups = fade ? ~0u : 0;
+        g_activeTransparencyStep = 128;
+        g_transparencyMessage = WM_APP + 4;
+        SetCursorForMatch(original, match);
+        Check(GetCursor() == original, "first exclusion blocks both effects during publication");
+        g_hasExclusions = true;
+        SetCursorForMatch(original, match);
+        Check(GetCursor() != original && !!FindTransparencyVariant(GetCursor()) == fade,
+              "allowed window recovers on the next event");
+    }
+    DestroyWindow(simulatedWindowAtPointer);
+    simulatedWindowAtPointer = nullptr;
+    simulateHostLookup = false;
+    SetCursorHook(nullptr);
+    Finish();
+    DestroyCursor(original);
+}
+
+// Use the same synthetic art for unrelated and compatible resource owners.
+// No product binary or particular desktop theme is required.
+void VclFixture(bool form, bool complete) {
+    wchar_t exe[MAX_PATH]{};
+    if (!GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe))) {
+        Check(false, "test module path");
+        return;
+    }
+    std::wstring path(exe);
+    path.resize(path.find_last_of(L"\\/") + 1);
+    path += L"owner-" + std::to_wstring(GetCurrentProcessId()) + L"-";
+    path.resize((std::max)(path.size(), size_t(145)), L'x');
+    path += L".fixture";
+    if (!CopyFileW(exe, path.c_str(), TRUE)) {
+        Check(false, "create private resource fixture");
+        return;
+    }
+    auto update = BeginUpdateResourceW(path.c_str(), TRUE);
+    if (update) {
+        // 32x32 monochrome cursor and one-entry GROUP_CURSOR directory.
+        WORD group[] = {0, 2, 1, 32, 64, 1, 1, 308, 0, 1};
+        DWORD cursor[77] = {0x00070009, 40, 32, 64, 0x00010001};
+        cursor[12] = 0x00ffffff;
+        cursor[21] = 0x007ffe00;
+        char stream[] = "TPF0\005TForm\004Main";
+        const auto add = [&](PCWSTR type, PCWSTR name, void* bytes, DWORD size) {
+            Check(UpdateResourceW(update, type, name, 0, bytes, size), "add test resource");
+        };
+        if (form) add(RT_RCDATA, L"TESTFORM", stream, sizeof(stream));
+        add(RT_CURSOR, MAKEINTRESOURCEW(1), cursor, sizeof(cursor));
+        for (WORD id = 32762; id <= 32767; ++id) {
+            if (complete || id == 32764)
+                add(RT_GROUP_CURSOR, MAKEINTRESOURCEW(id), group, sizeof(group));
+        }
+        add(RT_GROUP_CURSOR, L"NEW_THEME_HEADERSPLIT", group, sizeof(group));
+        add(RT_GROUP_CURSOR, L"NEW_THEME_UNKNOWN", group, sizeof(group));
+        add(RT_GROUP_CURSOR, L"CANVAS_MOVEALL", group, sizeof(group));
+        for (auto direction : {L"NS", L"EW", L"ALL", L"N", L"S", L"W", L"E", L"NE"}) {
+            auto name = std::wstring(L"NEW_THEME_MOVE") + direction;
+            add(RT_GROUP_CURSOR, name.c_str(), group, sizeof(group));
+        }
+        Check(EndUpdateResourceW(update, FALSE), "write test resources");
+    } else {
+        Check(false, "open resource fixture");
+    }
+    for (auto flags : {DWORD(DONT_RESOLVE_DLL_REFERENCES),
+                       DWORD(LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE)}) {
+        auto module = LoadLibraryExW(path.c_str(), nullptr, flags);
+        Check(module != nullptr, "load resource fixture as data");
+        if (module) {
+            WebResources key;
+            Check(key.Read(module) && key.count > 1 && key.bytes, "complete cursor pack fingerprint");
+            WebResources over;
+            over.bytes = 512 * 1024;
+            Check(!over.Read(module), "large pack bypasses scan reuse");
+            const auto result = WebEngine(module, false);
+            const auto reads = cursorResourceLoads;
+            Check(result == Target::Other && WebEngine(module, true) == Target::Other &&
+                  reads == cursorResourceLoads, "unchanged pack reuses complete scan across contexts");
+            for (int size : {32, 48, 96}) {
+                const auto verify = [&](PCWSTR name, bool recognized, size_t slot) {
+                    auto h = static_cast<HCURSOR>(LoadImageW(module, name, IMAGE_CURSOR, size, size, 0));
+                    Check(h != nullptr, "load synthetic cursor");
+                    if (!h) return;
+                    const auto match = ReadResourceSlot(h, false);
+                    Check(match.original == h && (recognized
+                          ? match.target == Target::Vcl && match.slot == slot
+                          : match.target == Target::Other && match.slot == kUnknownSlot),
+                          "resource family and role must agree");
+                    g_enabledTargets = TargetBit(Target::Other);
+                    Check(!ReplacementEnabled(match), "other does not enable VCL");
+                    g_enabledTargets = TargetBit(Target::Vcl);
+                    Check(ReplacementEnabled(match) == recognized, "isolated VCL switch");
+                    DestroyCursor(h);
+                };
+                verify(MAKEINTRESOURCEW(32764), form && complete, SplitterSlot(kVerticalResizeId));
+                verify(L"NEW_THEME_HEADERSPLIT", form, SplitterSlot(kHorizontalResizeId));
+                verify(L"NEW_THEME_UNKNOWN", false, kUnknownSlot);
+                verify(L"CANVAS_MOVEALL", false, kUnknownSlot);
+                verify(L"NEW_THEME_MOVEALL", form, SystemSlot(32654));
+                verify(L"NEW_THEME_MOVENE", form, SystemSlot(32660));
+            }
+            if (form && complete && flags == DONT_RESOLVE_DLL_REFERENCES) {
+                const auto other = path + L".duplicate";
+                if (CopyFileW(path.c_str(), other.c_str(), TRUE)) {
+                    auto sibling = LoadLibraryExW(other.c_str(), nullptr, flags);
+                    Check(sibling && sibling != module, "two distinct owners with a shared prefix");
+                    auto h = static_cast<HCURSOR>(LoadImageW(module, L"NEW_THEME_HEADERSPLIT",
+                                                            IMAGE_CURSOR, 32, 32, 0));
+                    Check(h != nullptr, "ambiguous owner probe");
+                    if (h) {
+                        ICONINFOEXW info{sizeof(info)};
+                        const bool read = GetIconInfoExW(h, &info);
+                        if (info.hbmColor) DeleteObject(info.hbmColor);
+                        if (info.hbmMask) DeleteObject(info.hbmMask);
+                        const auto target = ReadResourceSlot(h, false).target;
+                        Check(read && target == (wcslen(info.szModName) < path.size()
+                            ? Target::Other : Target::Vcl), "ambiguous prefix preserves original");
+                        DestroyCursor(h);
+                    }
+                    if (sibling) FreeLibrary(sibling);
+                    Check(DeleteFileW(other.c_str()), "release sibling fixture");
+                } else {
+                    Check(false, "create sibling fixture");
+                }
+            }
+            FreeLibrary(module);
+        }
+    }
+    // Same group directory, file and hotspot, different cursor pixels.
+    WebResources prior;
+    const auto readPack = [&](WebResources& key) {
+        auto handle = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE);
+        if (!handle) return false;
+        const bool ok = key.Read(handle) && WebEngine(handle, false) == Target::Other;
+        FreeLibrary(handle);
+        return ok;
+    };
+    Check(readPack(prior), "pack before reload");
+    update = BeginUpdateResourceW(path.c_str(), FALSE);
+    if (update) {
+        DWORD cursor[77] = {0x00070009, 40, 32, 64, 0x00010001};
+        cursor[12] = 0x00ffffff;
+        cursor[21] = 0x007ffe01;
+        Check(UpdateResourceW(update, RT_CURSOR, MAKEINTRESOURCEW(1), 0, cursor, sizeof(cursor)) &&
+              EndUpdateResourceW(update, FALSE), "change a single cursor bit");
+        WebResources after;
+        const auto before = cursorResourceLoads;
+        Check(readPack(after) && prior != after && cursorResourceLoads > before,
+              "changed payload invalidates family even with the same resource IDs");
+    } else {
+        Check(false, "reopen fixture resources");
+    }
+    Check(DeleteFileW(path.c_str()), "release test resource fixture");
+}
+
+void VclResources() {
+    const auto verify = [](WORD id, PCWSTR name, size_t slot) {
+        const auto match = VclRole(id, name);
+        Check(match.target == Target::Vcl && match.slot == slot, "VCL resource role");
+    };
+    verify(32761, L"", SystemSlot(kLinkId));
+    verify(32762, L"", kUnknownSlot);
+    verify(32764, L"", SplitterSlot(kVerticalResizeId));
+    verify(32765, L"", SplitterSlot(kHorizontalResizeId));
+    verify(32767, L"", OleSlot(1));
+    verify(0, L"vendor.Grid_hsplit", SplitterSlot(kHorizontalResizeId));
+    verify(0, L"crVSplit", SplitterSlot(kVerticalResizeId));
+    verify(0, L"ALT_HEADERSPLIT", SplitterSlot(kHorizontalResizeId));
+    verify(0, L"Widget.VertSplit", SplitterSlot(kVerticalResizeId));
+    verify(0, L"crHandPoint", SystemSlot(kLinkId));
+    verify(0, L"crSqlWait", kUnknownSlot);
+    verify(0, L"CR_DragLink", OleSlot(4));
+    verify(0, L"DragCopy", OleSlot(3));
+    verify(0, L"Tab_DragMove", OleSlot(2));
+    verify(0, L"crNoDrop", OleSlot(1));
+    WORD id = kFirstAutoscrollId;
+    for (auto name : {L"pan_movens", L"pan_moveew", L"pan_moveall", L"pan_moven", L"pan_moves",
+                      L"pan_movew", L"pan_movee", L"pan_movenw", L"pan_movene", L"pan_movesw", L"pan_movese"})
+        verify(0, name, SystemSlot(id++));
+    for (auto name : {L"", L"X_MOVEALL_2", L"DRAGREMOVE", L"MOVE", L"EDITVSPLIT", L"NEW_MOVETENSION"})
+        Check(VclRole(0, name).target == Target::Other, "partial or unknown name");
+    Check(VclRole(32760, L"VT_MOVEALL").target == Target::Other &&
+          VclRole(32768, L"").target == Target::Other, "unknown ordinal");
+    VclFixture(false, true);
+    VclFixture(true, false);
+    VclFixture(true, true);
     Finish();
 }
 
@@ -1915,19 +2754,23 @@ void HostLookup(bool reentrant) {
         Check(hostNestedPrevious == original, "nested host lookup returns logical prior cursor");
     } else {
         for (unsigned i = 0; i < 1000; ++i) SetCursorForMatch(original, chromium);
-        Check(fullWindowScans == 1, "negative host lookup scans desktop once within 250 ms");
+        Check(!fullWindowScans, "missing owner never scans unrelated windows");
+        HWND unrelated = AppWindow();
+        Check(!FindCursorWindow(GetCurrentThreadId(), nullptr),
+              "unrelated window on the same GUI thread is not the owner");
+        DestroyWindow(unrelated);
         simulatedWindowAtPointer = AppWindow();
         observedHostRoot = nullptr;
         SetCursorForMatch(original, chromium);
         Check(simulatedWindowAtPointer && observedHostRoot == simulatedWindowAtPointer &&
-                  fullWindowScans == 1,
+                  !fullWindowScans,
               "new pointer window is checked immediately during throttle interval");
         DestroyWindow(simulatedWindowAtPointer);
         simulatedWindowAtPointer = nullptr;
         simulatedTime += 250;
         const unsigned before = fullWindowScans;
         SetCursorForMatch(original, chromium);
-        Check(fullWindowScans == before + 1, "host lookup retries after the throttle interval");
+        Check(fullWindowScans == before, "unresolved owner never triggers a desktop scan");
     }
     simulateHostLookup = false;
     SetCursorHook(nullptr);
@@ -1975,7 +2818,20 @@ int main(int argc, char** argv) {
     else if (test == "limit") InstanceLimit();
     else if (test == "reuse") ReuseInstances();
     else if (test == "refresh") SourceRefresh();
+    else if (test == "lookups") LookupAndCompositeCache();
     else if (test == "command-line") ChromiumCommandLines();
+    else if (test == "sources") SourceFilters();
+    else if (test == "recognition") Recognition();
+    else if (test == "resource-budget") ResourceBudget();
+    else if (test == "cache-boundaries") CacheBoundaries();
+    else if (test == "pressure") TransparencyPressure();
+    else if (test == "drag-sources") DragSources();
+    else if (test == "indicator-frames") IndicatorFrames();
+    else if (test == "extra-actions") ExtraActions();
+    else if (test == "sheet-actions") SheetActions();
+    else if (test == "pointer-roles") PointerRoles();
+    else if (test == "first-exclusion") FirstExclusion();
+    else if (test == "vcl-resources") VclResources();
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);

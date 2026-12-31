@@ -31,8 +31,8 @@ try { vm.runInNewContext(bundle, context, { filename: bundlePath, timeout: 10000
 catch (error) { console.error(error.message); process.exit(1); }
 const parser = new context.parserClass('C:/ProgramData/Windhawk');
 const locales = ['en', 'ru-ru', 'es-es', 'de-de', 'pt-br', 'zh-cn'];
-const expectedTargets = ['windows', 'office', 'chromium', 'gecko', 'qt', 'excludedApplications'];
-const expectedCursors = ['link', 'resize', 'move', 'autoscrollOrigin', 'autoscrollArrows', 'selectionArrows', 'cell', 'marginSelection', 'verticalText', 'unavailable'];
+const expectedTargets = ['windows', 'office', 'chromium', 'gecko', 'qt', 'vcl', 'other', 'excludedApplications'];
+const expectedCursors = ['arrow', 'link', 'help', 'unavailable', 'input', 'movement', 'scroll'];
 const expectedSmoothing = ['autoscrollOrigin', 'autoscrollArrows', 'selectionArrows'];
 const expectedParameters = ['activePercent', 'idlePercent', 'idleDelaySeconds', 'idleTransitionMs', 'restoreDurationMs'];
 const expectedPointerTypes = ['normal', 'inputAndSelection', 'linksAndButtons', 'moveAndResize', 'autoscroll', 'busyAndUnavailable'];
@@ -49,12 +49,15 @@ for (const locale of locales) {
   const settings = parser.extractInitialSettings(source, locale);
   assert.equal(JSON.stringify(settings.map(x => x.key)),
     JSON.stringify(['targets', 'cursors', 'indicators', 'smoothing', 'transparencyEnabled', 'transparency', 'extras']));
-  const [, , indicators, smoothing, master, transparency, extras] = settings;
-  assert.equal(indicators.value.map(x => x.key).join(), 'move,copy,link,parameters');
-  assert(indicators.value.slice(0, 3).every(x => x.value === true && x.description));
-  const [shape, color] = indicators.value[3].value;
-  assert.equal(shape.value, 'none');
-  assert.equal(shape.options.length, 3);
+  const [targets, , indicators, smoothing, master, transparency, extras] = settings;
+  const vcl = targets.value.find(x => x.key === 'vcl');
+  assert(vcl.value && vcl.description.includes('Total Commander') && vcl.description.includes('FL Studio'), locale);
+  assert.equal(indicators.value.map(x => x.key).join(), 'move,copy,link,sheets,rotate,formatPainter,contextMenu,handHelp,handBlocked,anchor,disc,parameters');
+  assert(indicators.value.slice(0, -1).every(x => x.value === true && x.description));
+  const [backplate, color] = indicators.value.at(-1).value;
+  assert.equal(backplate.key, 'backplate');
+  assert.equal(backplate.value, false);
+  assert(backplate.description);
   for (const field of color.value) {
     assert.equal(field.value, 'auto');
     const lines = field.description.split(/\r?\n/);
@@ -69,7 +72,7 @@ for (const locale of locales) {
     'cursor,cursorAccent,outline,accent,highlight,#RRGGBB', locale);
   assert(!color.description.includes('auto'));
   if (locale === 'ru-ru') {
-    assert.equal(indicators.value[3].description, 'Общие настройки внешнего вида индикаторов');
+    assert.equal(indicators.value.at(-1).description, 'Общие настройки внешнего вида индикаторов');
     assert.equal(color.value[2].name, 'Контур');
     assert.equal(legend[2], 'outline — цвет контура курсора');
     assert.equal(legend[4], 'highlight — цвет выделения Windows');
@@ -80,6 +83,17 @@ for (const locale of locales) {
   for (const name of expectedSystemSelectorNames[locale]) assert(extras.value[0].name.includes(name), name);
   assert(extras.description);
   extrasNotes.add(extras.description);
+  const groups = settings[1].value.slice(4);
+  assert.deepEqual(groups.map(x => x.key).join(), 'input,movement,scroll');
+  assert.equal(groups[0].value.map(x => x.key).join(), 'text,pen,precision,marginSelection,selectionArrows,cell');
+  assert.equal(groups[1].value.map(x => x.key).join(), 'move,resize,splitters,pages,special');
+  assert.equal(groups[2].value.map(x => x.key).join(), 'origin,direction');
+  const types = [...settings[1].value.slice(0, 4), ...groups.flatMap(x => x.value)];
+  assert.equal(types.length, 17);
+  for (const field of types) {
+    assert.equal(field.value, !['cell','special'].includes(field.key), field.key);
+    assert(field.description);
+  }
   assert.equal(master.value, false);
   assert(master.name && master.description);
   for (const [group, expected] of [[settings[0], expectedTargets], [settings[1], expectedCursors], [smoothing, expectedSmoothing],
@@ -94,7 +108,7 @@ for (const locale of locales) {
   }
   if (locale === 'ru-ru') {
     assert.equal(master.name, 'Прозрачность');
-    assert.equal(master.description, 'При 0% указатель полностью виден, при 100% скрыт');
+    assert.equal(master.description, 'При 0% указатель полностью виден, при 100% скрыт. Настройки не применяются к исключенным приложениям');
     assert.equal(transparency.value[0].name, 'При активности (%)');
     assert.equal(transparency.value[0].description, 'Прозрачность курсора при движении мыши, кликах и прокрутке (при 100% курсор скрыт)');
     assert.equal(transparency.value[1].name, 'При бездействии (%)');
@@ -128,15 +142,14 @@ function check(items) {
 }
 check(raw);
 const engine = parser.extractInitialSettingsForEngine(source);
-assert.equal(Object.keys(engine).length, 39);
+assert.equal(Object.keys(engine).length, 56);
+assert.equal(engine['targets.other'], 1);
+assert.equal(engine['targets.vcl'], 1);
 assert.equal(engine['indicators.parameters.color.outline'], 'auto');
 assert.equal(engine['cursors.unavailable'], 1);
-for (const suffix of suffixes) {
-  const options = raw[2].indicators[3].parameters[0]['$options' + suffix];
-  assert.equal(options.map(x => Object.keys(x)[0]).join(), 'none,square,circle');
-}
+assert.equal(engine['indicators.parameters.backplate'], 0);
 assert.equal(engine['extras.fixLocationAndPerson'], 1);
-assert(Object.hasOwn(engine, 'cursors.selectionArrows'));
+assert(Object.hasOwn(engine, 'cursors.input.selectionArrows'));
 assert(!Object.hasOwn(engine, 'cursors.downSelection'));
 const transparencyDefaults = {
   activePercent: 0,
@@ -157,7 +170,7 @@ for (const [key, value] of Object.entries(transparencyDefaults)) {
 }
 for (const [key, value] of Object.entries(engine)) {
   if (key.startsWith('indicators.parameters.')) {
-    assert.equal(value, key.endsWith('.shape') ? 'none' : 'auto');
+    assert.equal(value, key.endsWith('.backplate') ? 0 : 'auto');
     continue;
   }
   if (expectedParameters.some(parameter => key === `transparency.${parameter}`)) continue;
