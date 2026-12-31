@@ -36,8 +36,16 @@ unsigned systemSelectorReads;
 unsigned systemSelectorFileLoads;
 bool throwOnPersonSelectorRead;
 
+BYTE simulatedAccent;
 LSTATUS WINAPI TestRegGetValue(HKEY key, PCWSTR subkey, PCWSTR value, DWORD flags,
                                LPDWORD type, PVOID buffer, LPDWORD bytes) {
+    if (simulatedAccent && value && std::wstring_view(value) == L"AccentPalette" &&
+        buffer && bytes && *bytes >= 16) {
+        std::memset(buffer, 0, 16);
+        static_cast<BYTE*>(buffer)[12] = simulatedAccent;
+        *bytes = 16;
+        return ERROR_SUCCESS;
+    }
     if (simulateSystemSelector && throwOnPersonSelectorRead && value && std::wstring_view(value) == L"Person") {
         throwOnPersonSelectorRead = false;
         throw std::bad_alloc();
@@ -91,6 +99,8 @@ BOOL WINAPI TestSetSystemCursor(HCURSOR cursor, DWORD) {
 bool simulateScheme;
 HCURSOR schemeCursor;
 unsigned schemeBitmapReads;
+HCURSOR monitoredFrame;
+unsigned frameReads;
 HCURSOR transparencyTestCursor;
 DWORD transparencyTestHotspot;
 decltype(&DefWindowProcW) defaultWindowProc = DefWindowProcW;
@@ -118,6 +128,7 @@ HCURSOR WINAPI TestLoadCursor(HINSTANCE module, LPCWSTR name) {
 
 BOOL WINAPI TestIconInfo(HICON cursor, PICONINFO info) {
     if (simulateScheme && cursor == schemeCursor) ++schemeBitmapReads;
+    if (monitoredFrame && cursor == monitoredFrame) ++frameReads;
     const BOOL found = GetIconInfo(cursor, info);
     if (found && cursor == transparencyTestCursor) info->xHotspot = transparencyTestHotspot;
     return found;
@@ -2304,6 +2315,50 @@ void IndicatorFrames() {
           actual.frames[1].duration == 9 && actual.frames[0].image.width > 32 &&
           center(actual.frames[0].image) == center(actual.frames[1].image),
           "expanded native animation keeps the relative position and rates");
+
+    // A text-brush indicator uses the animated I-beam and a separate arrow palette.
+    constexpr auto role = Role::TextBrush;
+    constexpr auto index = size_t(role);
+    simulateScheme = true;
+    schemeCursor = h;
+    monitoredFrame = fn(h, 0, 1, &rate, &steps);
+    simulatedAccent = 0xaa;
+    g_indicators.icon = {ColorMode::Accent};
+    Check(RefreshSource(role) && frameReads == 1 && g_sources[index]->indicator.icon == 0xaa0000,
+          "read the complete animation and the current accent");
+    auto saved = g_sources[index];
+    simulatedTime = g_nextSourceProbe[index];
+    Check(RefreshSource(role) && frameReads == 1 && g_sources[index] == saved &&
+          g_nextSourceProbe[index] > simulatedTime, "unchanged indicator skips animation decoding");
+    // Keep the same first frame and simulate stale metadata on just the last step.
+    auto stale = std::make_shared<CursorSource>(*saved);
+    stale->frames.back().duration++;
+    g_sources[index] = stale;
+    Check(RefreshSource(role) && frameReads == 2 && *g_sources[index] == *saved,
+          "a later timing change forces a fresh animation");
+    stale = std::make_shared<CursorSource>(*saved);
+    stale->frames.back().nativeFrame = first;
+    Check(stale->frames == saved->frames, "native identities do not prevent sharing the same artwork");
+    g_sources[index] = stale;
+    Check(RefreshSource(role) && frameReads == 3 && *g_sources[index] == *saved,
+          "a different later handle refreshes the probe even for identical artwork");
+    saved = g_sources[index];
+    simulatedAccent = 0xbb;
+    simulatedTime = g_nextSourceProbe[index];
+    Check(RefreshSource(role) && g_sources[index]->indicator.icon == 0xbb0000 &&
+          g_sources[index] != saved, "system color changes refresh an animated indicator");
+    const auto reads = frameReads;
+    g_needsRefresh[index] = true;
+    Check(RefreshSource(role) && frameReads == reads+1, "explicit invalidation rereads all frames");
+    source.frames[1].duration = 12;
+    schemeCursor = MakeReplacement(source, kMappings[OleSlot(3)], false);
+    Check(schemeCursor && RefreshSource(role) && g_sources[index]->frames.size() == 2 &&
+          g_sources[index]->frames[1].duration == 12, "a new scheme animation replaces the old frames");
+    DestroyCursor(schemeCursor);
+    schemeCursor = monitoredFrame = nullptr;
+    simulateScheme = false;
+    simulatedAccent = 0;
+    g_indicators = {};
     DestroyCursor(h);
     base.colorHasAlpha = false;
     base.mask[0] = base.color[0] = 0xffffff;

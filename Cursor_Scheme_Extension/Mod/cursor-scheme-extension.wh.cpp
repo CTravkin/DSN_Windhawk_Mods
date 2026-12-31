@@ -7,7 +7,7 @@
 // @description:de-DE Erweitert das Windows-Zeigerschema um weitere System- und Anwendungszeiger, ergänzt Aktionssymbole und ermöglicht die Anpassung von Kantenglättung und Transparenz
 // @description:pt-BR Estende o esquema de cursores do Windows a mais ponteiros do sistema e dos aplicativos, adiciona indicadores de ação e permite ajustar a suavização e a transparência
 // @description:zh-CN 将 Windows 指针方案应用于更多系统和应用程序指针，添加操作指示器，并支持调整平滑度和透明度
-// @version         2.0.1
+// @version         2.0.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -18,7 +18,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 105
+// Build: 106
 
 // ==WindhawkModReadme==
 /*
@@ -1521,8 +1521,12 @@ struct CursorImage {
 struct CursorFrame {
     CursorImage image;
     DWORD duration;
+    HCURSOR nativeFrame = nullptr;  // Borrowed identity for periodic probes only.
 
-    bool operator==(const CursorFrame&) const = default;
+    // Different native handles can share the same rendered appearance.
+    bool operator==(const CursorFrame& other) const {
+        return duration == other.duration && image == other.image;
+    }
 };
 
 const std::vector<uint32_t>& TransparencyPixels(const CursorImage& image) {
@@ -1570,10 +1574,15 @@ struct IndicatorStyle {
 
 struct CursorSource {
     std::vector<CursorFrame> frames;
-    HCURSOR firstAnimationFrame = nullptr;
     IndicatorStyle indicator;
 
-    bool operator==(const CursorSource&) const = default;
+    bool operator==(const CursorSource& other) const {
+        return indicator == other.indicator && std::equal(
+            frames.begin(), frames.end(), other.frames.begin(), other.frames.end(),
+            [](const CursorFrame& a, const CursorFrame& b) {
+                return a.nativeFrame == b.nativeFrame && a == b;
+            });
+    }
 };
 
 struct IconBitmaps : ICONINFO {
@@ -4493,7 +4502,6 @@ CursorSource ReadCursorSource(HCURSOR cursor, bool prepareSmoothing, HCURSOR fir
     CursorSource source;
     if (firstFrame && steps > 1) {
         size_t pixels = 0;
-        source.firstAnimationFrame = firstFrame;
         for (DWORD step = 0; step < steps && steps <= kMaxAnimationSteps; ++step) {
             DWORD stepCount = 0;
             DWORD rate = 0;
@@ -4506,7 +4514,7 @@ CursorSource ReadCursorSource(HCURSOR cursor, bool prepareSmoothing, HCURSOR fir
             if (pixels > maxPixels) {
                 break;
             }
-            source.frames.push_back({std::move(*image), rate});
+            source.frames.push_back({std::move(*image), rate, frame});
         }
         if (source.frames.size() != steps) {
             source.frames.clear();
@@ -4554,6 +4562,37 @@ void PrepareIndicatorBase(CursorImage& image) {
     image.mask.resize(image.color.size());
 }
 
+IndicatorStyle IndicatorForRole(Role role, const CursorImage& base) {
+    if (role == Role::WordCopy || role == Role::CellBrush || role == Role::TextBrush) {
+        // The palette donor is independent of the base and its animation budget.
+        const auto arrow = LoadCursorW(nullptr, IDC_ARROW);
+        const auto frameInfo = CursorFrameInfo();
+        DWORD rate = 0, count = 0;
+        auto first = arrow && frameInfo ? frameInfo(arrow, 0, 0, &rate, &count) : nullptr;
+        auto sample = ReadCursor(first ? first : arrow, false);
+        if (sample) PrepareIndicatorBase(*sample);
+        return ResolveIndicator(sample ? *sample : base, g_indicators);
+    }
+    auto colors = g_indicators;
+    if (role == Role::BlockedHand && colors.icon.mode == ColorMode::Auto)
+        colors.icon = {ColorMode::Custom, 0xdf0000};
+    return ResolveIndicator(base, colors);
+}
+
+bool SameIndicatorAnimation(HCURSOR cursor, GetCursorFrameInfoFn frameInfo,
+                            const CursorSource& previous) {
+    // Step zero was already checked. Compare the remaining sequence without
+    // reading bitmaps, including repeated frames with different durations.
+    for (DWORD step = 1; step < previous.frames.size(); ++step) {
+        DWORD rate = 0, count = 0;
+        const auto frame = frameInfo(cursor, 0, step, &rate, &count);
+        const auto& cached = previous.frames[step];
+        if (!frame || count != previous.frames.size() ||
+            frame != cached.nativeFrame || rate != cached.duration) return false;
+    }
+    return true;
+}
+
 bool RefreshSource(Role role, HCURSOR input = nullptr) {
     const size_t index = static_cast<size_t>(role);
     if (g_needsRefresh[index] && (role == Role::WordCopy || role == Role::CellBrush)) {
@@ -4576,10 +4615,15 @@ bool RefreshSource(Role role, HCURSOR input = nullptr) {
     DWORD duration = 0;
     HCURSOR firstFrame = frameInfo ? frameInfo(cursor, 0, 0, &duration, &steps) : cursor;
     const bool composite = IsComposite(role);
-    const bool animated = !composite && firstFrame && steps > 1;
     auto& previous = g_sources[index];
-    if (!g_needsRefresh[index] && animated && previous &&
-        previous->firstAnimationFrame == firstFrame) {
+    // Reuse only scheme animations. An application-supplied base can change
+    // independently, as can the palette donor and system colors.
+    if (!g_needsRefresh[index] && !input && !g_compositeInputs[index] &&
+        firstFrame && steps > 1 && previous && previous->frames.size() == steps &&
+        previous->frames.front().nativeFrame == firstFrame &&
+        previous->frames.front().duration == duration &&
+        (!composite || (SameIndicatorAnimation(cursor, frameInfo, *previous) &&
+                        previous->indicator == IndicatorForRole(role, previous->frames.front().image)))) {
         g_nextSourceProbe[index] = GetTickCount64() + kCursorSourceProbeIntervalMs;
         return true;
     }
@@ -4602,21 +4646,7 @@ bool RefreshSource(Role role, HCURSOR input = nullptr) {
             source = ReadCursorSource(cursor, false, firstFrame, steps, frameInfo);
         if (source.frames.empty()) return false;
         for (auto& frame : source.frames) PrepareIndicatorBase(frame.image);
-        if (role == Role::WordCopy || role == Role::CellBrush || role == Role::TextBrush) {
-            // The palette donor is independent of the base and its animation budget.
-            const auto arrow = LoadCursorW(nullptr, IDC_ARROW);
-            DWORD rate = 0, count = 0;
-            auto first = arrow && frameInfo ? frameInfo(arrow, 0, 0, &rate, &count) : nullptr;
-            auto sample = ReadCursor(first ? first : arrow, false);
-            if (sample) PrepareIndicatorBase(*sample);
-            source.indicator = ResolveIndicator(sample ? *sample : source.frames.front().image,
-                                                g_indicators);
-        } else {
-            auto colors = g_indicators;
-            if (role == Role::BlockedHand && colors.icon.mode == ColorMode::Auto)
-                colors.icon = {ColorMode::Custom, 0xdf0000};
-            source.indicator = ResolveIndicator(source.frames.front().image, colors);
-        }
+        source.indicator = IndicatorForRole(role, source.frames.front().image);
     } else {
         source = ReadCursorSource(cursor, prepareSmoothing, firstFrame, steps, frameInfo);
     }
