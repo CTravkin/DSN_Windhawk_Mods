@@ -21,7 +21,7 @@ static HCURSOR WINAPI ComparisonCursor(HINSTANCE module, PCWSTR id) {
 }
 
 namespace {
-constexpr uint32_t background = 0x000d1117;
+constexpr uint32_t background = 0x00ffffff;
 std::filesystem::path output;
 CLSID pngEncoder;
 int count;
@@ -80,39 +80,45 @@ struct Example {
 // Each row identifies a real input. Use the mod to look up the slot and
 // generate both results, so changes to the mapping or palette carry through.
 constexpr Example examples[] = {
-    {L"Windows", L"Help", L"shell32.dll", 1002, MappingSlot(Role::HelpHand, CursorType::HandHelp)},
-    {L"Windows", L"Blocked", L"explorerframe.dll", 103, MappingSlot(Role::BlockedHand, CursorType::HandBlocked)},
-    {L"Windows", L"Context menu", L"mshtml.dll", 9817, MappingSlot(Role::Indicator, CursorType::Menu)},
-    {L"Windows", L"Disc", L"user32.dll", 32663, MappingSlot(Role::Indicator, CursorType::Disc)},
-    {L"Editing", L"Link", L"excel.exe", 268, SystemSlot(kLinkId)},
-    {L"Editing", L"Cell selection", L"excel.exe", 257, SystemSlot(kCrossId)},
-    {L"Editing", L"Italic text", L"wwlib.dll", 1080, MappingSlot(Role::SlantedText, CursorType::VerticalText)},
-    {L"Editing", L"Handwriting", L"excel.exe", 289, MappingSlot(Role::Pen, CursorType::Pen)},
-    {L"Layout", L"Split panes", L"excel.exe", 276, SplitterSlot(kVerticalResizeId)},
-    {L"Layout", L"Resize", L"excel.exe", 282, SystemSlot(kHorizontalResizeId)},
-    {L"Layout", L"Hide margins", L"wwlib.dll", 1462, MappingSlot(Role::Pages, CursorType::Pages, 2)},
-    {L"Layout", L"Show margins", L"wwlib.dll", 1461, MappingSlot(Role::Pages, CursorType::Pages, 6)},
-    {L"Autoscroll", L"Both axes", L"user32.dll", 32654, SystemSlot(32654)},
-    {L"Autoscroll", L"Up", L"user32.dll", 32655, SystemSlot(32655)},
-    {L"Autoscroll", L"Down right", L"user32.dll", 32662, SystemSlot(32662)},
+    // Cards are paired left to right, with everyday actions at the top.
+    {L"Everyday", L"Hand", L"excel.exe", 268, SystemSlot(kLinkId)},
+    {L"Everyday", L"Resize", L"excel.exe", 282, SystemSlot(kHorizontalResizeId)},
+    {L"Everyday", L"Split panes", L"excel.exe", 276, SplitterSlot(kVerticalResizeId)},
+    {L"Everyday", L"Cell selection", L"excel.exe", 257, SystemSlot(kCrossId)},
 
     {L"Drag and drop", L"Move", L"ole32.dll", 2, OleSlot(2)},
     {L"Drag and drop", L"Copy", L"ole32.dll", 3, OleSlot(3)},
     {L"Drag and drop", L"Create link", L"ole32.dll", 4, OleSlot(4)},
     {L"Drag and drop", L"Unavailable", L"ole32.dll", 1, OleSlot(1)},
+
+    {L"Autoscroll", L"Both axes", L"user32.dll", 32654, SystemSlot(32654)},
+    {L"Autoscroll", L"Up", L"user32.dll", 32655, SystemSlot(32655)},
+    {L"Autoscroll", L"Down right", L"user32.dll", 32662, SystemSlot(32662)},
+
+    {L"Text and pages", L"Italic text", L"wwlib.dll", 1080, MappingSlot(Role::SlantedText, CursorType::VerticalText)},
+    {L"Text and pages", L"Hide margins", L"wwlib.dll", 1462, MappingSlot(Role::Pages, CursorType::Pages, 2)},
+    {L"Text and pages", L"Show margins", L"wwlib.dll", 1461, MappingSlot(Role::Pages, CursorType::Pages, 6)},
+
     {L"Excel sheets", L"Move sheet", L"excel.exe", 272, MappingSlot(Role::Indicator, CursorType::Sheet)},
     {L"Excel sheets", L"Move group", L"excel.exe", 273, MappingSlot(Role::Indicator, CursorType::SheetGroup)},
     {L"Excel sheets", L"Copy sheet", L"excel.exe", 274, MappingSlot(Role::Indicator, CursorType::SheetCopy)},
     {L"Excel sheets", L"Copy group", L"excel.exe", 275, MappingSlot(Role::Indicator, CursorType::SheetGroupCopy)},
-    {L"Objects", L"Anchor", L"wwlib.dll", 1330, MappingSlot(Role::Indicator, CursorType::Anchor)},
+
     {L"Objects", L"Rotate", L"wwlib.dll", 1424, MappingSlot(Role::Indicator, CursorType::Rotate)},
     {L"Objects", L"Rotation grip", L"oart.dll", 2032, MappingSlot(Role::RotateHover, CursorType::Rotate)},
     {L"Objects", L"Rotating", L"oart.dll", 2030, MappingSlot(Role::RotateActive, CursorType::Rotate)},
-    {L"Format Painter", L"Object", L"wwlib.dll", 1225, MappingSlot(Role::Indicator, CursorType::Brush)},
-    {L"Format Painter", L"Text", L"wwlib.dll", 1200, MappingSlot(Role::TextBrush, CursorType::Brush)},
-    {L"Format Painter", L"Cell", L"excel.exe", 290, MappingSlot(Role::CellBrush, CursorType::Brush)},
+    {L"Objects", L"Anchor", L"wwlib.dll", 1330, MappingSlot(Role::Indicator, CursorType::Anchor)},
+
+    {L"Pen and brush", L"Handwriting", L"excel.exe", 289, MappingSlot(Role::Pen, CursorType::Pen)},
+    {L"Pen and brush", L"Object brush", L"wwlib.dll", 1225, MappingSlot(Role::Indicator, CursorType::Brush)},
+    {L"Pen and brush", L"Text brush", L"wwlib.dll", 1200, MappingSlot(Role::TextBrush, CursorType::Brush)},
+    {L"Pen and brush", L"Cell brush", L"excel.exe", 290, MappingSlot(Role::CellBrush, CursorType::Brush)},
+
+    {L"Windows", L"Help", L"shell32.dll", 1002, MappingSlot(Role::HelpHand, CursorType::HandHelp)},
+    {L"Windows", L"Blocked", L"explorerframe.dll", 103, MappingSlot(Role::BlockedHand, CursorType::HandBlocked)},
+    {L"Windows", L"Context menu", L"mshtml.dll", 9817, MappingSlot(Role::Indicator, CursorType::Menu)},
+    {L"Windows", L"Disc", L"user32.dll", 32663, MappingSlot(Role::Indicator, CursorType::Disc)},
 };
-static_assert(std::size(examples) % 2 == 0);
 
 HCURSOR Resource(HMODULE module, WORD id, int size) {
     auto cursor = static_cast<HCURSOR>(LoadImageW(module, MAKEINTRESOURCEW(id),
