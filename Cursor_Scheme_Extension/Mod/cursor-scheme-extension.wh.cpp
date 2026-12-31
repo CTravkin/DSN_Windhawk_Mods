@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.13.8
+// @version         1.13.10
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 97
+// Build: 99
 
 // ==WindhawkModReadme==
 /*
@@ -1620,6 +1620,7 @@ struct CursorInstance {
     size_t slot;
     bool smooth;
     std::shared_ptr<const CursorSource> source;
+    ULONGLONG cleanUntil = 0;
 };
 
 struct TransparencyVariant {
@@ -3166,8 +3167,12 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     };
     const auto fallback = [&]() -> CursorMatch {
         if (ownOffice) return {kUnknownSlot, Target::Office};
-        if (named && !ownOffice && engine() != Target::Other)
-            return {kUnknownSlot, *browser};
+        // If the current image is not a known web cursor and a complete
+        // VCL family is present, do not decode every unrelated resource.
+        // A positive web candidate always gets its own engine check before this fallback.
+        if (named && !browser && HasVclResources(resourceOwner.module(),
+                WORD(VclOrdinal::SqlWait), L"", kUnknownSlot)) return {};
+        if (named && engine() != Target::Other) return {kUnknownSlot, *browser};
         return {};
     };
     const bool qtCandidate = !named && bitmaps.hbmColor &&
@@ -3242,19 +3247,32 @@ CursorMatch IdentifyCursor(HCURSOR cursor) {
     }
 
     struct Lookup {
-        HCURSOR cursor = nullptr;
         CursorMatch match;
         bool office = false;
+        ULONGLONG nextProbe = 0;
     };
-    // Bounded per GUI thread. Normal mouse movement usually hits the same slot.
+    // A short MRU list keeps the same 32 slots and has no collision cases.
+    // CursorMatch already carries its input handle. Hits do not renew the
+    // deadline, so a recycled value cannot stay classified indefinitely.
     thread_local std::array<Lookup, 32> entries;
-    const uintptr_t key = reinterpret_cast<uintptr_t>(cursor);
-    auto& entry = entries[(key ^ (key >> 16)) % entries.size()];
     const bool office = ObserveOffice();
-    if (entry.cursor != cursor || entry.office != office) {
-        entry = {cursor, ReadResourceSlot(cursor, office), office};
+    const auto now = GetTickCount64();
+    auto entry = entries.begin();
+    for (; entry != entries.end() && entry->match.original; ++entry) {
+        if (entry->match.original == cursor) break;
     }
-    return entry.match;
+    if (entry == entries.end() || entry->match.original != cursor ||
+        entry->office != office || now >= entry->nextProbe) {
+        const auto match = ReadResourceSlot(cursor, office);
+        if (entry == entries.end()) --entry;
+        *entry = {match, office, now + kCursorSourceProbeIntervalMs};
+    }
+    if (entry != entries.begin()) {
+        const auto newest = *entry;
+        std::move_backward(entries.begin(), entry, entry + 1);
+        entries.front() = newest;
+    }
+    return entries.front().match;
 }
 
 uint32_t SampleSmooth(const CursorImage& source, double centerX, double centerY,
@@ -4485,6 +4503,12 @@ void PrepareIndicatorBase(CursorImage& image) {
 
 bool RefreshSource(Role role, HCURSOR input = nullptr) {
     const size_t index = static_cast<size_t>(role);
+    if (g_needsRefresh[index] && (role == Role::WordCopy || role == Role::CellBrush)) {
+        // A settings or scheme change invalidates all DPI variants, including
+        // those which are not currently the last source of their role.
+        for (auto& instance : g_instances)
+            if (kMappings[instance.slot].role == role) instance.cleanUntil = 0;
+    }
     const bool prepareSmoothing = role == Role::Pages || std::any_of(
         kMappings.begin(), kMappings.end(), [role](const CursorMapping& mapping) {
             return mapping.role == role && (g_smoothingTypes & TypeBit(mapping.type));
@@ -5226,8 +5250,12 @@ size_t OutputPixels(HCURSOR cursor, size_t count) {
 
 HCURSOR InstanceFor(Replacement& image, HCURSOR original,
                     const CursorSource& source, const CursorMapping& mapping) {
-    for (const auto& instance : g_instances) {
+    const size_t role = static_cast<size_t>(mapping.role);
+    const auto cleanUntil = mapping.cleanId && g_compositeInputs[role] == original
+        ? g_nextSourceProbe[role] : 0;
+    for (auto& instance : g_instances) {
         if (instance.generation == image.generation && instance.original == original) {
+            instance.cleanUntil = cleanUntil;
             return instance.cursor;
         }
     }
@@ -5239,6 +5267,7 @@ HCURSOR InstanceFor(Replacement& image, HCURSOR original,
             // Reuse a previous appearance without invalidating any handle that
             // an attached or inherited input queue may still be displaying.
             instance.generation = image.generation;
+            instance.cleanUntil = cleanUntil;
             return instance.cursor;
         }
     }
@@ -5285,7 +5314,7 @@ HCURSOR InstanceFor(Replacement& image, HCURSOR original,
                 return nullptr;
             }
             g_instances.push_back({cursor, original, image.generation, slot, image.smooth,
-                                   g_sources[static_cast<size_t>(mapping.role)]});
+                                   g_sources[role], cleanUntil});
             g_replacementPixels += image.pixels;
             g_extraFrames += count - 1;
         } catch (...) {
@@ -5294,6 +5323,13 @@ HCURSOR InstanceFor(Replacement& image, HCURSOR original,
         }
     }
     return cursor;
+}
+
+HCURSOR RecentComposite(HCURSOR input, size_t slot, bool smooth, ULONGLONG now) {
+    for (const auto& instance : g_instances)
+        if (instance.original == input && instance.slot == slot &&
+            instance.smooth == smooth && now < instance.cleanUntil) return instance.cursor;
+    return nullptr;
 }
 
 class ActiveCursorCall {
@@ -5369,12 +5405,20 @@ HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match, size_t assigned = k
             const auto& mapping = kMappings[slot];
             const size_t role = static_cast<size_t>(mapping.role);
             CheckCursorSettings();
-            const auto input = mapping.cleanId ? cursor : nullptr;
-            if ((!g_needsRefresh[role] && g_sources[role] && g_compositeInputs[role] == input &&
-                 GetTickCount64() < g_nextSourceProbe[role]) ||
-                RefreshSource(mapping.role, input)) {
+            const bool applicationBase = mapping.cleanId && !(g_enabledTypes.load() & TypeBit(mapping.baseType));
+            const auto input = applicationBase ? cursor : nullptr;
+            const bool smooth = (g_smoothingTypes & TypeBit(mapping.type)) != 0;
+            const auto now = GetTickCount64();
+            // Use a published instance only for its own original and appearance.
+            // Alternating inputs must not postpone each other's source probes.
+            const auto recent = input && !g_needsRefresh[role]
+                ? RecentComposite(input, slot, smooth, now) : nullptr;
+            if (recent) {
+                display = recent;
+            } else if ((!g_needsRefresh[role] && g_sources[role] && g_compositeInputs[role] == input &&
+                        now < g_nextSourceProbe[role]) ||
+                       RefreshSource(mapping.role, input)) {
                 const auto& source = *g_sources[role];
-                const bool smooth = (g_smoothingTypes & TypeBit(mapping.type)) != 0;
                 auto& image = g_replacements[slot];
                 if (image && image->smooth != smooth) {
                     if (image->cursor) {

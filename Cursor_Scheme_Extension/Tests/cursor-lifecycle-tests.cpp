@@ -1554,6 +1554,76 @@ void ReuseInstances() {
     DestroyCursor(original);
 }
 
+void LookupAndCompositeCache() {
+    simulateScheme = true;
+    simulatedTime = 100;
+    // Private handles from the same former hash bucket must not evict one
+    // another. Old Windows handle values are not stable after destruction.
+    std::vector<HCURSOR> all;
+    std::array<std::vector<HCURSOR>, 32> buckets;
+    for (unsigned i = 0; i < 65; ++i) {
+        auto h = Fixture(0xff124000 + i);
+        all.push_back(h);
+        const auto k = reinterpret_cast<uintptr_t>(h);
+        buckets[(k ^ (k >> 16)) % 32].push_back(h);
+    }
+    const auto group = std::find_if(buckets.begin(), buckets.end(),
+                                    [](const auto& b) { return b.size() >= 3; });
+    Check(group != buckets.end(), "have three colliding inputs");
+    for (int i = 0; i < 3; ++i)
+        Check(IdentifyCursor((*group)[i]).original == (*group)[i], "cached input identity");
+    const auto reads = cursorResourceChecks;
+    for (int i = 0; i < 150; ++i) IdentifyCursor((*group)[i % 3]);
+    Check(cursorResourceChecks == reads, "three colliding inputs remain warm");
+    simulatedTime += kCursorSourceProbeIntervalMs;
+    IdentifyCursor((*group)[0]);
+    Check(cursorResourceChecks == reads + 1, "expired handle is reclassified");
+
+    // The synthetic provider lacks a clean resource. Its fallback must obey
+    // the same cache boundaries as a native Word or Excel base.
+    g_watchStarted = true;
+    g_enabledTypes = ~TypeBit(CursorType::Cell);
+    const auto slot = MappingSlot(Role::CellBrush, CursorType::Brush);
+    const auto role = size_t(Role::CellBrush);
+    const CursorMatch match{slot, Target::Office};
+    const auto set = [&](int i) {
+        SetCursorForMatch(all[i], match);
+        Check(GetCursorHook() == all[i], "published composite keeps its original");
+        return GetCursor();
+    };
+    const auto first = set(0);
+    const auto deadline = g_nextSourceProbe[role];
+    simulatedTime += 250;
+    const auto second = set(1);
+    Check(first != second && first != all[0] && second != all[1], "private composites");
+    const auto before = cursorResourceChecks;
+    for (int i = 0; i < 100; ++i)
+        Check(set(i % 2) == (i % 2 ? second : first), "alternate cached bases");
+    Check(cursorResourceChecks == before, "no new reads for alternating inputs");
+    simulatedTime = deadline;
+    set(0);
+    Check(cursorResourceChecks > before, "first deadline independent from second");
+    const auto after = cursorResourceChecks;
+    set(1);
+    Check(cursorResourceChecks == after, "second deadline preserved");
+    g_needsRefresh[role] = true;
+    set(0);
+    const auto refreshed = cursorResourceChecks;
+    set(1);
+    Check(cursorResourceChecks > refreshed, "refresh invalidates both inputs");
+    g_enabledTypes = ~0u;
+    g_needsRefresh[role] = true;
+    set(0);
+    const auto schemeDeadline = g_nextSourceProbe[role];
+    simulatedTime += 10;
+    set(1);
+    Check(!g_compositeInputs[role] && g_nextSourceProbe[role] == schemeDeadline,
+          "scheme base does not depend on the original");
+    SetCursorHook(nullptr);
+    Finish();
+    for (auto h : all) DestroyCursor(h);
+}
+
 void SourceRefresh() {
     simulateScheme = true;
     g_watchStarted = true;  // Exercise the fallback with no registry subscription.
@@ -2613,6 +2683,7 @@ int main(int argc, char** argv) {
     else if (test == "limit") InstanceLimit();
     else if (test == "reuse") ReuseInstances();
     else if (test == "refresh") SourceRefresh();
+    else if (test == "lookups") LookupAndCompositeCache();
     else if (test == "command-line") ChromiumCommandLines();
     else if (test == "sources") SourceFilters();
     else if (test == "recognition") Recognition();
