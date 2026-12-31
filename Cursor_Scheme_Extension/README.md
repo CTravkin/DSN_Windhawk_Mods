@@ -2,7 +2,7 @@
 
 **English** · [Русский](README.ru.md) · [DSN Windhawk Mods](../README.md)
 
-Cursor Scheme Extension brings your Windows cursor scheme to applications that use their own pointers. Pointers update automatically when you switch schemes. The mod can also fade the pointer when the mouse is idle and automatically match action indicators to the cursor’s colors.
+Cursor Scheme Extension brings your Windows cursor scheme to applications that use their own pointers. Pointers update automatically when you switch schemes. You can also add drag indicators and fade the pointer when the mouse is idle.
 
 ![32 actions with the mod off and with Aero and Poise, including hovering over a link, resizing a pane, dragging and autoscrolling](Assets/Previews/Comparison.png)
 
