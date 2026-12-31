@@ -23,11 +23,11 @@
 /*
 # Cursor Scheme Extension
 
-**English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/1af922de5a417779538aa53ec401dfb2f9afaf18/Cursor_Scheme_Extension/README.ru.md) · [GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/1af922de5a417779538aa53ec401dfb2f9afaf18/Cursor_Scheme_Extension/README.md)
+**English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/54643ae2951a3c61d5214d6f82bfd921ba6e2f2d/Cursor_Scheme_Extension/README.ru.md) · [GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/54643ae2951a3c61d5214d6f82bfd921ba6e2f2d/Cursor_Scheme_Extension/README.md)
 
-Cursor Scheme Extension brings your Windows cursor scheme to applications that use their own pointers. Pointers update automatically when you switch schemes. You can also add drag indicators and fade the pointer when the mouse is idle.
+Cursor Scheme Extension applies the style of your Windows cursor scheme to system and application pointers the scheme doesn’t cover. The mod replaces legacy pointers with action indicators next to the cursor. You can also adjust pointer smoothing and transparency.
 
-![32 actions with the mod off and with Aero and Poise, including hovering over a link, resizing a pane, dragging and autoscrolling](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/1af922de5a417779538aa53ec401dfb2f9afaf18/Cursor_Scheme_Extension/Assets/Previews/Comparison.png)
+![32 actions with the mod off and with Aero and Poise, including hovering over a link, resizing a pane, dragging and autoscrolling](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/54643ae2951a3c61d5214d6f82bfd921ba6e2f2d/Cursor_Scheme_Extension/Assets/Previews/Comparison.png)
 
 **Default** shows Microsoft’s original pointers with the mod off. Action indicators appear without a background in the **Aero** column and on a circular background in the **[Poise](https://github.com/CTravkin/Poise_Cursor)** column. Both examples use automatic colors and include all the illustrated replacements.
 
@@ -84,7 +84,7 @@ The mod reuses matching replacements when you return to a scheme or smoothing se
 
 ### Setup
 
-Choose a [pointer scheme in Windows](https://support.microsoft.com/en-us/windows/hardware/input-devices/change-mouse-settings) and open the mod’s **Settings** in Windhawk. **Applications and processes** selects the sources. One application can use several sources. **Pointer types** and **Action indicators** control individual replacements.
+Choose a [pointer scheme in Windows](https://support.microsoft.com/en-us/windows/hardware/input-devices/change-mouse-settings) and open the mod’s **Settings** in Windhawk. Pointers update automatically when you switch schemes. **Applications and processes** selects the sources. One application can use several sources. **Pointer types** and **Action indicators** control individual replacements.
 
 > **Important.** Enable both the source and the corresponding pointer type or action. **Office** and **Gecko** are off by default.
 
