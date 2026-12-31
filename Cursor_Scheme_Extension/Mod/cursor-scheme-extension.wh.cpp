@@ -23,11 +23,11 @@
 /*
 # Cursor Scheme Extension
 
-**English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/0507cf277a20fbb6e75c2f50724a57961737c37c/Cursor_Scheme_Extension/README.ru.md) · [GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/0507cf277a20fbb6e75c2f50724a57961737c37c/Cursor_Scheme_Extension/README.md)
+**English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/ee8c7c36d51cbcb2e6f6eb17e71b0c5c644f0de3/Cursor_Scheme_Extension/README.ru.md) · [GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/ee8c7c36d51cbcb2e6f6eb17e71b0c5c644f0de3/Cursor_Scheme_Extension/README.md)
 
-Cursor Scheme Extension brings your Windows cursor scheme to applications that use their own pointers. Pointers update automatically when you switch schemes. You can also add drag indicators and fade the pointer when the mouse is idle.
+Cursor Scheme Extension brings your Windows cursor scheme to applications that use their own pointers. Pointers update automatically when you switch schemes. The mod can also fade the pointer when the mouse is idle and automatically match action indicators to the cursor’s colors.
 
-![32 actions with the mod off and with Aero and Poise, including hovering over a link, resizing a pane, dragging and autoscrolling](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/0507cf277a20fbb6e75c2f50724a57961737c37c/Cursor_Scheme_Extension/Assets/Previews/Comparison.png)
+![32 actions with the mod off and with Aero and Poise, including hovering over a link, resizing a pane, dragging and autoscrolling](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/ee8c7c36d51cbcb2e6f6eb17e71b0c5c644f0de3/Cursor_Scheme_Extension/Assets/Previews/Comparison.png)
 
 **Default** shows Microsoft’s original pointers with the mod off. Action indicators appear without a background in the **Aero** column and on a circular background in the **[Poise](https://github.com/CTravkin/Poise_Cursor)** column. Both examples use automatic colors and include all the illustrated replacements.
 
