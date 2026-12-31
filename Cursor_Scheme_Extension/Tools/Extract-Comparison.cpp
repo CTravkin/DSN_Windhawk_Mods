@@ -81,38 +81,40 @@ struct Example {
 // generate both results, so changes to the mapping or palette carry through.
 constexpr Example examples[] = {
     // Cards are paired left to right, with everyday actions at the top.
+    {L"Everyday", L"Arrow", L"excel.exe", 305, MappingSlot(Role::Arrow, CursorType::Arrow)},
     {L"Everyday", L"Hand", L"excel.exe", 268, SystemSlot(kLinkId)},
     {L"Everyday", L"Resize", L"excel.exe", 282, SystemSlot(kHorizontalResizeId)},
     {L"Everyday", L"Split panes", L"excel.exe", 276, SplitterSlot(kVerticalResizeId)},
-    {L"Everyday", L"Cell selection", L"excel.exe", 257, SystemSlot(kCrossId)},
 
-    {L"Drag and drop", L"Move", L"ole32.dll", 2, OleSlot(2)},
-    {L"Drag and drop", L"Copy", L"ole32.dll", 3, OleSlot(3)},
-    {L"Drag and drop", L"Create link", L"ole32.dll", 4, OleSlot(4)},
-    {L"Drag and drop", L"Unavailable", L"ole32.dll", 1, OleSlot(1)},
+    {L"Drag & drop", L"Move", L"ole32.dll", 2, OleSlot(2)},
+    {L"Drag & drop", L"Copy", L"ole32.dll", 3, OleSlot(3)},
+    {L"Drag & drop", L"Create link", L"ole32.dll", 4, OleSlot(4)},
+    {L"Drag & drop", L"Unavailable", L"ole32.dll", 1, OleSlot(1)},
 
+    {L"Autoscroll", L"Vertical", L"user32.dll", 32652, SystemSlot(32652)},
     {L"Autoscroll", L"Both axes", L"user32.dll", 32654, SystemSlot(32654)},
     {L"Autoscroll", L"Up", L"user32.dll", 32655, SystemSlot(32655)},
-    {L"Autoscroll", L"Down right", L"user32.dll", 32662, SystemSlot(32662)},
+    {L"Autoscroll", L"Down-right", L"user32.dll", 32662, SystemSlot(32662)},
 
-    {L"Text and pages", L"Italic text", L"wwlib.dll", 1080, MappingSlot(Role::SlantedText, CursorType::VerticalText)},
-    {L"Text and pages", L"Hide margins", L"wwlib.dll", 1462, MappingSlot(Role::Pages, CursorType::Pages, 2)},
-    {L"Text and pages", L"Show margins", L"wwlib.dll", 1461, MappingSlot(Role::Pages, CursorType::Pages, 6)},
+    {L"Editing", L"Cell selection", L"excel.exe", 257, SystemSlot(kCrossId)},
+    {L"Editing", L"Italic text", L"wwlib.dll", 1080, MappingSlot(Role::SlantedText, CursorType::VerticalText)},
+    {L"Editing", L"Hide margins", L"wwlib.dll", 1462, MappingSlot(Role::Pages, CursorType::Pages, 2)},
+    {L"Editing", L"Show margins", L"wwlib.dll", 1461, MappingSlot(Role::Pages, CursorType::Pages, 6)},
 
-    {L"Excel sheets", L"Move sheet", L"excel.exe", 272, MappingSlot(Role::Indicator, CursorType::Sheet)},
-    {L"Excel sheets", L"Move group", L"excel.exe", 273, MappingSlot(Role::Indicator, CursorType::SheetGroup)},
-    {L"Excel sheets", L"Copy sheet", L"excel.exe", 274, MappingSlot(Role::Indicator, CursorType::SheetCopy)},
-    {L"Excel sheets", L"Copy group", L"excel.exe", 275, MappingSlot(Role::Indicator, CursorType::SheetGroupCopy)},
+    {L"Sheets", L"Move sheet", L"excel.exe", 272, MappingSlot(Role::Indicator, CursorType::Sheet)},
+    {L"Sheets", L"Move group", L"excel.exe", 273, MappingSlot(Role::Indicator, CursorType::SheetGroup)},
+    {L"Sheets", L"Copy sheet", L"excel.exe", 274, MappingSlot(Role::Indicator, CursorType::SheetCopy)},
+    {L"Sheets", L"Copy group", L"excel.exe", 275, MappingSlot(Role::Indicator, CursorType::SheetGroupCopy)},
 
     {L"Objects", L"Rotate", L"wwlib.dll", 1424, MappingSlot(Role::Indicator, CursorType::Rotate)},
-    {L"Objects", L"Rotation grip", L"oart.dll", 2032, MappingSlot(Role::RotateHover, CursorType::Rotate)},
+    {L"Objects", L"Rotate handle", L"oart.dll", 2032, MappingSlot(Role::RotateHover, CursorType::Rotate)},
     {L"Objects", L"Rotating", L"oart.dll", 2030, MappingSlot(Role::RotateActive, CursorType::Rotate)},
     {L"Objects", L"Anchor", L"wwlib.dll", 1330, MappingSlot(Role::Indicator, CursorType::Anchor)},
 
-    {L"Pen and brush", L"Handwriting", L"excel.exe", 289, MappingSlot(Role::Pen, CursorType::Pen)},
-    {L"Pen and brush", L"Object brush", L"wwlib.dll", 1225, MappingSlot(Role::Indicator, CursorType::Brush)},
-    {L"Pen and brush", L"Text brush", L"wwlib.dll", 1200, MappingSlot(Role::TextBrush, CursorType::Brush)},
-    {L"Pen and brush", L"Cell brush", L"excel.exe", 290, MappingSlot(Role::CellBrush, CursorType::Brush)},
+    {L"Pen & brush", L"Handwriting", L"excel.exe", 289, MappingSlot(Role::Pen, CursorType::Pen)},
+    {L"Pen & brush", L"Object brush", L"wwlib.dll", 1225, MappingSlot(Role::Indicator, CursorType::Brush)},
+    {L"Pen & brush", L"Text brush", L"wwlib.dll", 1200, MappingSlot(Role::TextBrush, CursorType::Brush)},
+    {L"Pen & brush", L"Cell brush", L"excel.exe", 290, MappingSlot(Role::CellBrush, CursorType::Brush)},
 
     {L"Windows", L"Help", L"shell32.dll", 1002, MappingSlot(Role::HelpHand, CursorType::HandHelp)},
     {L"Windows", L"Blocked", L"explorerframe.dll", 103, MappingSlot(Role::BlockedHand, CursorType::HandBlocked)},
@@ -190,6 +192,8 @@ void Render(PCWSTR windows, PCWSTR poise, PCWSTR office) {
     g_smoothingTypes = TypeBit(CursorType::AutoscrollOrigin) |
         TypeBit(CursorType::AutoscrollArrows) | TypeBit(CursorType::SelectionArrows);
     for (bool aero : {true, false}) {
+        // Show both indicator settings without changing the installed mod.
+        g_indicators.shape = aero ? IndicatorShape::None : IndicatorShape::Circle;
         LoadScheme(aero ? windows : poise, aero, modules.at(L"user32.dll"));
         for (size_t i = 0; i < slots.size(); ++i) {
             const auto& mapping = kMappings.at(slots[i]);

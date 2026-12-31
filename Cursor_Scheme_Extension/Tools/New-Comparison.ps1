@@ -77,11 +77,11 @@ $groups = @($cards.Keys)
 $width = 2076
 $gap = 48
 $cardWidth = ($width - $gap) / 2
-$labelWidth = 342
-$cellWidth = ($cardWidth - $labelWidth) / 3
-$heading = 104
+$labelWidth = 370
+$cellWidth = ($cardWidth - 32 - $labelWidth) / 3
+$heading = 132
 $step = 156
-$padding = 20
+$padding = 40
 $height = 0
 $positions = for ($i = 0; $i -lt $groups.Count; $i += 2) {
     $rows = $cards[$groups[$i]].Count
@@ -100,12 +100,12 @@ $surface.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasG
 $surface.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
 $surface.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
 $surface.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
-$edge, $paper, $label, $ink = @(
-    '#D1D9E0', '#FFFFFF', '#46515D', '#252C35'
+$defaultDot, $aeroDot, $poiseDot, $edge, $paper, $label, $ink = @(
+    '#98A4B0', '#008BDF', '#F7A000', '#D1D9E0', '#FFFFFF', '#4C5969', '#17212D'
 ) | ForEach-Object { [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml($_)) }
-$titleFont = [System.Drawing.Font]::new('Segoe UI Semibold', 40, [System.Drawing.GraphicsUnit]::Pixel)
-$headerFont = [System.Drawing.Font]::new('Segoe UI Semibold', 36, [System.Drawing.GraphicsUnit]::Pixel)
-$rowFont = [System.Drawing.Font]::new('Segoe UI', 34, [System.Drawing.GraphicsUnit]::Pixel)
+$titleFont = [System.Drawing.Font]::new('Segoe UI Semibold', 47, [System.Drawing.GraphicsUnit]::Pixel)
+$headerFont = [System.Drawing.Font]::new('Segoe UI Semibold', 34, [System.Drawing.GraphicsUnit]::Pixel)
+$rowFont = [System.Drawing.Font]::new('Segoe UI', 36, [System.Drawing.GraphicsUnit]::Pixel)
 $center = [System.Drawing.StringFormat]::new()
 $center.Alignment = [System.Drawing.StringAlignment]::Center
 $center.LineAlignment = [System.Drawing.StringAlignment]::Center
@@ -136,28 +136,33 @@ function Draw-ComparisonCard([int]$X, [int]$Y, [int]$Height) {
 }
 
 function Draw-ComparisonText([string]$Text, $Font, $Brush, [single]$X, [single]$Y, $Format) {
-    $limit = if ($Format.Alignment -eq [System.Drawing.StringAlignment]::Near) { $labelWidth - 44 } else { $cellWidth }
+    $limit = if ($Format.Alignment -eq [System.Drawing.StringAlignment]::Near) { $labelWidth - 44 } else { $cellWidth - 28 }
     if ($surface.MeasureString($Text,$Font).Width -gt $limit) { throw "Caption too wide: $Text" }
     $surface.DrawString($Text, $Font, $Brush, [System.Drawing.PointF]::new($X,$Y), $Format)
 }
 
 try {
     $columns = [ordered]@{original='Default'; aero='Aero'; poise='Poise'}
+    $dots = @{original=$defaultDot; aero=$aeroDot; poise=$poiseDot}
     for ($i = 0; $i -lt $groups.Count; $i++) {
         $position = $positions[$i -shr 1]
         $x = ($i % 2) * ($cardWidth + $gap)
         $y = $position.Top
         $group = $groups[$i]
         Draw-ComparisonCard $x $y $position.Height
-        Draw-ComparisonText $group $titleFont $ink ($x+26) ($y+56) $left
+        Draw-ComparisonText $group $titleFont $ink ($x+42) ($y+74) $left
         $cx = $x + $labelWidth + $cellWidth/2
         foreach ($column in $columns.Keys) {
-            Draw-ComparisonText $columns[$column] $headerFont $ink $cx ($y+56) $center
+            # Center the marker and its caption together over the pointers.
+            $textWidth = $surface.MeasureString($columns[$column], $headerFont).Width
+            $dotX = $cx - $textWidth/2 - 12
+            $surface.FillEllipse($dots[$column], [single]$dotX, [single]($y+70), 17, 17)
+            Draw-ComparisonText $columns[$column] $headerFont $label ($cx+14) ($y+76) $center
             $cx += $cellWidth
         }
         $mid = $y + $heading + $step/2
         foreach ($row in $cards[$group]) {
-            Draw-ComparisonText $row.Caption $rowFont $label ($x+26) $mid $left
+            Draw-ComparisonText $row.Caption $rowFont $label ($x+44) $mid $left
             $cx = $x + $labelWidth + $cellWidth/2
             foreach ($column in $columns.Keys) {
                 $name = "$column-$($row.Index)"
@@ -177,7 +182,7 @@ try {
     }
     $bitmap.Save($cursorOutput, [System.Drawing.Imaging.ImageFormat]::Png)
 } finally {
-    foreach ($resource in @($surface,$bitmap,$edge,$paper,$label,$ink,
+    foreach ($resource in @($surface,$bitmap,$defaultDot,$aeroDot,$poiseDot,$edge,$paper,$label,$ink,
             $titleFont,$headerFont,$rowFont,$center,$left)) {
         $resource.Dispose()
     }

@@ -2,26 +2,25 @@
 
 **English** · [Русский](README.ru.md) · [DSN Windhawk Mods](../README.md)
 
-Cursor Scheme Extension replaces built-in application pointers with cursors from the active Windows scheme. When you switch schemes, the mod updates the pointers automatically, including the arrows for autoscroll, the crosshair in Excel and the icons shown while dragging.
+Cursor Scheme Extension brings your Windows cursor scheme to applications that use their own pointers. Pointers update automatically when you switch schemes. You can also add drag indicators and fade the pointer when the mouse is idle.
 
-![30 Windows and Office pointers with the mod off and with Aero and Poise, including sheet moves and copies, rotation and Format Painter](Assets/Previews/Comparison.png)
+![32 actions with the mod off and with Aero and Poise, including hovering over a link, resizing a pane, dragging and autoscrolling](Assets/Previews/Comparison.png)
 
-**Default** shows the Windows and Office pointers by Microsoft with the mod turned off. **Aero** and **[Poise](https://github.com/CTravkin/Poise_Cursor)** show the same actions with the mod turned on. All illustrated replacements are enabled and indicator colors are automatic.
+**Default** shows Microsoft’s original pointers with the mod off. Action indicators appear without a background in the **Aero** column and on a circular background in the **[Poise](https://github.com/CTravkin/Poise_Cursor)** column. Both examples use automatic colors and include all the illustrated replacements.
 
 ## Features
 
 | Task | What changes |
 | --- | --- |
-| Navigate | Applications use the scheme’s arrow, pointing hand, help and unavailable pointers. |
-| Edit and select | The mod adapts upright and slanted cursors for horizontal and vertical text, the pen, crosshairs, the mirrored margin arrow and arrows for selecting rows, columns and tables. |
-| Adjust the layout | The scheme applies when moving objects, cells, ranges and guides, resizing objects and dragging pane, row and column dividers. Inward arrows hide page margins and outward arrows show them. |
+| Navigate | The scheme supplies the arrow, pointing hand, help and unavailable pointers. |
+| Move and resize | The scheme applies when moving objects, cells, ranges and guides, resizing objects and dragging pane, row and column dividers. |
+| Drag and drop | A right arrow means move, a plus means copy and a diagonal arrow means create a link. If the application doesn’t specify an action, the mod shows the move indicator. |
 | Autoscroll | After a middle click, the pointer shows the available axes. Moving away from the starting point shows one of eight direction arrows. |
-| Drag and drop | A right arrow means move, a plus means copy and a diagonal arrow means create a link. A drag without an explicit action uses the move indicator. |
-| Drag Excel sheets | One diamond represents a single sheet, two represent a group. A plus marks a copy. **Drag sheets** controls all four states. |
-| Work with Office objects | Indicators show rotation and object anchors. Format Painter adds a brush to an arrow, text cursor or crosshair. |
-| Use Windows controls | The mod shows a context menu icon, a hand with a question mark or prohibition sign, and an arrow with a compact disc. |
+| Write and select | The mod adapts the pen, crosshairs and upright or slanted cursors for horizontal and vertical text. It also replaces the mirrored margin arrow and the arrows for selecting rows, columns and tables. |
+| Use Windows controls | A small icon marks the context menu or a disc. The pointing hand can show a question mark or a prohibition sign. |
+| Adjust visibility | Set separate transparency levels for active use and idle time. Choose which pointer categories fade and how quickly they reappear. |
 
-**Transparency** sets separate visibility levels for active use and idle time. Under **Extras**, the mod can restore the scheme’s **Location Select** and **Person Select** pointers across the session if Windows substitutes Aero.
+Under **Extras**, the mod can restore the scheme’s **Location Select** and **Person Select** pointers across the session if Windows substitutes Aero.
 
 The mod rotates the scheme’s **Alternate Select** (`Up`) pointer for scrolling and selection arrows. It preserves the pointer hotspot and animation timing. Drag indicators stay in place relative to the click point when the action or animation frame changes. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE drag pointers.
 
@@ -47,7 +46,7 @@ If [Chromium Cursor Remap](https://windhawk.net/mods/chromium-cursor-remap) or [
 
 ### Limitations
 
-- The mod recognizes pointers displayed through Windows cursor APIs. Applications control scrolling behavior and keep their own drag graphics and crop handles. Excel and Firefox draw stationary autoscroll markers separately.
+- The mod recognizes pointers displayed through Windows cursor APIs. Applications control scrolling behavior and keep their own drag graphics and crop handles. Some applications, including Firefox and Excel, draw stationary autoscroll markers separately.
 - Monochrome pointers that invert the background keep sharp edges, including on indicators. They stay visible below 50% transparency and disappear at 50% or higher. Changing transparency can restart an animation.
 - Repairing Location Select and Person Select requires files on a local fixed drive. If Explorer exits before restoring a pointer, the repair can persist until Windows reloads the scheme.
 - If the mod reaches a per-process limit, it shows the original pointer when it cannot create a replacement and skips added transparency when it cannot create a variant. Disabling the mod restores the application’s pointer on its next cursor update, usually when the mouse moves.
@@ -81,12 +80,21 @@ In Windhawk, open **Explore**, find [Cursor Scheme Extension](https://windhawk.n
 Choose a [pointer scheme in Windows](https://support.microsoft.com/en-us/windows/hardware/input-devices/change-mouse-settings) and open the mod’s **Settings** in Windhawk. **Applications and processes** selects the sources. One application can use several sources. **Pointer types** and **Action indicators** control individual replacements.
 
 > [!IMPORTANT]
-> Enable both the source and the corresponding pointer type or action. **Office** and **Gecko** are off by default. To replace the Excel crosshair shown above, enable **Office** and **Pointer types → Input and selection → Cell selection**.
+> Enable both the source and the corresponding pointer type or action. **Office** and **Gecko** are off by default.
 
-- **Cell selection** and **Special pointers** (simplified application arrows) are off by default. With cell selection off, Format Painter uses Excel’s own crosshair when available.
-- **Page margins** works independently of resizing and selection in Word and Excel. Turning off an action restores its original pointer.
+- Turn off an action to restore its original pointer. The **Special pointers** option uses the scheme’s move and resize arrows without extra markings. It is off by default.
 - **Smoothing** has separate switches for autoscroll activation, all eight autoscroll arrows and selection arrows.
 - Use **Application exclusions** to disable replacements and transparency, including over excluded windows. Enter one executable name or full path per row. A name covers all installations, a path covers one location. Source switches alone affect only replacements.
+
+<details>
+<summary>Selection, page margins and action indicators in Office</summary>
+
+- To replace the Excel crosshair, enable **Office** and **Pointer types → Input and selection → Cell selection**. Cell selection is off by default.
+- **Page margins** works independently of resizing and selection in Word and Excel. Inward arrows hide margins and outward arrows show them.
+- **Drag sheets** covers moving and copying sheets in Excel. One diamond means a single sheet, two mean a group and a plus marks a copy.
+- Indicators show object rotation and anchors. Format Painter adds a brush to the arrow, text cursor or crosshair. With cell selection off, it uses Excel’s own crosshair when available.
+
+</details>
 
 ### Action indicators
 
