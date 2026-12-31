@@ -49,7 +49,9 @@ for (const locale of locales) {
   const settings = parser.extractInitialSettings(source, locale);
   assert.equal(JSON.stringify(settings.map(x => x.key)),
     JSON.stringify(['targets', 'cursors', 'indicators', 'smoothing', 'transparencyEnabled', 'transparency', 'extras']));
-  const [, , indicators, smoothing, master, transparency, extras] = settings;
+  const [targets, , indicators, smoothing, master, transparency, extras] = settings;
+  const vcl = targets.value.find(x => x.key === 'vcl');
+  assert(vcl.value && vcl.description.includes('Total Commander') && vcl.description.includes('FL Studio'), locale);
   assert.equal(indicators.value.map(x => x.key).join(), 'move,copy,link,sheets,rotate,formatPainter,contextMenu,handHelp,handBlocked,anchor,disc,parameters');
   assert(indicators.value.slice(0, -1).every(x => x.value === true && x.description));
   const [backplate, color] = indicators.value.at(-1).value;

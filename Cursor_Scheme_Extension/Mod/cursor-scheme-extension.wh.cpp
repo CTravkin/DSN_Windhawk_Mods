@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.12.2
+// @version         1.13.2
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 88
+// Build: 91
 
 // ==WindhawkModReadme==
 /*
@@ -111,7 +111,7 @@ Select a pointer scheme in Windows, then open the mod's **Settings**. **Applicat
 | Chromium | Chrome, Edge, Electron, and compatible embedded browsers |
 | Gecko | Firefox and compatible apps: cell selection, resizing, and vertical text |
 | Qt | Panel splitters in applications with a Qt interface |
-| VCL | Splitters, dragging and no-drop pointers in WinSCP and AIMP |
+| VCL | VCL and compatible components in apps such as Total Commander and FL Studio |
 | Other sources | Recognized pointers outside the listed sources |
 
 An app can use several sources. Source switches control replacements only. Exclusions also disable transparency.
@@ -204,12 +204,12 @@ Under **Application exclusions**, below the family switches, add one executable 
       $name:de-DE: "VCL"
       $name:pt-BR: "VCL"
       $name:zh-CN: "VCL"
-      $description: "VCL component pointers in apps such as WinSCP and AIMP"
-      $description:ru-RU: "Указатели компонентов VCL в таких приложениях, как WinSCP и AIMP"
-      $description:es-ES: "Punteros de componentes VCL en aplicaciones como WinSCP y AIMP"
-      $description:de-DE: "Zeiger von VCL-Komponenten in Anwendungen wie WinSCP und AIMP"
-      $description:pt-BR: "Ponteiros de componentes VCL em aplicativos como WinSCP e AIMP"
-      $description:zh-CN: "WinSCP 和 AIMP 等应用中的 VCL 组件指针"
+      $description: "VCL and compatible pointers in apps such as Total Commander and FL Studio"
+      $description:ru-RU: "Указатели VCL и совместимых компонентов в Total Commander, FL Studio и других приложениях"
+      $description:es-ES: "Punteros de VCL y componentes compatibles en aplicaciones como Total Commander y FL Studio"
+      $description:de-DE: "Zeiger von VCL und kompatiblen Komponenten in Anwendungen wie Total Commander und FL Studio"
+      $description:pt-BR: "Ponteiros da VCL e de componentes compatíveis em aplicativos como Total Commander e FL Studio"
+      $description:zh-CN: "Total Commander 和 FL Studio 等应用中的 VCL 及兼容组件指针"
     - other: true
       $name: "Other sources"
       $name:ru-RU: "Другие источники"
@@ -2246,22 +2246,6 @@ bool ChromiumResourceModule(PCWSTR path) {
            HasModuleName(path, L"libcef.dll") || HasModuleName(path, L"browser.dll");
 }
 
-// The same high resource IDs are also used by unrelated frameworks.
-CursorMatch VclResource(PCWSTR module, WORD id) {
-    if (id < 32761 || id > 32767 ||
-        !(HasModuleName(module, L"WinSCP.exe") || HasModuleName(module, L"AIMP.Runtime.dll"))) {
-        return {};
-    }
-    switch (id) {
-    case 32761: return {SystemSlot(kLinkId), Target::Vcl};
-    case 32763: case 32766: return {kUnknownSlot, Target::Vcl, Gesture::Drag};
-    case 32764: return {SplitterSlot(kVerticalResizeId), Target::Vcl};
-    case 32765: return {SplitterSlot(kHorizontalResizeId), Target::Vcl};
-    case 32767: return {OleSlot(1), Target::Vcl};
-    default: return {kUnknownSlot, Target::Vcl};
-    }
-}
-
 size_t OfficeDragSlot(PCWSTR module, WORD id) {
     if (id == 1360 && HasModuleName(module, L"wwlib.dll"))
         return MappingSlot(Role::WordCopy, CursorType::DragCopy);
@@ -2287,29 +2271,167 @@ size_t WebDragSlot(const CursorImage& image) {
 
 // Windows can report a resource mapping as U+0001 followed by its
 // tagged module handle. Never infer the originating DLL from the ID alone.
-bool ResourceOwner(std::wstring_view name, std::wstring_view expected) {
-    if (HasModuleName(name, expected)) return true;
+DWORD MappedResourcePath(std::wstring_view name, wchar_t (&path)[1024]) {
     // WOW64 also returns a 16-digit string. Reject addresses that would
     // truncate in this process instead of aliasing an unrelated mapping.
     if ((name.size() != 17 && name.size() != 1+2*sizeof(uintptr_t)) || name.front() != 1)
-        return false;
+        return 0;
     uint64_t handle = 0;
     for (auto c : name.substr(1)) {
         handle <<= 4;
         if (c >= L'0' && c <= L'9') handle |= c-L'0';
         else if (c >= L'a' && c <= L'f') handle |= c-L'a'+10;
         else if (c >= L'A' && c <= L'F') handle |= c-L'A'+10;
-        else return false;
+        else return 0;
     }
-    if (!(handle & 3) || handle > UINTPTR_MAX) return false;
+    if (!(handle & 3) || handle > UINTPTR_MAX) return 0;
     auto address = reinterpret_cast<void*>(uintptr_t(handle) & ~uintptr_t{3});
     MEMORY_BASIC_INFORMATION region{};
     if (!address || !VirtualQuery(address, &region, sizeof(region)) ||
         region.AllocationBase != address || (region.Type != MEM_IMAGE && region.Type != MEM_MAPPED))
-        return false;
+        return 0;
+    const auto length = K32GetMappedFileNameW(GetCurrentProcess(), address, path, ARRAYSIZE(path));
+    return length < ARRAYSIZE(path) ? length : 0;
+}
+
+bool ResourceOwner(std::wstring_view name, std::wstring_view expected) {
+    if (HasModuleName(name, expected)) return true;
     wchar_t path[1024];
-    const auto length = K32GetMappedFileNameW(GetCurrentProcess(),address,path,ARRAYSIZE(path));
-    return length && length < ARRAYSIZE(path) && HasModuleName({path,length}, expected);
+    const auto length = MappedResourcePath(name, path);
+    return length && HasModuleName({path, length}, expected);
+}
+
+// The built-in VCL cursors are stored as ordinals, not as the Delphi
+// identifiers crDrag etc. Only interpret that layout in a confirmed family.
+enum class VclOrdinal : WORD {
+    HandPoint = 32761, SqlWait, MultiDrag, VSplit, HSplit, Drag, NoDrop
+};
+
+// Origin axes followed by compass directions in Windows panning order.
+constexpr std::wstring_view kVclDirections[] = {
+    L"NS", L"EW", L"ALL", L"N", L"S", L"W", L"E", L"NW", L"NE", L"SW", L"SE"
+};
+static_assert(ARRAYSIZE(kVclDirections) == kLastAutoscrollId - kFirstAutoscrollId + 1);
+
+CursorMatch VclRole(WORD id, std::wstring_view name) {
+    constexpr CursorMatch drag{kUnknownSlot, Target::Vcl, Gesture::Drag};
+    constexpr CursorMatch horizontal{SplitterSlot(kHorizontalResizeId), Target::Vcl};
+    constexpr CursorMatch vertical{SplitterSlot(kVerticalResizeId), Target::Vcl};
+    constexpr CursorMatch forbidden{OleSlot(1), Target::Vcl};
+    constexpr CursorMatch link{SystemSlot(kLinkId), Target::Vcl};
+    if (id) {
+        switch (VclOrdinal(id)) {
+        case VclOrdinal::HandPoint: return link;
+        case VclOrdinal::SqlWait: return {kUnknownSlot, Target::Vcl};
+        case VclOrdinal::MultiDrag: case VclOrdinal::Drag: return drag;
+        case VclOrdinal::VSplit: return vertical;
+        case VclOrdinal::HSplit: return horizontal;
+        case VclOrdinal::NoDrop: return forbidden;
+        default: return {};
+        }
+    }
+
+    // Ignore a component namespace, never a partial word. Resource names
+    // are case insensitive. A changed theme doesn't change the action.
+    const auto separator = name.find_last_of(L"_.");
+    if (separator != name.npos) name.remove_prefix(separator + 1);
+    wchar_t token[24];
+    if (name.empty() || name.size() > ARRAYSIZE(token)) return {};
+    for (size_t i = 0; i < name.size(); ++i) {
+        auto c = name[i];
+        token[i] = c >= L'a' && c <= L'z' ? c - L'a' + L'A' : c;
+    }
+    name = {token, name.size()};
+    if (name.starts_with(L"CR")) name.remove_prefix(2);
+    if (name == L"HSPLIT" || name == L"HEADERSPLIT") return horizontal;
+    if (name == L"VSPLIT" || name == L"VERTSPLIT") return vertical;
+    if (name == L"HANDPOINT") return link;
+    if (name == L"SQLWAIT") return {kUnknownSlot, Target::Vcl};
+    if (name == L"NODROP" || name == L"DRAGNO") return forbidden;
+    if (name == L"DRAG" || name == L"MULTIDRAG") return drag;
+    if (name == L"DRAGMOVE") return {OleSlot(2), Target::Vcl};
+    if (name == L"DRAGCOPY") return {OleSlot(3), Target::Vcl};
+    if (name == L"DRAGLINK") return {OleSlot(4), Target::Vcl};
+    if (!name.starts_with(L"MOVE")) return {};
+    name.remove_prefix(4);
+    for (WORD i = 0; i < ARRAYSIZE(kVclDirections); ++i) {
+        if (name == kVclDirections[i]) return {SystemSlot(kFirstAutoscrollId + i), Target::Vcl};
+    }
+    return {};
+}
+
+// Delphi and compatible form streams start with TPF0. Check resources of
+// the cursor's own module, not frameworks loaded elsewhere in the process.
+BOOL CALLBACK FindFormStream(HMODULE module, PCWSTR type, PWSTR name, LONG_PTR data) {
+    auto res = FindResourceW(module, name, type);
+    if (!res || SizeofResource(module, res) < 4) return TRUE;
+    auto bytes = static_cast<const char*>(LockResource(LoadResource(module, res)));
+    if (!bytes || std::string_view(bytes, 4) != "TPF0") return TRUE;
+    *reinterpret_cast<bool*>(data) = true;
+    return FALSE;
+}
+
+// MOVEALL alone can mean moving objects. Require both axes and the four
+// cardinal directions in the same namespace before treating it as panning.
+bool HasPanningFamily(HMODULE module, std::wstring_view name, WORD systemId) {
+    const auto suffix = kVclDirections[systemId - kFirstAutoscrollId];
+    if (name.size() < suffix.size()) return false;
+    const auto stem = name.substr(0, name.size() - suffix.size());
+    wchar_t sibling[MAX_PATH];
+    if (stem.size() + 3 >= ARRAYSIZE(sibling)) return false;
+    stem.copy(sibling, stem.size());
+    for (std::wstring_view direction : {L"NS", L"EW", L"ALL", L"N", L"S", L"W", L"E"}) {
+        direction.copy(sibling + stem.size(), direction.size());
+        sibling[stem.size() + direction.size()] = 0;
+        if (!FindResourceW(module, sibling, RT_GROUP_CURSOR)) return false;
+    }
+    return true;
+}
+
+bool HasVclResources(HMODULE module, WORD id, PCWSTR name, size_t slot) {
+    if (!FindResourceW(module, id ? MAKEINTRESOURCEW(id) : name, RT_GROUP_CURSOR)) return false;
+    if (id) {
+        // The hand pointer is absent in older versions. A single matching
+        // ordinal in an otherwise unrelated cursor collection is insufficient.
+        for (WORD key = WORD(VclOrdinal::SqlWait); key <= WORD(VclOrdinal::NoDrop); ++key) {
+            if (!FindResourceW(module, MAKEINTRESOURCEW(key), RT_GROUP_CURSOR)) return false;
+        }
+    } else if (slot < kMappings.size()) {
+        const auto systemId = kMappings[slot].systemId;
+        if (systemId >= kFirstAutoscrollId && systemId <= kLastAutoscrollId &&
+            !HasPanningFamily(module, name, systemId)) return false;
+    }
+    if (auto marker = FindResourceW(module, L"DVCLAL", RT_RCDATA);
+        marker && SizeofResource(module, marker) == 16) return true;
+    bool found = false;
+    EnumResourceNamesExW(module, RT_RCDATA, FindFormStream, reinterpret_cast<LONG_PTR>(&found),
+                         RESOURCE_ENUM_LN, 0);
+    return found;
+}
+
+CursorMatch VclResource(const ICONINFOEXW& info) {
+    if (!*info.szModName) return {};
+    const auto role = VclRole(info.wResID, info.szResName);
+    if (role.target != Target::Vcl) return {};
+    HMODULE module = nullptr;
+    if (*info.szModName == 1) {
+        // A data-file mapping cannot be pinned by GetModuleHandleEx. Reopen
+        // local resource data without executing code or using a stale handle.
+        wchar_t path[1024];
+        const auto length = MappedResourcePath(info.szModName, path);
+        std::wstring_view device(path, length);
+        if (!device.starts_with(L"\\Device\\HarddiskVolume")) return {};
+        std::wstring file = L"\\\\?\\GLOBALROOT";
+        file.append(device);
+        module = LoadLibraryExW(file.c_str(), nullptr,
+                                LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    } else {
+        GetModuleHandleExW(0, info.szModName, &module);
+    }
+    if (!module) return {};
+    const bool confirmed = HasVclResources(module, info.wResID, info.szResName, role.slot);
+    FreeLibrary(module);
+    return confirmed ? role : CursorMatch{};
 }
 
 bool IsPowerPointResource(std::wstring_view name) {
@@ -2781,7 +2903,7 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
         const auto drag = OfficeDragSlot(info.szModName, info.wResID);
         if (drag != kUnknownSlot) return {drag, Target::Office};
     }
-    const auto vcl = VclResource(info.szModName, info.wResID);
+    const auto vcl = VclResource(info);
     if (vcl.target == Target::Vcl) return vcl;
     const bool named = *info.szModName;
     const auto fallback = [&]() -> CursorMatch {

@@ -1833,12 +1833,6 @@ void ActionIndicators() {
 }
 
 void SourceFilters() {
-    for (auto name : {L"WinSCP.exe", L"AIMP.Runtime.dll"}) {
-        Check(VclResource(name, 32764).slot == SplitterSlot(kVerticalResizeId), "VCL vertical");
-        Check(VclResource(name, 32765).slot == SplitterSlot(kHorizontalResizeId), "VCL horizontal");
-        Check(VclResource(name, 32767).slot == OleSlot(1), "VCL no drop");
-    }
-    Check(VclResource(L"unrelated.dll", 32764).target == Target::Other, "foreign ID");
     Check(!ReplacementEnabled({kUnknownSlot, Target::Other}), "unknown never substituted");
     for (auto target : {Target::Windows, Target::Office, Target::Chromium, Target::Gecko,
                         Target::Qt, Target::Vcl, Target::Other}) {
@@ -2017,14 +2011,13 @@ void CacheBoundaries() {
 }
 
 void DragSources() {
-    for (auto name : {L"WinSCP.exe", L"AIMP.Runtime.dll"}) {
-        for (auto id : {32763, 32766}) {
-            auto m = VclResource(name, id);
-            Check(m.gesture == Gesture::Drag && SelectSlot(m, false) == OleSlot(2), "neutral VCL drag");
-            g_enabledTypes &= ~TypeBit(CursorType::DragMove);
-            Check(!ReplacementEnabled(m), "disabled move restores neutral drag");
-            g_enabledTypes = ~0u;
-        }
+    for (auto id : {32763, 32766}) {
+        const auto m = VclRole(id, L"");
+        Check(m.target == Target::Vcl && m.gesture == Gesture::Drag, "VCL drag resource");
+        Check(SelectSlot(m, false) == OleSlot(2), "neutral VCL drag");
+        g_enabledTypes &= ~TypeBit(CursorType::DragMove);
+        Check(!ReplacementEnabled(m), "disabled move restores neutral drag");
+        g_enabledTypes = ~0u;
     }
     for (auto [module, id] : {std::pair{L"wwlib.dll",1020}, {L"EXCEL.EXE",269},
                               {L"GRAPH.EXE",264}, {L"VISLIB.dll",10001}, {L"oart.dll",2025}}) {
@@ -2313,6 +2306,112 @@ void FirstExclusion() {
     DestroyCursor(original);
 }
 
+// Use the same synthetic art for unrelated and compatible resource owners.
+// No product binary or particular desktop theme is required.
+void VclFixture(bool form, bool complete) {
+    wchar_t exe[MAX_PATH]{};
+    if (!GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe))) {
+        Check(false, "test module path");
+        return;
+    }
+    auto path = std::wstring(exe) + L"." + std::to_wstring(GetCurrentProcessId()) + L".fixture";
+    if (!CopyFileW(exe, path.c_str(), TRUE)) {
+        Check(false, "create private resource fixture");
+        return;
+    }
+    auto update = BeginUpdateResourceW(path.c_str(), TRUE);
+    if (update) {
+        // 32x32 monochrome cursor and one-entry GROUP_CURSOR directory.
+        WORD group[] = {0, 2, 1, 32, 64, 1, 1, 308, 0, 1};
+        DWORD cursor[77] = {0x00070009, 40, 32, 64, 0x00010001};
+        cursor[12] = 0x00ffffff;
+        cursor[21] = 0x007ffe00;
+        char stream[] = "TPF0\005TForm\004Main";
+        const auto add = [&](PCWSTR type, PCWSTR name, void* bytes, DWORD size) {
+            Check(UpdateResourceW(update, type, name, 0, bytes, size), "add test resource");
+        };
+        if (form) add(RT_RCDATA, L"TESTFORM", stream, sizeof(stream));
+        add(RT_CURSOR, MAKEINTRESOURCEW(1), cursor, sizeof(cursor));
+        for (WORD id = 32762; id <= 32767; ++id) {
+            if (complete || id == 32764)
+                add(RT_GROUP_CURSOR, MAKEINTRESOURCEW(id), group, sizeof(group));
+        }
+        add(RT_GROUP_CURSOR, L"NEW_THEME_HEADERSPLIT", group, sizeof(group));
+        add(RT_GROUP_CURSOR, L"NEW_THEME_UNKNOWN", group, sizeof(group));
+        add(RT_GROUP_CURSOR, L"CANVAS_MOVEALL", group, sizeof(group));
+        for (auto direction : {L"NS", L"EW", L"ALL", L"N", L"S", L"W", L"E", L"NE"}) {
+            auto name = std::wstring(L"NEW_THEME_MOVE") + direction;
+            add(RT_GROUP_CURSOR, name.c_str(), group, sizeof(group));
+        }
+        Check(EndUpdateResourceW(update, FALSE), "write test resources");
+    } else {
+        Check(false, "open resource fixture");
+    }
+    auto module = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    Check(module != nullptr, "load resource fixture as data");
+    if (module) {
+        for (int size : {32, 48, 96}) {
+            const auto verify = [&](PCWSTR name, bool recognized, size_t slot) {
+                auto h = static_cast<HCURSOR>(LoadImageW(module, name, IMAGE_CURSOR, size, size, 0));
+                Check(h != nullptr, "load synthetic cursor");
+                if (!h) return;
+                const auto match = ReadResourceSlot(h, false);
+                Check(match.original == h && (recognized
+                      ? match.target == Target::Vcl && match.slot == slot
+                      : match.target == Target::Other && match.slot == kUnknownSlot),
+                      "resource family and role must agree");
+                g_enabledTargets = TargetBit(Target::Other);
+                Check(!ReplacementEnabled(match), "other does not enable VCL");
+                g_enabledTargets = TargetBit(Target::Vcl);
+                Check(ReplacementEnabled(match) == recognized, "isolated VCL switch");
+                DestroyCursor(h);
+            };
+            verify(MAKEINTRESOURCEW(32764), form && complete, SplitterSlot(kVerticalResizeId));
+            verify(L"NEW_THEME_HEADERSPLIT", form, SplitterSlot(kHorizontalResizeId));
+            verify(L"NEW_THEME_UNKNOWN", false, kUnknownSlot);
+            verify(L"CANVAS_MOVEALL", false, kUnknownSlot);
+            verify(L"NEW_THEME_MOVEALL", form, SystemSlot(32654));
+            verify(L"NEW_THEME_MOVENE", form, SystemSlot(32660));
+        }
+        FreeLibrary(module);
+    }
+    Check(DeleteFileW(path.c_str()), "release test resource fixture");
+}
+
+void VclResources() {
+    const auto verify = [](WORD id, PCWSTR name, size_t slot) {
+        const auto match = VclRole(id, name);
+        Check(match.target == Target::Vcl && match.slot == slot, "VCL resource role");
+    };
+    verify(32761, L"", SystemSlot(kLinkId));
+    verify(32762, L"", kUnknownSlot);
+    verify(32764, L"", SplitterSlot(kVerticalResizeId));
+    verify(32765, L"", SplitterSlot(kHorizontalResizeId));
+    verify(32767, L"", OleSlot(1));
+    verify(0, L"vendor.Grid_hsplit", SplitterSlot(kHorizontalResizeId));
+    verify(0, L"crVSplit", SplitterSlot(kVerticalResizeId));
+    verify(0, L"ALT_HEADERSPLIT", SplitterSlot(kHorizontalResizeId));
+    verify(0, L"Widget.VertSplit", SplitterSlot(kVerticalResizeId));
+    verify(0, L"crHandPoint", SystemSlot(kLinkId));
+    verify(0, L"crSqlWait", kUnknownSlot);
+    verify(0, L"CR_DragLink", OleSlot(4));
+    verify(0, L"DragCopy", OleSlot(3));
+    verify(0, L"Tab_DragMove", OleSlot(2));
+    verify(0, L"crNoDrop", OleSlot(1));
+    WORD id = kFirstAutoscrollId;
+    for (auto name : {L"pan_movens", L"pan_moveew", L"pan_moveall", L"pan_moven", L"pan_moves",
+                      L"pan_movew", L"pan_movee", L"pan_movenw", L"pan_movene", L"pan_movesw", L"pan_movese"})
+        verify(0, name, SystemSlot(id++));
+    for (auto name : {L"", L"X_MOVEALL_2", L"DRAGREMOVE", L"MOVE", L"EDITVSPLIT", L"NEW_MOVETENSION"})
+        Check(VclRole(0, name).target == Target::Other, "partial or unknown name");
+    Check(VclRole(32760, L"VT_MOVEALL").target == Target::Other &&
+          VclRole(32768, L"").target == Target::Other, "unknown ordinal");
+    VclFixture(false, true);
+    VclFixture(true, false);
+    VclFixture(true, true);
+    Finish();
+}
+
 void SelectionSetting() {
     selectionArrowsSetting = 0;
     UpdateSettings();
@@ -2422,6 +2521,7 @@ int main(int argc, char** argv) {
     else if (test == "sheet-actions") SheetActions();
     else if (test == "pointer-roles") PointerRoles();
     else if (test == "first-exclusion") FirstExclusion();
+    else if (test == "vcl-resources") VclResources();
     else if (test == "selection-setting") SelectionSetting();
     else if (test == "action-indicators") ActionIndicators();
     else if (test == "host-reentrant") HostLookup(true);

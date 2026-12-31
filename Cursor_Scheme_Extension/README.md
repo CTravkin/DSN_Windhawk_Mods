@@ -107,7 +107,7 @@ Select a pointer scheme in Windows, then open the mod's **Settings** in Windhawk
 | Chromium | Chrome, Edge, Electron, and compatible embedded browsers |
 | Gecko | Firefox and compatible apps: cell selection, resizing, and vertical text |
 | Qt | Panel splitters in applications with a Qt interface |
-| VCL | Splitters, dragging and no-drop pointers in WinSCP and AIMP |
+| VCL | VCL and compatible components in apps such as Total Commander and FL Studio |
 | Other sources | Recognized pointers outside the listed sources |
 
 An app can use several sources. Source switches control replacements only. Exclusions also disable transparency.
