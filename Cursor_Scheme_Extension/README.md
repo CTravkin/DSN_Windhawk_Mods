@@ -2,7 +2,7 @@
 
 **English** · [Русский](README.ru.md) · [DSN Windhawk Mods](../README.md)
 
-Cursor Scheme Extension brings your Windows cursor scheme to applications that use their own pointers. Pointers update automatically when you switch schemes. You can also add drag indicators and fade the pointer when the mouse is idle.
+Cursor Scheme Extension applies the style of your Windows cursor scheme to system and application pointers the scheme doesn’t cover. The mod replaces legacy pointers with action indicators next to the cursor. You can also adjust pointer smoothing and transparency.
 
 ![32 actions with the mod off and with Aero and Poise, including hovering over a link, resizing a pane, dragging and autoscrolling](Assets/Previews/Comparison.png)
 
@@ -77,7 +77,7 @@ In Windhawk, open **Explore**, find [Cursor Scheme Extension](https://windhawk.n
 
 ### Setup
 
-Choose a [pointer scheme in Windows](https://support.microsoft.com/en-us/windows/hardware/input-devices/change-mouse-settings) and open the mod’s **Settings** in Windhawk. **Applications and processes** selects the sources. One application can use several sources. **Pointer types** and **Action indicators** control individual replacements.
+Choose a [pointer scheme in Windows](https://support.microsoft.com/en-us/windows/hardware/input-devices/change-mouse-settings) and open the mod’s **Settings** in Windhawk. Pointers update automatically when you switch schemes. **Applications and processes** selects the sources. One application can use several sources. **Pointer types** and **Action indicators** control individual replacements.
 
 > [!IMPORTANT]
 > Enable both the source and the corresponding pointer type or action. **Office** and **Gecko** are off by default.
