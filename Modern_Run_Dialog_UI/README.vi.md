@@ -6,7 +6,14 @@ Modern Run Dialog UI thay hộp thoại **Chạy** (**Win + R**) và hộp tho�
 
 Phiên bản này dựa trên [bản mod gốc của caotu2005](https://github.com/caotu2005/windhawk-mods/blob/modernrunui/mods/modern-run-dialog-ui.wh.cpp).
 
-## Bố cục và chủ đề
+## Tính năng
+
+- **Lệnh tùy chỉnh và gợi ý.** Nhập tên để tìm ứng dụng và công cụ Windows. Có thể đặt tên ngắn cho lệnh, chương trình và tệp, cũng như yêu cầu quyền quản trị cho từng lệnh.
+- **Lịch sử lệnh.** Lưu tối đa 50 lệnh gần đây. Có thể ghim hoặc xóa từng mục.
+- **Máy tính và tìm kiếm trên web.** Nhập biểu thức như `sqrt(144)` hoặc `2^10`, rồi chọn kết quả để chèn vào ô nhập và sao chép vào bảng tạm. Dùng `google:<truy vấn>` để tìm trên trình duyệt mặc định.
+- **Chạy với quyền quản trị.** Có thể chạy từng lệnh với quyền quản trị hoặc bật quyền quản trị mặc định. Mod giữ tùy chọn quyền đã chọn trong Trình quản lý Tác vụ.
+
+### Bố cục và chủ đề
 
 <table align="center" width="100%">
   <tbody>
@@ -28,62 +35,64 @@ Phiên bản này dựa trên [bản mod gốc của caotu2005](https://github.c
   </tbody>
 </table>
 
-## Tính năng
+## Yêu cầu hệ thống
 
-- **Lệnh tùy chỉnh và gợi ý.** Nhập tên để tìm ứng dụng và công cụ Windows. Có thể đặt tên ngắn cho lệnh, chương trình và tệp, cũng như yêu cầu quyền quản trị cho từng lệnh.
-- **Lịch sử lệnh.** Lưu tối đa 50 lệnh gần đây. Có thể ghim hoặc xóa từng mục.
-- **Máy tính và tìm kiếm trên web.** Nhập biểu thức như `sqrt(144)` hoặc `2^10`, rồi chọn kết quả để chèn vào ô nhập và sao chép vào bảng tạm. Dùng `google:<truy vấn>` để tìm trên trình duyệt mặc định.
-- **Chạy với quyền quản trị.** Có thể chạy từng lệnh với quyền quản trị hoặc bật quyền quản trị mặc định. Mod giữ tùy chọn quyền đã chọn trong Trình quản lý Tác vụ.
+Cần Windows 10 hoặc 11 và [Windhawk](https://windhawk.net/).
+
+### Hạn chế
+
+Kiểm soát Ứng dụng Thông minh (Smart App Control) có thể chặn tệp DLL không có chữ ký số do Windhawk biên dịch trên máy.
 
 ## Cài đặt
 
-<p align="center"><img src="Assets/Previews/settings.png" alt="Cửa sổ cài đặt Modern Run ở trang Cá nhân hóa"></p>
-
-Các tùy chọn chung có trong cài đặt Modern Run và Windhawk. Cài đặt trong mod áp dụng cho người dùng hiện tại. Khi sửa một tùy chọn trong Windhawk, giá trị mới sẽ thay giá trị đã đặt trong mod cho tùy chọn đó. Một số tùy chọn, như chiều rộng hộp thoại và cỡ chữ, có hiệu lực vào lần mở hộp thoại Chạy tiếp theo.
-
-### Cá nhân hóa
-
-- Chọn chủ đề có sẵn và chế độ màu theo Windows, sáng hoặc tối. Hộp thoại sử dụng biểu tượng Windows Fluent.
-- Tùy chỉnh màu nền, độ mờ đục và độ bo góc của các bảng và hàng được tô sáng. Độ mờ đục mặc định là 60%. Có thể dùng ảnh PNG, JPEG, BMP, WebP hoặc GIF động tối đa 25 MB làm nền.
-- Có thể đặt màu viền cửa sổ, dùng viền mặc định, dùng viền theo Windows hoặc tắt viền.
-- Kiểu **macOS 27** thử nghiệm thêm các nút điều khiển cửa sổ theo kiểu macOS. Hộp thoại Chạy hỗ trợ nền Liquid Glass với sắc độ tùy chỉnh.
-
-### Bố cục và vị trí
-
-- Chọn bố cục và vị trí cửa sổ, đồng thời có thể ghi nhớ vị trí. Chiều rộng có các lựa chọn **Mặc định**, **Hẹp**, **Rộng** hoặc giá trị tùy chỉnh. Chiều cao, cỡ chữ và tỷ lệ giao diện có thể chỉnh riêng.
-- Ẩn riêng từng nút **Duyệt**, **Chạy**, **Đóng** hoặc **Cài đặt** trong mọi bố cục. Các thao tác đã ẩn sẽ xuất hiện trong menu chuột phải kiểu **Windows (Fluent)**.
-
-### Hành vi
-
-- Đặt số lệnh được lưu và số hàng hiển thị, ẩn lịch sử hoặc hiện ngày giờ theo định dạng khu vực của Windows.
-- Có thể xóa nội dung ô nhập khi mở và đóng cửa sổ khi nhấp ra ngoài. Biểu tượng trên thanh tác vụ có thể thu nhỏ và khôi phục cửa sổ, đóng cửa sổ hoặc được ẩn.
-- Có thể mặc định chạy với quyền quản trị và hiện trạng thái trong bảng riêng hoặc qua biểu tượng khiên cạnh ô nhập. Có thể bật **Ctrl + Enter** làm phím tắt bổ sung để đổi quyền.
-
-### Ngôn ngữ hiển thị
-
-Dùng ngôn ngữ hiển thị của Windows hoặc chọn tiếng Anh, tiếng Ả Rập, tiếng Ba Lan, tiếng Bồ Đào Nha (Brazil), tiếng Đức, tiếng Hà Lan, tiếng Hàn, tiếng Hindi, tiếng Indonesia, tiếng Ý, tiếng Mã Lai, tiếng Nga, tiếng Nhật, tiếng Pháp, tiếng Tây Ban Nha, tiếng Thái, tiếng Thổ Nhĩ Kỳ, tiếng Trung (giản thể hoặc phồn thể), tiếng Ukraina hoặc tiếng Việt.
-
-## Nền tảng
-
-Cần Windows 10 hoặc 11 và [Windhawk](https://windhawk.net/). Kiểm soát Ứng dụng Thông minh (Smart App Control) có thể chặn tệp DLL không có chữ ký số do Windhawk biên dịch trên máy.
-
-## Sử dụng và kiểm tra
-
-### Cài đặt
-
-#### Từ danh mục Windhawk (khuyên dùng)
+### Từ danh mục Windhawk
 
 Trong Windhawk, mở **Explore**, tìm **Modern Run Dialog UI** và chọn **Install**. [Trang mod trong danh mục Windhawk](https://windhawk.net/mods/modern-run-dialog-ui)
 
-#### Từ mã nguồn (thủ công)
+### Từ mã nguồn
 
 1. Mở [mã nguồn của mod](Mod/modern-run-dialog-ui.wh.cpp).
 2. Nếu mod đã được cài, mở mod ở chế độ chỉnh sửa trong Windhawk. Nếu cài mới, chọn **Create a New Mod**.
 3. Thay nội dung trình chỉnh sửa bằng toàn bộ mã nguồn, chọn **Compile Mod** và kiểm tra xem mod đã bật chưa.
 
-### Sử dụng
+## Sử dụng
+
+### Lần đầu sử dụng
 
 Nhấn **Win + R** để mở Modern Run thay cho hộp thoại Chạy cổ điển. Nhập lệnh, tên ứng dụng hoặc đường dẫn đến tệp hay thư mục. Trong khi nhập, hộp thoại gợi ý các ứng dụng, công cụ Windows và lệnh tùy chỉnh phù hợp.
+
+### Thiết lập
+
+<p align="center"><img src="Assets/Previews/settings.png" alt="Cửa sổ cài đặt Modern Run ở trang Cá nhân hóa"></p>
+
+Các tùy chọn chung có trong cài đặt Modern Run và Windhawk. Cài đặt trong mod áp dụng cho người dùng hiện tại. Khi sửa một tùy chọn trong Windhawk, giá trị mới sẽ thay giá trị đã đặt trong mod cho tùy chọn đó. Một số tùy chọn, như chiều rộng hộp thoại và cỡ chữ, có hiệu lực vào lần mở hộp thoại Chạy tiếp theo.
+
+#### Cá nhân hóa
+
+- Chọn chủ đề có sẵn và chế độ màu theo Windows, sáng hoặc tối. Hộp thoại sử dụng biểu tượng Windows Fluent.
+- Tùy chỉnh màu nền, độ mờ đục và độ bo góc của các bảng và hàng được tô sáng. Độ mờ đục mặc định là 60%. Có thể dùng ảnh PNG, JPEG, BMP, WebP hoặc GIF động tối đa 25 MB làm nền.
+- Có thể đặt màu viền cửa sổ, dùng viền mặc định, dùng viền theo Windows hoặc tắt viền.
+
+#### Bố cục và vị trí
+
+- Chọn bố cục và vị trí cửa sổ, đồng thời có thể ghi nhớ vị trí. Chiều rộng có các lựa chọn **Mặc định**, **Hẹp**, **Rộng** hoặc giá trị tùy chỉnh. Chiều cao, cỡ chữ và tỷ lệ giao diện có thể chỉnh riêng.
+- Ẩn riêng từng nút **Duyệt**, **Chạy**, **Đóng** hoặc **Cài đặt** trong mọi bố cục. Các thao tác đã ẩn sẽ xuất hiện trong menu chuột phải kiểu **Windows (Fluent)**.
+
+#### Hành vi
+
+- Đặt số lệnh được lưu và số hàng hiển thị, ẩn lịch sử hoặc hiện ngày giờ theo định dạng khu vực của Windows.
+- Có thể xóa nội dung ô nhập khi mở và đóng cửa sổ khi nhấp ra ngoài. Biểu tượng trên thanh tác vụ có thể thu nhỏ và khôi phục cửa sổ, đóng cửa sổ hoặc được ẩn.
+- Có thể mặc định chạy với quyền quản trị và hiện trạng thái trong bảng riêng hoặc qua biểu tượng khiên cạnh ô nhập. Có thể bật **Ctrl + Enter** làm phím tắt bổ sung để đổi quyền.
+
+#### Ngôn ngữ hiển thị
+
+Dùng ngôn ngữ hiển thị của Windows hoặc chọn tiếng Anh, tiếng Ả Rập, tiếng Ba Lan, tiếng Bồ Đào Nha (Brazil), tiếng Đức, tiếng Hà Lan, tiếng Hàn, tiếng Hindi, tiếng Indonesia, tiếng Ý, tiếng Mã Lai, tiếng Nga, tiếng Nhật, tiếng Pháp, tiếng Tây Ban Nha, tiếng Thái, tiếng Thổ Nhĩ Kỳ, tiếng Trung (giản thể hoặc phồn thể), tiếng Ukraina hoặc tiếng Việt.
+
+#### Thử nghiệm
+
+Trong thẻ **Thử nghiệm** của Modern Run Settings, bật kiểu **macOS 27** để thay đổi các nút điều khiển của cả hộp thoại Chạy và cửa sổ cài đặt. Có thể chọn nền mờ mặc định (**Default Blur**) hoặc **Liquid Glass** với sắc độ tùy chỉnh.
+
+### Thao tác chính
 
 - Dùng **↑ / ↓** để duyệt lịch sử và gợi ý. Khi ô nhập trống, nhấn **↑** để mở lịch sử nếu tính năng này đang bật.
 - **Tab** đưa mục đã chọn vào ô nhập để chỉnh sửa. **Enter** chạy mục đã chọn hoặc nội dung trong ô nhập.
@@ -93,6 +102,8 @@ Nhấn **Win + R** để mở Modern Run thay cho hộp thoại Chạy cổ đi�
 - **Delete** xóa mục đã chọn khỏi lịch sử. Nhấp chuột phải vào mục để ghim hoặc xóa.
 
 Dùng mục **Lệnh** trong cài đặt Modern Run để thêm, sửa hoặc xóa lệnh tùy chỉnh.
+
+## Phát triển
 
 ### Kiểm tra
 

@@ -31,6 +31,8 @@ struct CatalogItem {
 constexpr CatalogItem catalog[] = {
     {L"test.missing", 0, -1, 0, L"exe:quick-link-menu-test-462294e5.exe", L"", {}},
     {L"test.exists", 0, -1, 0, L"exe:cmd.exe", L"", {}},
+    {L"test.terminal", 0, -1, 0, L"native:10960", L"", {}},
+    {L"test.admin", 0, 2, 0, L"native:10961", L"", {}},
 };
 std::atomic<bool> unloading;
 
@@ -59,6 +61,14 @@ ModuleWorkQueue moduleWorkQueue;
 #include "../Mod/Source/Availability.h"
 
 void TestCredentials() {
+    const auto available = [](auto const& item) { return std::optional{&item}; };
+    const auto filtered = [](auto const&) { return std::optional<const CatalogItem*>{}; };
+    assert(ResolveAdminTerminal(false, true, available).value() == &catalog[3]);
+    assert(ResolveAdminTerminal(true, false, available).value() == &catalog[3]);
+    assert(ResolveAdminTerminal(true, true, available).value() == &catalog[3]);
+    assert(!ResolveAdminTerminal(false, false, available));
+    assert(!ResolveAdminTerminal(false, true, filtered));
+    assert(!ResolveAdminTerminal(true, true, filtered));
     assert(LegacyAdminApprovalMode(ERROR_FILE_NOT_FOUND, 0));
     assert(LegacyAdminApprovalMode(ERROR_SUCCESS, 1));
     assert(!LegacyAdminApprovalMode(ERROR_SUCCESS, 2));
@@ -170,22 +180,35 @@ void TestSnapshot() {
     moduleWorkQueue.Stop();
 }
 
-void TestWorkQueueStopsWithActiveCallback() {
+void TestWorkQueueStopsWithActiveCallback(bool dedicated) {
     struct Work {
         HANDLE started = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         HANDLE proceed = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         std::atomic<bool> finished{};
+
+        void Run() {
+            SetEvent(started);
+            assert(WaitForSingleObject(proceed, 5000) == WAIT_OBJECT_0);
+            finished = true;
+        }
     } work;
     assert(work.started && work.proceed);
     ModuleWorkQueue queue;
     assert(queue.Start());
-    const auto run = [](PTP_CALLBACK_INSTANCE, void* data) {
-        auto& work = *static_cast<Work*>(data);
-        SetEvent(work.started);
-        assert(WaitForSingleObject(work.proceed, 5000) == WAIT_OBJECT_0);
-        work.finished = true;
+    const auto submit = [&] {
+        if (dedicated) {
+            const DWORD result = queue.StartThread([](void* data) -> DWORD {
+                static_cast<Work*>(data)->Run();
+                return 0;
+            }, &work);
+            assert(result == ERROR_SUCCESS || result == ERROR_CANCELLED);
+            return result == ERROR_SUCCESS;
+        }
+        return queue.Submit([](PTP_CALLBACK_INSTANCE, void* data) {
+            static_cast<Work*>(data)->Run();
+        }, &work);
     };
-    assert(queue.Submit(run, &work));
+    assert(submit());
     assert(WaitForSingleObject(work.started, 5000) == WAIT_OBJECT_0);
     std::atomic<bool> stopped{};
     std::thread stop([&] {
@@ -199,9 +222,10 @@ void TestWorkQueueStopsWithActiveCallback() {
         Sleep(1);
     }
     assert(!stopped);
+    assert(!submit());
     SetEvent(work.proceed);
     stop.join();
-    assert(!queue.Submit(run, &work));
+    assert(!submit());
     CloseHandle(work.proceed);
     CloseHandle(work.started);
 }
@@ -228,6 +252,7 @@ int main() {
     TestDeviceSettings();
     TestSoftwareEthernet();
     TestSnapshot();
-    TestWorkQueueStopsWithActiveCallback();
+    TestWorkQueueStopsWithActiveCallback(false);
+    TestWorkQueueStopsWithActiveCallback(true);
     TestPowerActions();
 }

@@ -11,6 +11,7 @@
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
+// @donateUrl       https://hipolink.net/ctravkin
 // @license         MIT
 // @include         explorer.exe
 // @include         StartMenuExperienceHost.exe

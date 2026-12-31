@@ -57,6 +57,12 @@ void Persistence(const fs::path& root) {
     Require(reopened.ReadFolder(folderB).empty(), "a different parent folder should have its own pins");
     Require(reopened.SetPinned(folderA, report, false), "unpinning should remove the named record");
     Require(PinStore(file).ReadFolder(folderA) == std::vector{photos}, "unpinning should persist");
+    const Item replacement{report.name, L"1:new-file"};
+    Require(reopened.SetPinned(folderA, replacement, true), "pin a new object under the original name");
+    Require(!store.SetPinned(folderA, report, false), "a stale unpin must not remove the replacement pin");
+    Require(!store.SetPinned(folderA, report, true), "a stale pin must not replace the new identity");
+    Require(reopened.ReadFolder(folderA) == std::vector{photos, replacement},
+            "both stale operations must preserve the new pin");
     Require(!fs::exists(file.parent_path() / L"pins.json.lock"), "the lock file should be removed on close");
 }
 
