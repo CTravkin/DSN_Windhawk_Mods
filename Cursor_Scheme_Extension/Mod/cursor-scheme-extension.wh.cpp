@@ -7,7 +7,7 @@
 // @description:de-DE Erweitert das Windows-Zeigerschema um weitere System- und Anwendungszeiger, ergänzt Aktionssymbole und ermöglicht die Anpassung von Kantenglättung und Transparenz
 // @description:pt-BR Estende o esquema de cursores do Windows a mais ponteiros do sistema e dos aplicativos, adiciona indicadores de ação e permite ajustar a suavização e a transparência
 // @description:zh-CN 将 Windows 指针方案应用于更多系统和应用程序指针，添加操作指示器，并支持调整平滑度和透明度
-// @version         2.0.0
+// @version         2.0.1
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -18,7 +18,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 104
+// Build: 105
 
 // ==WindhawkModReadme==
 /*
@@ -3144,7 +3144,7 @@ CursorMatch PointerResource(PCWSTR module, WORD id, bool office) {
     return {};
 }
 
-CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
+CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId, bool forRules) {
     ICONINFOEXW info{sizeof(info)};
     if (!GetIconInfoExW(cursor, &info)) {
         return {};
@@ -3219,13 +3219,13 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     };
     const auto fallback = [&]() -> CursorMatch {
         if (ownOffice) return {kUnknownSlot, Target::Office};
-        // If the current image is not a known web cursor and a complete
-        // VCL family is present, do not decode every unrelated resource.
-        // A positive web candidate always gets its own engine check before this fallback.
-        if (named && !browser && HasVclResources(resourceOwner.module(),
-                WORD(VclOrdinal::SqlWait), L"", kUnknownSlot)) return {};
-        if (named && engine() != Target::Other) return {kUnknownSlot, *browser};
-        return {};
+        // Only explicit rules can use the source of an otherwise unmatched
+        // cursor. Keep evidence already obtained for a web candidate.
+        if (forRules && named && !browser && !HasVclResources(resourceOwner.module(),
+                WORD(VclOrdinal::SqlWait), L"", kUnknownSlot)) {
+            engine();
+        }
+        return {kUnknownSlot, browser.value_or(Target::Other)};
     };
     const bool qtCandidate = !named && bitmaps.hbmColor &&
         (info.xHotspot == 11 || info.xHotspot == 16 || info.xHotspot == 22);
@@ -3285,15 +3285,15 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     return resource ? findSlot(*resource) : fallback();
 }
 
-CursorMatch ReadResourceSlot(HCURSOR cursor, bool office) {
+CursorMatch ReadResourceSlot(HCURSOR cursor, bool office, bool forRules = false) {
     WORD id = 0;
-    auto match = ClassifyCursor(cursor, office, id);
+    auto match = ClassifyCursor(cursor, office, id, forRules);
     match.original = cursor;
     match.resourceId = id;
     return match;
 }
 
-CursorMatch IdentifyCursor(HCURSOR cursor) {
+CursorMatch IdentifyCursor(HCURSOR cursor, bool forRules = false) {
     if (!cursor) {
         return {};
     }
@@ -3301,6 +3301,7 @@ CursorMatch IdentifyCursor(HCURSOR cursor) {
     struct Lookup {
         CursorMatch match;
         bool office = false;
+        bool forRules = false;
         ULONGLONG nextProbe = 0;
     };
     // A short MRU list keeps the same 32 slots and has no collision cases.
@@ -3314,10 +3315,10 @@ CursorMatch IdentifyCursor(HCURSOR cursor) {
         if (entry->match.original == cursor) break;
     }
     if (entry == entries.end() || entry->match.original != cursor ||
-        entry->office != office || now >= entry->nextProbe) {
-        const auto match = ReadResourceSlot(cursor, office);
+        entry->office != office || (forRules && !entry->forRules) || now >= entry->nextProbe) {
+        const auto match = ReadResourceSlot(cursor, office, forRules);
         if (entry == entries.end()) --entry;
-        *entry = {match, office, now + kCursorSourceProbeIntervalMs};
+        *entry = {match, office, forRules, now + kCursorSourceProbeIntervalMs};
     }
     if (entry != entries.begin()) {
         const auto newest = *entry;
@@ -4796,8 +4797,8 @@ size_t SelectSlot(CursorMatch match, bool excludedHost, size_t assigned = kUnkno
         ? automatic : kUnknownSlot;
 }
 
-bool ReplacementEnabled(CursorMatch match) {
-    return SelectSlot(match, false) != kUnknownSlot;
+bool ReplacementEnabled(CursorMatch match, size_t assigned = kUnknownSlot) {
+    return SelectSlot(match, false, assigned) != kUnknownSlot;
 }
 
 const TransparencyVariant* FindTransparencyVariant(HCURSOR cursor) {
@@ -5485,7 +5486,7 @@ HCURSOR WINAPI GetCursorHook() {
 
 HCURSOR SetCursorForMatch(HCURSOR cursor, CursorMatch match, size_t assigned = kUnknownSlot) {
     try {
-        const bool enabled = SelectSlot(match, false, assigned) != kUnknownSlot;
+        const bool enabled = ReplacementEnabled(match, assigned);
         const auto observedStep = ObservedPointerTransparencyStep();
         const auto groups = g_transparencyGroups.load();
         const bool hasTransparency = cursor && g_transparencyMessage && groups && !g_processExcluded.load() &&
@@ -5602,8 +5603,9 @@ HCURSOR SetCursorWithRules(HCURSOR cursor, RuleLookup lookup) {
         const bool shouldIdentify = cursor && !g_processExcluded.load(std::memory_order_acquire) &&
             (hasReplacements || (g_transparencyMessage && g_transparencyGroups.load() &&
              ObservedPointerTransparencyStep().value_or(g_activeTransparencyStep.load())));
-        const auto match = shouldIdentify ? IdentifyCursor(cursor) : CursorMatch{};
-        const auto assigned = lookup && shouldIdentify &&
+        const bool useRules = lookup && hasReplacements;
+        const auto match = shouldIdentify ? IdentifyCursor(cursor, useRules) : CursorMatch{};
+        const auto assigned = useRules && shouldIdentify &&
             (g_enabledTargets.load() & TargetBit(match.target)) ? lookup(match) : kUnknownSlot;
         return SetCursorForMatch(cursor, match, assigned);
     } catch (...) {

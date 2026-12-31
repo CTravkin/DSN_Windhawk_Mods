@@ -57,6 +57,12 @@ LSTATUS WINAPI TestRegGetValue(HKEY key, PCWSTR subkey, PCWSTR value, DWORD flag
     return ERROR_SUCCESS;
 }
 
+unsigned cursorGroupScans;
+BOOL WINAPI TestResourceNames(HMODULE module, LPCWSTR type, ENUMRESNAMEPROCW fn, LONG_PTR data) {
+    if (type == RT_GROUP_CURSOR) ++cursorGroupScans;
+    return EnumResourceNamesW(module, type, fn, data);
+}
+
 unsigned cursorResourceLoads;
 HANDLE WINAPI TestLoadImage(HINSTANCE module, LPCWSTR name, UINT type, int width,
                             int height, UINT flags) {
@@ -317,6 +323,7 @@ HICON WINAPI TestCreateIconFromResourceEx(PBYTE data, DWORD size, BOOL icon, DWO
 #define GetAncestor TestGetAncestor
 #define GetCommandLineW TestCommandLine
 #define LoadCursorW TestLoadCursor
+#define EnumResourceNamesW TestResourceNames
 #define LoadImageW TestLoadImage
 #define RegGetValueW TestRegGetValue
 #define SetSystemCursor TestSetSystemCursor
@@ -338,6 +345,7 @@ HICON WINAPI TestCreateIconFromResourceEx(PBYTE data, DWORD size, BOOL icon, DWO
 #undef GetIconInfoExW
 #undef LoadCursorW
 #undef LoadImageW
+#undef EnumResourceNamesW
 #undef RegGetValueW
 #undef SetSystemCursor
 #undef GetCommandLineW
@@ -2605,6 +2613,51 @@ void VclFixture(bool form, bool complete) {
             WebResources over;
             over.bytes = 512 * 1024;
             Check(!over.Read(module), "large pack bypasses scan reuse");
+            if (!form) {
+                const auto h = static_cast<HCURSOR>(LoadImageW(module, L"NEW_THEME_UNKNOWN",
+                                                               IMAGE_CURSOR, 32, 32, 0));
+                Check(h != nullptr, "unknown cursor for automatic and explicit lookup");
+                simulateHostLookup = true;
+                simulatedTime += 2000;
+                const auto scans = cursorGroupScans;
+                for (int probe = 0; probe < 2; ++probe) {
+                    simulatedTime += kCursorSourceProbeIntervalMs;
+                    const auto match = IdentifyCursor(h);
+                    Check(match.slot == kUnknownSlot && match.gesture == Gesture::None &&
+                          cursorGroupScans == scans, "no module scan for an automatic miss");
+                }
+                static unsigned calls;
+                calls = 0;
+                const auto lookup = [](const CursorMatch& m) {
+                    if (m.original && m.slot == kUnknownSlot && m.target == Target::Other) ++calls;
+                    return kUnknownSlot;
+                };
+                const auto previous = GetCursor();
+                const auto targets = g_enabledTargets.exchange(0);
+                const auto message = g_transparencyMessage;
+                g_transparencyMessage = WM_APP + 4;
+                const auto groups = g_transparencyGroups.exchange(GroupBit(PointerGroup::Normal));
+                const auto active = g_activeTransparencyStep.exchange(1);
+                simulatedTime += kCursorSourceProbeIntervalMs;
+                const auto checks = cursorResourceChecks;
+                SetCursorWithRules(h, lookup);
+                Check(cursorResourceChecks > checks && cursorGroupScans == scans && !calls,
+                      "transparency identifies without rule scans when all sources are off");
+                g_transparencyMessage = message;
+                g_transparencyGroups = groups;
+                g_activeTransparencyStep = active;
+                g_enabledTargets = TargetBit(Target::Other);
+                SetCursorWithRules(h, lookup);
+                Check(cursorGroupScans > scans && calls == 1,
+                      "rule lookup can resolve the source after an automatic miss");
+                const auto resolved = cursorGroupScans;
+                SetCursorWithRules(h, lookup);
+                Check(cursorGroupScans == resolved && calls == 2, "reuse rule source until expiry");
+                g_enabledTargets = targets;
+                SetCursor(previous);
+                simulateHostLookup = false;
+                DestroyCursor(h);
+            }
             const auto result = WebEngine(module, false);
             const auto reads = cursorResourceLoads;
             Check(result == Target::Other && WebEngine(module, true) == Target::Other &&
