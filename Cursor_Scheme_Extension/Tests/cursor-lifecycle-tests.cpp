@@ -57,8 +57,10 @@ LSTATUS WINAPI TestRegGetValue(HKEY key, PCWSTR subkey, PCWSTR value, DWORD flag
     return ERROR_SUCCESS;
 }
 
+unsigned cursorResourceLoads;
 HANDLE WINAPI TestLoadImage(HINSTANCE module, LPCWSTR name, UINT type, int width,
                             int height, UINT flags) {
+    if (module && type == IMAGE_CURSOR && !flags) ++cursorResourceLoads;
     if (simulateSystemSelector && (flags & LR_LOADFROMFILE)) ++systemSelectorFileLoads;
     if (pendingSystemSelector && (flags & LR_LOADFROMFILE) && name == systemSelectorLoadTrigger) {
         if (simulatedSystemSelector) DestroyCursor(simulatedSystemSelector);
@@ -2598,6 +2600,15 @@ void VclFixture(bool form, bool complete) {
         auto module = LoadLibraryExW(path.c_str(), nullptr, flags);
         Check(module != nullptr, "load resource fixture as data");
         if (module) {
+            WebResources key;
+            Check(key.Read(module) && key.count > 1 && key.bytes, "complete cursor pack fingerprint");
+            WebResources over;
+            over.bytes = 512 * 1024;
+            Check(!over.Read(module), "large pack bypasses scan reuse");
+            const auto result = WebEngine(module, false);
+            const auto reads = cursorResourceLoads;
+            Check(result == Target::Other && WebEngine(module, true) == Target::Other &&
+                  reads == cursorResourceLoads, "unchanged pack reuses complete scan across contexts");
             for (int size : {32, 48, 96}) {
                 const auto verify = [&](PCWSTR name, bool recognized, size_t slot) {
                     auto h = static_cast<HCURSOR>(LoadImageW(module, name, IMAGE_CURSOR, size, size, 0));
@@ -2647,6 +2658,30 @@ void VclFixture(bool form, bool complete) {
             }
             FreeLibrary(module);
         }
+    }
+    // Same group directory, file and hotspot, different cursor pixels.
+    WebResources prior;
+    const auto readPack = [&](WebResources& key) {
+        auto handle = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE);
+        if (!handle) return false;
+        const bool ok = key.Read(handle) && WebEngine(handle, false) == Target::Other;
+        FreeLibrary(handle);
+        return ok;
+    };
+    Check(readPack(prior), "pack before reload");
+    update = BeginUpdateResourceW(path.c_str(), FALSE);
+    if (update) {
+        DWORD cursor[77] = {0x00070009, 40, 32, 64, 0x00010001};
+        cursor[12] = 0x00ffffff;
+        cursor[21] = 0x007ffe01;
+        Check(UpdateResourceW(update, RT_CURSOR, MAKEINTRESOURCEW(1), 0, cursor, sizeof(cursor)) &&
+              EndUpdateResourceW(update, FALSE), "change a single cursor bit");
+        WebResources after;
+        const auto before = cursorResourceLoads;
+        Check(readPack(after) && prior != after && cursorResourceLoads > before,
+              "changed payload invalidates family even with the same resource IDs");
+    } else {
+        Check(false, "reopen fixture resources");
     }
     Check(DeleteFileW(path.c_str()), "release test resource fixture");
 }

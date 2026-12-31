@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.13.13
+// @version         1.13.14
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 102
+// Build: 103
 
 // ==WindhawkModReadme==
 /*
@@ -2334,6 +2334,7 @@ struct WebFamily {
     bool action = false;
     bool office = false;
     unsigned hands = 0;
+    bool complete = true;
 
     Target Engine() const {
         if ((hands & 12) == 12 && !(hands & 3) && !directions) return Target::Gecko;
@@ -2362,6 +2363,8 @@ BOOL CALLBACK FindWebResource(HMODULE module, LPCWSTR, LPWSTR name, LONG_PTR dat
                     family.action = true;
                 }
             }
+        } else {
+            family.complete = false;
         }
         return TRUE;
     } catch (...) {
@@ -2370,10 +2373,65 @@ BOOL CALLBACK FindWebResource(HMODULE module, LPCWSTR, LPWSTR name, LONG_PTR dat
     }
 }
 
+// Keep only the evidence from one complete scan per thread. Neither an
+// HMODULE nor a path identifies the same resources after a reload. Check
+// both the group directories and the actual cursor data on every lookup.
+struct WebResources {
+    uint64_t hash = 0xcbf29ce484222325;
+    unsigned count = 0;
+    size_t bytes = 0;
+
+    bool operator==(const WebResources&) const = default;
+
+    void Add(uint64_t value) {
+        hash = (hash ^ value) * 0x100000001b3;
+    }
+
+    static BOOL CALLBACK Visit(HMODULE module, LPCWSTR type, LPWSTR name, LONG_PTR data) {
+        auto& key = *reinterpret_cast<WebResources*>(data);
+        const auto resource = FindResourceW(module, name, type);
+        const DWORD size = resource ? SizeofResource(module, resource) : 0;
+        // Large or incomplete packs use the ordinary decoding path.
+        if (!size || ++key.count > 256 || size > 512 * 1024 - key.bytes) return FALSE;
+        const auto* p = static_cast<const BYTE*>(LockResource(LoadResource(module, resource)));
+        if (!p) return FALSE;
+        key.bytes += size;
+        key.Add(reinterpret_cast<uintptr_t>(type));
+        if (IS_INTRESOURCE(name)) {
+            key.Add(reinterpret_cast<uintptr_t>(name));
+        } else {
+            key.Add(0x10000);
+            for (auto c : std::wstring_view(name)) key.Add(c);
+        }
+        key.Add(size);
+        for (DWORD i = 0; i < size; ++i) key.Add(p[i]);
+        return TRUE;
+    }
+
+    bool Read(HMODULE module) {
+        return EnumResourceNamesW(module, RT_GROUP_CURSOR, Visit, reinterpret_cast<LONG_PTR>(this)) &&
+               EnumResourceNamesW(module, RT_CURSOR, Visit, reinterpret_cast<LONG_PTR>(this));
+    }
+};
+
 Target WebEngine(HMODULE module, bool office) {
+    if (!module) return Target::Other;
+    struct LastScan {
+        WebResources resources;
+        WebFamily family;
+    };
+    thread_local LastScan last;
+    WebResources resources;
+    const bool reusable = resources.Read(module);
+    if (reusable && resources == last.resources) {
+        auto family = last.family;
+        family.office = office;  // Host policy is independent of the artwork.
+        return family.Engine();
+    }
     WebFamily family{0, false, office};
-    if (!module || !EnumResourceNamesW(module, RT_GROUP_CURSOR, FindWebResource,
-                                        reinterpret_cast<LONG_PTR>(&family))) return Target::Other;
+    if (!EnumResourceNamesW(module, RT_GROUP_CURSOR, FindWebResource,
+                            reinterpret_cast<LONG_PTR>(&family))) return Target::Other;
+    if (reusable && family.complete) last = {resources, family};
     return family.Engine();
 }
 
