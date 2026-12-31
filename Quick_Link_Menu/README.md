@@ -1,6 +1,6 @@
 # Quick Link Menu
 
-**English** · [Русский](README.ru.md)
+**English** · [Русский](README.ru.md) · [DSN Windhawk Mods](../README.md)
 
 Quick Link Menu lets you add commands, submenus, icons, and quick launch keys
 to the native Windows 11 menu. Press **Win+X** or right-click Start to open it.
@@ -9,6 +9,8 @@ to the native Windows 11 menu. Press **Win+X** or right-click Start to open it.
 
 ![Windows 11 Win+X and four Quick Link Menu configurations, including the Development, Projects and Windhawk submenus](Assets/Previews/Comparison.png)
 
+Group Windows tools and your own shortcuts in submenus. Each command can have a custom name, icon, position and quick launch key. The menu can also open programs, files, folders and URLs.
+
 ### Menu sections
 
 - **Settings** — Windows pages such as Display, Sound, VPN, and Windows Update.
@@ -16,10 +18,51 @@ to the native Windows 11 menu. Press **Win+X** or right-click Start to open it.
 - **Administration** — Services, Event Viewer, Registry Editor, and Terminal.
 - **Basic commands** — Run, Task Manager, File Explorer, Search, Desktop, and power actions.
 
+## System requirements
+
+[Windhawk](https://windhawk.net/) and Windows 11 x64 or ARM64.
+Settings are available in English, Russian, Spanish, German, Brazilian Portuguese,
+and Simplified Chinese.
+
+### Compatibility
+
+Quick Link Menu requires the native Win+X menu. Mods that replace it are incompatible,
+including [Windows 10 Win+X restorer on Win11 24H2](https://github.com/ramensoftware/windhawk-mods/blob/main/mods/windows-10-winx-restorer.wh.cpp).
+
+### Limitations
+
+- Windows edition, components, hardware, and policies affect built-in commands.
+  Available children remain if a parent action is unavailable. Empty menus
+  fall back to standard Win+X.
+
+## Installation
+
+### Windhawk catalog
+
+In **Explore**, open
+[Quick Link Menu](https://windhawk.net/mods/quick-link-menu) and select **Install**.
+
+### From source
+
+1. In Windhawk, select **Create a New Mod**.
+2. Replace the contents of `mod.wh.cpp` with the complete [mod source](Mod/quick-link-menu.wh.cpp).
+3. Select **Compile Mod** or press `Ctrl+B` with the Windhawk sidebar open.
+   Exit the editor and check that the mod is enabled.
+
+To update a local mod, replace its source and compile again.
+[Windhawk editing mode guide](https://github.com/ramensoftware/windhawk/wiki/Editing-mode-guidelines)
+
+## Usage
+
+### Setup
+
+Open **Windhawk → Quick Link Menu → Settings**. Section switches appear below
+their descriptions. Command switches follow menu order.
+
 File Explorer opens its configured start page. Search, Desktop, and the Documents
 and Pictures shortcuts under File Explorer are hidden by default.
 
-### General settings
+#### General settings
 
 - **Open submenus** on hover (default), after a delay, on arrow hover, or on arrow click.
 - **Quick launch keys** are off by default. **Visible only** covers open menus.
@@ -33,14 +76,14 @@ and Pictures shortcuts under File Explorer are hidden by default.
 
 If elevation is unavailable, commands run normally. Canceling UAC stops the launch.
 
-### Special settings
+#### Special settings
 
 - **Terminal as administrator** swaps the two commands, names, and keys without
   moving the submenu. Terminal (Admin) is hidden by default. **Shift** still works.
 - **Power action** — **one click shuts down Windows by default**. Choose **None**
   to open the submenu instead. Shut down and Restart switches include update variants.
 
-### Customize commands
+#### Customize commands
 
 Select a command by its original path to rename it or change its icon.
 Built-in labels follow the Windows display language.
@@ -49,7 +92,7 @@ Built-in labels follow the Windows display language.
   or `&&` for a literal `&`.
 - Without a marker, built-in commands keep their original shortcut, if any.
 
-### Additional commands
+#### Additional commands
 
 - **Path** is enough to add a program, script, shortcut, folder, document, URL,
   or protocol. Spaces and environment variables are supported.
@@ -63,7 +106,7 @@ Built-in labels follow the Windows display language.
 Unplaced commands appear below a separator at the bottom in list order.
 Unavailable custom commands stay in the menu.
 
-### Placement
+#### Placement
 
 Choose a command, its **Position**, and a **Related item**.
 
@@ -78,17 +121,7 @@ conflict, the latest valid rule takes precedence. There is no fixed depth limit,
 but submenus may overlap near the screen edge. The lists exclude the power menu
 and its actions.
 
-#### Example — add Notepad to the File Explorer submenu
-
-1. In **Additional commands**, enter `notepad` as the identifier, `notepad.exe`
-   as the path, and `&Notepad` as the display name.
-2. In **Placement**, enter `notepad` under **Additional command**. Choose
-   **End of submenu** and select **File Explorer** as the related item.
-
-Remove the rule to return Notepad to the bottom group. Remove the command
-to take it off the menu.
-
-### Icons
+#### Icons
 
 | Icon field | Result |
 | --- | --- |
@@ -103,6 +136,9 @@ to take it off the menu.
 Separate light and dark theme icons with `|`, as in `Folder | explorer`
 or `C:\Icons\Light.png | C:\Icons\Dark.png`.
 
+<details>
+<summary>Automatic icon selection</summary>
+
 In `auto` mode, recognized Windows commands and Settings pages use their own
 icons. Other icons depend on the command type.
 
@@ -116,7 +152,9 @@ While an icon source is unavailable, the automatic icon is used. Reopen the menu
 after the icon loads. Network icon files and Explorer icons for network paths
 use automatic icons. A local icon file still works for a network command.
 
-### Rules and limits
+</details>
+
+#### Rules and limits
 
 - Each list accepts up to 64 consecutive blank rows. A longer gap ends the list.
 - Disabling a section preserves its settings. Later rules override earlier values
@@ -127,46 +165,8 @@ use automatic icons. A local icon file still works for a network command.
   a duplicate identifier. Later entries still work. Windhawk logs a warning.
 - Disabled parents hide their children but can open paths to explicitly moved
   commands without running their own actions.
-- Windows edition, components, hardware, and policies affect built-in commands.
-  Available children remain if a parent action is unavailable. Empty menus
-  fall back to standard Win+X.
 
-## Platforms
-
-[Windhawk](https://windhawk.net/) and Windows 11 x64 or ARM64.
-Settings are available in English, Russian, Spanish, German, Brazilian Portuguese,
-and Simplified Chinese.
-
-- **x64** — Win+X tested on Windows 11 with Windhawk 1.7.3. Earlier tests
-  covered 24H2 Home and Pro (`26100.4349`) and 26H2 (`26300.10075`).
-- **ARM64** — GitHub Actions verified native builds and command availability tests.
-
-### Compatibility
-
-Quick Link Menu requires the native Win+X menu. Mods that replace it are incompatible,
-including [Windows 10 Win+X restorer on Win11 24H2](https://github.com/ramensoftware/windhawk-mods/blob/main/mods/windows-10-winx-restorer.wh.cpp).
-
-## Operations
-
-### Installation
-
-**Windhawk catalog (recommended).** In **Explore**, open
-[Quick Link Menu](https://windhawk.net/mods/quick-link-menu) and select **Install**.
-
-**From source**
-
-1. In Windhawk, select **Create a New Mod**.
-2. Replace the contents of `mod.wh.cpp` with the complete [mod source](Mod/quick-link-menu.wh.cpp).
-3. Select **Compile Mod** or press `Ctrl+B` with the Windhawk sidebar open.
-   Exit the editor and check that the mod is enabled.
-
-To update a local mod, replace its source and compile again.
-[Windhawk editing mode guide](https://github.com/ramensoftware/windhawk/wiki/Editing-mode-guidelines)
-
-### Usage
-
-Open **Windhawk → Quick Link Menu → Settings**. Section switches appear below
-their descriptions. Command switches follow menu order.
+### Common tasks
 
 - **Click the label** or press **Enter** to run a command or open a submenu with no action.
 - **Click the arrow** or press **→** to open the submenu.
@@ -174,7 +174,25 @@ their descriptions. Command switches follow menu order.
   main action. If several commands share a key, press it again to cycle
   through them and **Enter** to run the selected command.
 
+### Examples
+
+#### Add Notepad to the File Explorer submenu
+
+1. In **Additional commands**, enter `notepad` as the identifier, `notepad.exe`
+   as the path, and `&Notepad` as the display name.
+2. In **Placement**, enter `notepad` under **Additional command**. Choose
+   **End of submenu** and select **File Explorer** as the related item.
+
+Remove the rule to return Notepad to the bottom group. Remove the command
+to take it off the menu.
+
+## Development
+
 ### Verification
+
+- **x64** — Win+X tested on Windows 11 with Windhawk 1.7.3. Earlier tests
+  covered 24H2 Home and Pro (`26100.4349`) and 26H2 (`26300.10075`).
+- **ARM64** — GitHub Actions verified native builds and command availability tests.
 
 From the repository root, use Node.js to check the standalone source and test
 settings, defaults, and translations.
