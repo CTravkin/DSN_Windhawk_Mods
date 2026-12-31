@@ -12,7 +12,7 @@ DSN Windhawk Mods is a collection of Windhawk mods for Windows. Each mod can be 
 | [Windows Border Switch](Windows_Border_Switch/README.md) | `windows-border-switch` | Hide or recolor borders and adjust corner rounding for windows and system panels |
 | [Cursor Scheme Extension](Cursor_Scheme_Extension/README.md) | `cursor-scheme-extension` | Extends the Windows cursor scheme with missing pointers, action indicators and transparency settings |
 | [Quick Link Menu](Quick_Link_Menu/README.md) | `quick-link-menu` | Customize the Win+X menu and add more commands (right-click the Start button) |
-| [Refined Quick Settings and Sound](Refined_Quick_Settings_and_Sound/README.md) | `refined-quick-settings-and-sound` | More options for Quick Settings and direct access to sound settings |
+| [Refined Quick Settings, Sound & Separate Tray Icons](Refined_Quick_Settings_and_Sound/README.md) | `refined-quick-settings-and-sound` | Customize Quick Settings and the volume mixer, and reorder separate tray buttons for sound, Bluetooth and networks |
 | [Modern Run Dialog UI](Modern_Run_Dialog_UI/README.md) | `modern-run-dialog-ui` | Replaces Run (Win + R) and the Run new task dialog in Task Manager, adding themes, history, suggestions, and custom commands |
 | [Hyprland Windows](Hyprland_Windows/README.md) | `hyprland-windows` | Move and resize windows with mouse gestures, hide title bars, and switch virtual desktops |
 
@@ -20,5 +20,5 @@ DSN Windhawk Mods is a collection of Windhawk mods for Windows. Each mod can be 
 
 The [root MIT license](LICENSE) covers the original DSN mods.
 
-- **GNU GPL v3** applies to Refined Quick Settings and Sound ([GPL-3.0-only](Refined_Quick_Settings_and_Sound/LICENSE)) and Hyprland Windows ([GPL-3.0](Hyprland_Windows/LICENSE)).
+- **GNU GPL v3** applies to Refined Quick Settings, Sound & Separate Tray Icons ([GPL-3.0-only](Refined_Quick_Settings_and_Sound/LICENSE)) and Hyprland Windows ([GPL-3.0](Hyprland_Windows/LICENSE)).
 - Modern Run Dialog UI uses its [upstream MIT license](Modern_Run_Dialog_UI/LICENSE).

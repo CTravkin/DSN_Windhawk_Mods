@@ -26,9 +26,8 @@ inline PCWSTR Text(PCWSTR english, PCWSTR russian, PCWSTR spanish, PCWSTR german
 enum class QuickShortcut {
   None, Display, Network, Bluetooth, Apps, Notifications, Graphics, NetworkSettings, Power, Update
 };
-using QuickShortcutSlots = std::array<QuickShortcut, 5>;
+using QuickShortcutSlots = std::array<QuickShortcut, 4>;
 inline QuickShortcut ParseQuickShortcut(std::wstring_view value) {
-  if (value == L"display") return QuickShortcut::Display;
   if (value == L"network") return QuickShortcut::Network;
   if (value == L"bluetooth") return QuickShortcut::Bluetooth;
   if (value == L"apps") return QuickShortcut::Apps;
@@ -42,9 +41,12 @@ inline QuickShortcut ParseQuickShortcut(std::wstring_view value) {
 inline std::vector<QuickShortcut> QuickShortcuts(QuickShortcutSlots const &slots,
                                                 bool displayBelow) {
   std::vector<QuickShortcut> result;
+  // Display is built in. Keep it in the header only if the brightness row
+  // doesn't already provide it.
+  if (!displayBelow)
+    result.push_back(QuickShortcut::Display);
   for (auto action : slots)
-    if (action != QuickShortcut::None &&
-        !(action == QuickShortcut::Display && displayBelow) &&
+    if (action != QuickShortcut::None && action != QuickShortcut::Display &&
         std::find(result.begin(), result.end(), action) == result.end())
       result.push_back(action);
   return result;
@@ -88,6 +90,16 @@ inline bool Hidden(std::vector<std::wstring> const &patterns, std::wstring const
 inline double FittedGlyphSize(double scale) {
   return std::isfinite(scale) && scale >= 1.25 ? 13.6 : 16.;
 }
+// QA_Volume anchors the speaker on the left of its 16 DIP canvas. Center
+// the visible silhouette as the waves change in Quick Settings, Sound and the tray.
+inline double SpeakerOffset(std::wstring_view marker, double scale) {
+  double offset = marker == L"Volume_00" ? 4.2
+                  : marker == L"Volume_01" ? 2.8
+                  : marker == L"Volume_33" ? 1.2
+                  : marker == L"Mute"      ? .4
+                                          : 0.;
+  return scale > 0 && std::isfinite(scale) ? std::round(offset * scale) / scale : offset;
+}
 // A LeftFooter is shared by quick-action pages; only battery commands may
 // move into our header. Unknown and Wi-Fi commands retain their native owner.
 inline bool BatteryFooterAction(std::wstring_view id, std::wstring_view uri, bool batteryIcon) {
@@ -108,6 +120,10 @@ inline double EndpointVolumePercent(float value, bool muted) {
 inline int VolumeIcon(float value, bool mute) {
   return mute ? -1 : value <= 0 ? 0 : value <= .33f ? 1 : value <= .66f ? 2 : 3;
 }
+inline PCWSTR VolumeState(float value, bool muted) {
+  constexpr PCWSTR names[] = {L"Mute", L"Volume_00", L"Volume_01", L"Volume_33", L"Volume_66"};
+  return names[VolumeIcon(value, muted) + 1];
+}
 struct SavedVolume {
   float last = .5f;
   void Observe(float value, bool) {
@@ -124,9 +140,8 @@ struct Device {
   bool current = false;
 };
 struct Snapshot {
-  uint64_t masterNoticeAt = 0, masterRevision = 0;
   std::vector<Device> output, input;
-  std::wstring outputId, inputId, error;
+  std::wstring outputId, inputId;
   float master = 0;
   bool muted = false, masterAvailable = false;
   float inputVolume = 0;
@@ -155,7 +170,7 @@ public:
 };
 enum class SystemVolumeRight { SoundSettings, Percentage, DeviceSettings };
 struct SoundOptions {
-  bool microphoneAuto = false, microphoneDeviceSettings = false, spatialSound = true;
+  bool microphoneAuto = true, microphoneDeviceSettings = false, spatialSound = true;
   SystemVolumeRight systemVolumeRight = SystemVolumeRight::SoundSettings;
   bool SettingsInHeader() const { return systemVolumeRight != SystemVolumeRight::SoundSettings; }
   bool operator==(SoundOptions const &) const = default;
@@ -163,7 +178,7 @@ struct SoundOptions {
 inline SoundOptions ParseSoundOptions(std::wstring_view microphone, std::wstring_view microphoneRight,
                                       std::wstring_view systemRight, std::wstring_view spatial) {
   SoundOptions options;
-  options.microphoneAuto = microphone == L"auto";
+  options.microphoneAuto = microphone.empty() || microphone == L"auto";
   options.microphoneDeviceSettings = microphoneRight == L"deviceSettings";
   options.spatialSound = spatial != L"disabled";
   if (systemRight == L"percentage")

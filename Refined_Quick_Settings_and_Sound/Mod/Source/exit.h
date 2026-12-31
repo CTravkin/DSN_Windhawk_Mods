@@ -4,6 +4,18 @@
 #include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <winrt/Windows.System.h>
 namespace native {
+// A retired picker can keep its own parent alive through the list's inherited
+// DataContext binding. Break the button -> flyout edge only. Reparenting the
+// native list or changing its binding can change the selected audio device.
+inline void DetachRetiredPicker(C::Button const &button, C::Flyout const &flyout) noexcept {
+  try {
+    if (button && flyout && button.Flyout() == flyout)
+      button.Flyout(nullptr);
+  } catch (...) {
+    Wh_Log(L"Retired picker detach failed: %08X", winrt::to_hresult());
+  }
+}
+
 // Hiding the page being left (Quick Settings on the way to Sound, Sound on the
 // way back): opacity 1 -> 0 in 200 ms, decelerating; the shell's entrance of
 // the new page stays as it is.
@@ -44,14 +56,13 @@ struct Owner {
   bool retired = false;
 };
 struct Thread {
-  bool closed = false;
   std::map<void *, Owner> owners;
   std::vector<std::shared_ptr<Operation>> operations;
 };
 inline std::mutex mutex;
 // As with Runtime, unreachable UI work must not be destroyed on the loader's
 // thread at process shutdown. StopExitWork releases reachable WinRT state on
-// its owning UI thread; the remaining closed records contain no WinRT values.
+// its owning UI thread and removes the corresponding thread record.
 [[clang::no_destroy]] inline std::map<DWORD, Thread> threads;
 // Scalar tombstones can be destroyed on the loader thread; WinRT-owning
 // records are erased on their UI thread instead of retaining empty buffers.
@@ -66,7 +77,7 @@ inline bool Allowed(DWORD thread, void *owner, uint64_t generation) {
   if (closedThreads.contains(thread))
     return false;
   auto it = threads.find(thread);
-  if (it == threads.end() || it->second.closed)
+  if (it == threads.end())
     return false;
   if (!owner)
     return true;
@@ -84,8 +95,6 @@ inline bool Accepts(X::FrameworkElement const &owner) {
   auto it = threads.find(GetCurrentThreadId());
   if (it == threads.end())
     return true;
-  if (it->second.closed)
-    return false;
   auto found = it->second.owners.find(id);
   return found == it->second.owners.end() || !found->second.retired ||
          !found->second.element.get();
@@ -265,8 +274,6 @@ inline void CancelExitWork(X::FrameworkElement const &owner) {
     if (exit_work::closedThreads.contains(GetCurrentThreadId()))
       return;
     auto &thread = exit_work::threads[GetCurrentThreadId()];
-    if (thread.closed)
-      return;
     auto &entry = thread.owners[id];
     entry.element = winrt::make_weak(owner);
     entry.retired = true;
@@ -285,8 +292,11 @@ inline void BeginExitWork(X::FrameworkElement const &owner) {
   if (exit_work::closedThreads.contains(GetCurrentThreadId()))
     return;
   auto &thread = exit_work::threads[GetCurrentThreadId()];
-  if (thread.closed)
-    return;
+  // Keep the cancellation marker while the shell still holds the old page.
+  // Once its weak reference expires no work can run against that instance.
+  std::erase_if(thread.owners, [](auto const &item) {
+    return item.second.retired && !item.second.element.get();
+  });
   auto &entry = thread.owners[exit_work::Identity(owner)];
   ++entry.generation;
   entry.retired = false;
@@ -297,7 +307,6 @@ inline void StopExitWork() {
     std::lock_guard lock(exit_work::mutex);
     exit_work::closedThreads.insert(GetCurrentThreadId());
     auto &thread = exit_work::threads[GetCurrentThreadId()];
-    thread.closed = true;
     pending.swap(thread.operations);
   }
   for (auto const &work : pending)

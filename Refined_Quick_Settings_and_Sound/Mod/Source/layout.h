@@ -29,8 +29,7 @@ struct AppRow {
   bool alternateMute = false;
   std::shared_ptr<AnimatedVolume> levelIcon;
   sound::WheelVolume wheel;
-  double last = 50, before = 0, expected = NAN;
-  ULONGLONG verifyAt = 0;
+  double last = 50, before = 0;
   IInspectable model{nullptr};
   bool beforeValid = false;
   ULONGLONG unnamedSince = 0;
@@ -39,10 +38,10 @@ struct AppRow {
   double wheelTarget = NAN;
   ULONGLONG wheelAt = 0;
 };
-// Last complete Core Audio snapshot from any Sound page. A new page's worker
-// has not read anything during the first frames (blank Input, master at 0).
-inline sound::Snapshot lastAudio;
-inline bool soundOpenedOnce = false;
+inline thread_local bool soundOpenedOnce = false;
+inline bool OpenMixerExpanded() {
+  return soundOpenedOnce && Wh_GetIntValue(L"nativeMixerExpanded", 1) != 0;
+}
 class SoundPage {
   X::FrameworkElement page_{nullptr}, frame_{nullptr};
   Journal journal_;
@@ -53,6 +52,8 @@ class SoundPage {
   // apart so an abandoned page still gives the frame its native height back.
   Journal frameJournal_;
   HWND host_ = nullptr;
+  // The host owns the snapshot across page replacements on its UI thread.
+  sound::Snapshot &lastAudio;
   std::shared_ptr<double> ownedHeight_ = std::make_shared<double>(NAN);
   double wantedHeight_ = 0;
   std::vector<std::shared_ptr<Menu>> menus_;
@@ -86,6 +87,7 @@ class SoundPage {
   sound::WheelVolume masterWheel_, microphoneWheel_;
   std::function<void()> volumeChanged_;
   bool preparing_ = false, prepared_ = false, rowsDirty_ = true;
+  bool sizePending_ = false;
   std::vector<std::pair<winrt::weak_ref<C::TextBlock>, M::TranslateTransform>> textBaselines_;
   sound::Audio audio_;
   bool sync_ = false, expanded_ = true, restoring_ = false;
@@ -99,8 +101,7 @@ class SoundPage {
   sound::Snapshot latest_;
   unsigned long long pending_ = 0;
   std::set<void *> appIds_;
-  std::wstring pendingInputId_;
-  unsigned long long pendingInput_ = 0;
+  std::set<void *> styledContainers_;
   X::DispatcherTimer gate_{nullptr};
   winrt::event_token gateTick_{};
   ULONGLONG gateStarted_ = 0;
@@ -141,7 +142,6 @@ class SoundPage {
   winrt::event_token animationTick_{};
   double start_ = 0;
   double from_ = 0, to_ = 0, arrowStart_ = 0;
-  X::Media::Animation::Storyboard gearStory_{nullptr};
   C::TextBlock pageTitle_{nullptr};
   // VM rows on opening: the new page first shows the previous session list, then
   // the shell replaces it; the rows are hidden until the list settles, then fade.
@@ -571,17 +571,35 @@ class SoundPage {
     }
     return false;
   }
+  X::FrameworkElement PagePart(PCWSTR name) const {
+    if (auto part = page_.FindName(name).try_as<X::FrameworkElement>())
+      return part;
+    return Named(page_, name);
+  }
+  // Walk only the two controls' ancestor chains. A subtree search also
+  // visits every device and app row during the first arrange.
+  static bool ContainsControl(X::DependencyObject const &root, X::DependencyObject child) {
+    for (; child; child = M::VisualTreeHelper::GetParent(child))
+      if (root == child)
+        return true;
+    return false;
+  }
   void ResizeNative() {
     if (!frame_ || !footerBorder_)
       return;
-    auto viewport = Named(page_, L"ListContent").try_as<C::ScrollViewer>();
+    // Loading can run before the first arrange. Measuring at 1 DIP publishes
+    // a bogus height which the next layout then has to undo on screen.
+    sizePending_ = true;
+    auto width = float(page_.ActualWidth());
+    if (width <= 1)
+      return;
+    auto viewport = PagePart(L"ListContent").try_as<C::ScrollViewer>();
     if (!viewport)
       return;
     auto body = viewport.Content().try_as<X::FrameworkElement>();
-    auto header = Named(page_, L"PageHeader");
-    if (!body || !header)
+    auto header = PagePart(L"PageHeader");
+    if (!body || !header || header.ActualHeight() <= 0)
       return;
-    auto width = float(std::max(1., page_.ActualWidth()));
     body.Measure({width, INFINITY});
     footerBorder_.Measure({width, INFINITY});
     auto xamlRoot = page_.XamlRoot();
@@ -593,6 +611,7 @@ class SoundPage {
     double content =
         header.ActualHeight() + body.DesiredSize().Height + footerBorder_.DesiredSize().Height;
     wantedHeight_ = std::min(std::floor(cap * scale) / scale, std::ceil(content * scale) / scale);
+    sizePending_ = false;
     auto target = TargetHeight();
     if (target > 0 &&
         (!std::isfinite(frame_.Height()) || std::abs(frame_.Height() - target) > .25)) {
@@ -873,8 +892,7 @@ class SoundPage {
       }
       if (id.empty())
         throw winrt::hresult_error(E_INVALIDARG, L"Clicked microphone has no endpoint ID");
-      pendingInputId_ = id;
-      pendingInput_ = audio_.Send({sound::Action::Input, id});
+      audio_.Send({sound::Action::Input, id});
       input_->flyout.Hide();
     } catch (...) {
       auto error = winrt::to_hresult();
@@ -941,12 +959,8 @@ class SoundPage {
     if (input_->list.SelectedItem() != selected)
       input_->list.SelectedItem(selected);
     input_->button.IsEnabled(!state.input.empty());
-    if (pendingInput_ && state.applied >= pendingInput_) {
-      pendingInput_ = 0;
-    }
   }
-  void Mixer() {
-    auto title = Named(page_, L"MixerGroupTitle").as<C::TextBlock>();
+  void Mixer(C::TextBlock const &title) {
     auto header = Parent(title).as<C::Panel>();
     uint32_t index;
     if (!header.Children().IndexOf(title, index))
@@ -1030,14 +1044,21 @@ class SoundPage {
     // entrance/reposition transitions would continue after the preflight pass.
     Set(mixerList_, C::ItemsControl::ItemContainerTransitionsProperty(),
         X::Media::Animation::TransitionCollection());
-    // First Sound page in this shell process opens with VM collapsed: the shell
-    // loads mixer rows last and asynchronously. The saved state is not changed
-    // and applies from the next opening; a click saves the new state as usual.
-    expanded_ = soundOpenedOnce && Wh_GetIntValue(L"nativeMixerExpanded", 1) != 0;
+    // The shell loads mixer rows asynchronously. Start collapsed on the first
+    // opening per UI thread and honor the saved state on subsequent openings.
+    expanded_ = OpenMixerExpanded();
     soundOpenedOnce = true;
     ApplyExpanded(false);
+    auto pressed = P::ButtonBase::IsPressedProperty();
+    auto token = mixerButton_.RegisterPropertyChangedCallback(
+        pressed, [this](auto &&, auto &&) { PrepareMixerPress(); });
+    revoke_.push_back([button = mixerButton_, pressed, token] {
+      button.UnregisterPropertyChangedCallback(pressed, token);
+    });
     Keep(mixerButton_.Click(winrt::auto_revoke, [this](auto &&, auto &&) {
       expanded_ = !expanded_;
+      if (expanded_)
+        rowsDirty_ = true;
       Wh_SetIntValue(L"nativeMixerExpanded", expanded_);
       ApplyExpanded(true);
     }));
@@ -1065,9 +1086,43 @@ class SoundPage {
       // SystemSettings_Audio_MixerLink uses the Segoe Fluent Volume3 glyph.
       mixerSettings_.Content(SymbolGlyph(page_, 0xe995));
   }
+  float MixerWidth() const {
+    // A list deferred from the first measure has no ActualWidth yet.
+    const double width = mixerList_.ActualWidth();
+    return float(width > 0 ? width : std::max(1., page_.ActualWidth()));
+  }
+  Journal mixerPress_;
+  void PrepareMixerPress() noexcept {
+    mixerPress_.Restore();
+    try {
+      if (restoring_ || !prepared_ || expanded_ || !mixerButton_.IsPressed() ||
+          mixerList_.Visibility() != X::Visibility::Collapsed ||
+          !mixerList_.Items().Size() || mixerList_.ContainerFromIndex(0))
+        return;
+      // Allow XAML to realize the list during the press, without allocating
+      // space for it. A release or cancellation restores the collapsed state.
+      mixerPress_.Save(mixerList_, X::UIElement::VisibilityProperty());
+      mixerPress_.Save(mixerList_, X::FrameworkElement::HeightProperty());
+      mixerPress_.Save(mixerList_, X::FrameworkElement::MarginProperty());
+      mixerPress_.Save(mixerList_, X::UIElement::OpacityProperty());
+      mixerPress_.Save(mixerList_, X::UIElement::IsHitTestVisibleProperty());
+      mixerList_.IsHitTestVisible(false);
+      mixerList_.Opacity(0);
+      // The virtualizing panel needs a nonempty viewport. Compensate its
+      // height in the zero-margin stack so the visible footer stays put.
+      double height = std::min(PanelCap(), 38. * mixerList_.Items().Size());
+      mixerList_.Margin({0, 0, 0, -height});
+      mixerList_.Height(height);
+      mixerList_.Visibility(X::Visibility::Visible);
+    } catch (...) {
+      mixerPress_.Restore();
+    }
+  }
   void ApplyExpanded(bool animate) {
+    mixerPress_.Restore();
     if (holding_) {
       holding_ = false;
+      openHold_ = openRebuilt_ = false;
       if (holdTimer_)
         holdTimer_.Stop();
     }
@@ -1100,21 +1155,21 @@ class SoundPage {
     from_ = mixerList_.Visibility() == X::Visibility::Visible ? mixerList_.ActualHeight() : 0;
     mixerList_.Visibility(X::Visibility::Visible);
     mixerList_.Height(NAN);
-    mixerList_.Measure({float(std::max(1., mixerList_.ActualWidth())), INFINITY});
+    const float width = MixerWidth();
+    mixerList_.Measure({width, INFINITY});
     // Rows realized by this measure (first expansion after a collapsed opening)
     // get hidden apps and 38 DIP heights before the target height is taken.
     if (expanded_)
       try {
         PrepareMixerRows();
         AlignTextBaselines();
-        mixerList_.Measure({float(std::max(1., mixerList_.ActualWidth())), INFINITY});
+        mixerList_.Measure({width, INFINITY});
       } catch (...) {
         Wh_Log(L"ExpandPrepareError %08X", winrt::to_hresult());
       }
     to_ = expanded_ ? mixerList_.DesiredSize().Height : 0;
     mixerList_.Height(from_);
     start_ = NowMs();
-    animFirst_ = true;
     EnsureAnimation();
     animation_.Start();
     StartAnimationLoop();
@@ -1126,8 +1181,7 @@ class SoundPage {
     return double(c.QuadPart) * 1000. / double(f.QuadPart);
   }
   std::function<void()> animationFrame_;
-  bool animFirst_ = false, renderingOn_ = false;
-  double frameStart_ = NAN;
+  bool renderingOn_ = false;
   winrt::event_token renderingToken_{};
   void StartAnimationLoop() {
     if (renderingOn_)
@@ -1170,10 +1224,6 @@ class SoundPage {
     animationFrame_ = [this] {
       auto t = std::min(1., (NowMs() - start_) / 220.);
       auto eased = PanelEase(t);
-      if (animFirst_) {
-        animFirst_ = false;
-        frameStart_ = frame_ && std::isfinite(frame_.Height()) ? frame_.Height() : wantedHeight_;
-      }
       // The shell may still add/reorder sessions while the list expands:
       // prepare new rows and re-measure the natural target on every tick.
       // A rebuild seen by the timer before LayoutUpdated must still be held.
@@ -1185,7 +1235,11 @@ class SoundPage {
           }
         } catch (...) {
         }
-      if (expanded_ && t < 1)
+      // When an already sized mixer appears, only opacity changes. Repeated
+      // Height(NAN) / Measure / Height(value) invalidates the entire page.
+      bool fadeOnly = holdAnimation_ && !crossfade_ && !rowsDirty_ && !sizePending_ &&
+                      std::abs(to_ - from_) < .25 && std::abs(arrowStart_ - 180.) < .25;
+      if (expanded_ && t < 1 && !fadeOnly)
         try {
           if (rowsDirty_ || RowSignature() != rowSignature_) {
             PrepareMixerRows();
@@ -1196,9 +1250,11 @@ class SoundPage {
           to_ = mixerList_.DesiredSize().Height;
         } catch (...) {
         }
-      mixerList_.Height(from_ + (to_ - from_) * eased);
-      arrow_.RenderTransform().as<M::RotateTransform>().Angle(
-          arrowStart_ + ((expanded_ ? 180. : 0.) - arrowStart_) * eased);
+      if (!fadeOnly) {
+        mixerList_.Height(from_ + (to_ - from_) * eased);
+        arrow_.RenderTransform().as<M::RotateTransform>().Angle(
+            arrowStart_ + ((expanded_ ? 180. : 0.) - arrowStart_) * eased);
+      }
       if (crossfade_) {
         auto f = std::min(1., t * 220 / 160);
         mixerList_.Opacity(1);
@@ -1209,7 +1265,9 @@ class SoundPage {
       } else
         mixerList_.Opacity(expanded_ ? std::min(1., t * 220 / 160)
                                      : std::max(0., 1 - t * 220 / 160));
-      if (t >= 1) {
+      if (fadeOnly && t * 220 < 160)
+        return;
+      if (t >= 1 || fadeOnly) {
         animation_.Stop();
         hideUnnamed_ = false;
         holdAnimation_ = false;
@@ -1249,6 +1307,11 @@ class SoundPage {
   void PrepareMixerRows() {
     SliderGeometry(master_);
     SliderGeometry(microphone_);
+    if (!expanded_ && mixerList_.Visibility() == X::Visibility::Collapsed) {
+      AlignRows();
+      rowsDirty_ = pendingRows_ = false;
+      return;
+    }
     auto style = Resource(page_, L"HeaderIconSliderStyle").try_as<X::Style>();
     std::vector<C::Slider> found;
     Find(mixerList_, [&](auto const &e) {
@@ -1268,7 +1331,6 @@ class SoundPage {
           row->model = RowModel(slider);
           row->last = slider.Value() > 0 ? slider.Value() : 50;
           row->beforeValid = false;
-          row->expected = NAN;
           row->unnamedSince = 0;
         }
         // AppName once per row model (it was read on every pass, dozens of times per
@@ -1302,7 +1364,8 @@ class SoundPage {
             container = p;
             break;
           }
-        if (auto item = container.try_as<C::ListViewItem>()) {
+        if (auto item = container.try_as<C::ListViewItem>();
+            item && styledContainers_.insert(winrt::get_abi(item)).second) {
           Set(item, X::UIElement::TransitionsProperty(),
               X::Media::Animation::TransitionCollection());
           Set(item, C::ContentControl::ContentTransitionsProperty(),
@@ -1313,9 +1376,6 @@ class SoundPage {
                                                               : X::Visibility::Visible);
         journal_.Save(container, X::UIElement::OpacityProperty());
         container.Opacity(unnamed && hideUnnamed_ ? 0 : 1);
-        if (slider && std::isfinite(row->expected) && GetTickCount64() >= row->verifyAt) {
-          row->expected = NAN;
-        }
       }
     AlignRows();
     rowsDirty_ = false;
@@ -1486,8 +1546,14 @@ class SoundPage {
     auto visibility = visible ? X::Visibility::Visible : X::Visibility::Collapsed;
     if (microphoneRow_.Visibility() != visibility) {
       microphoneRow_.Visibility(visibility);
+      sizePending_ = true;
     }
-    auto id = visible ? state.inputId : std::wstring{};
+    // A cached snapshot reserves the row during the first audio query. Never
+    // send a command to a device until the new worker confirms its identity.
+    bool live = visible && state.revision != 0;
+    if (microphone_.IsEnabled() != live)
+      microphone_.IsEnabled(live);
+    auto id = live ? state.inputId : std::wstring{};
     if (id != microphoneId_) {
       microphoneId_ = std::move(id);
       microphonePending_ = 0;
@@ -1502,8 +1568,8 @@ class SoundPage {
       microphoneSync_ = false;
     }
     UpdateEndpointLevelButton(microphoneLevelButton_, microphone_.Value());
-    if (microphoneMute_.IsEnabled() != state.inputMuteAvailable)
-      microphoneMute_.IsEnabled(state.inputMuteAvailable);
+    if (microphoneMute_.IsEnabled() != (live && state.inputMuteAvailable))
+      microphoneMute_.IsEnabled(live && state.inputMuteAvailable);
     if (microphoneMuted_ != state.inputMuted) {
       microphoneMuted_ = state.inputMuted;
       microphoneMute_.Content(MicrophoneGlyph(page_, state.inputMuted));
@@ -1516,13 +1582,9 @@ class SoundPage {
       C::ToolTipService::SetToolTip(microphoneMute_, winrt::box_value(name));
     }
   }
-  void Master(C::ItemsControl const &oldFooter, X::Style const &sliderStyle) {
+  void Master(X::Style const &sliderStyle) {
     // Keep the actual Footer and its native group/border visible. The shell uses
     // that slot when measuring the advanced page; a sibling is not equivalent.
-    footerBorder_ = Find(oldFooter, [](auto const &e) {
-                      auto border = e.template try_as<C::Border>();
-                      return border && border.BorderThickness().Top > 0;
-                    }).as<C::Border>();
     // The SV/VM divider in the colour of the Quick Settings block divider.
     {
       journal_.Save(footerBorder_, C::Border::BorderBrushProperty());
@@ -1628,7 +1690,7 @@ class SoundPage {
     C::Grid grid{nullptr};
     for (auto ancestor = Parent(footerBorder_); ancestor; ancestor = Parent(ancestor)) {
       if (auto candidate = ancestor.try_as<C::Grid>();
-          candidate && Find(candidate, [&](auto const &element) { return element == headerBack_; })) {
+          candidate && ContainsControl(candidate, headerBack_)) {
         grid = candidate;
         break;
       }
@@ -1700,16 +1762,16 @@ class SoundPage {
   }
 
 public:
-  explicit SoundPage(X::FrameworkElement const &page, HWND host,
+  explicit SoundPage(X::FrameworkElement const &page, HWND host, sound::Snapshot &cache,
                      std::function<void()> volumeChanged)
-      : page_(page), host_(host), settings_(SettingsSnapshot()),
+      : page_(page), host_(host), lastAudio(cache), settings_(SettingsSnapshot()),
         volumeChanged_(std::move(volumeChanged)) {
     BeginExitWork(page_);
   }
   void MasterGlyph(float value, bool muted) {
     if (masterAnimation_)
       try {
-        masterAnimation_->Update(value, muted);
+        masterAnimation_->Update(value, muted, page_);
         return;
       } catch (...) {
         Wh_Log(L"MasterAnimationError %08X", winrt::to_hresult());
@@ -1778,9 +1840,7 @@ public:
     if (lastAudio.revision) {
       auto c = lastAudio;
       c.applied = s.applied;
-      c.error = s.error;
-      c.masterNoticeAt = 0;
-      c.inputVolumeAvailable = false;
+      c.revision = 0;
       return c;
     }
     return s;
@@ -1811,11 +1871,18 @@ public:
     return page_ && page_.IsLoaded();
   }
   bool Apply() {
-    auto outputTitle = Named(page_, L"OutputGroupTitle");
-    auto output = Named(page_, L"ListWithOutputGroupTitle").try_as<C::ListView>();
-    auto spatialTitle = Named(page_, L"SpatialGroupTitle");
-    auto mixer = Named(page_, L"MixerGroupTitle");
-    auto oldFooter = Named(page_, L"Footer").try_as<C::ItemsControl>();
+    for (auto e = Parent(page_); e; e = Parent(e))
+      if (e.Name() == L"L2Frame") {
+        frame_ = e;
+        break;
+      }
+    if (!frame_)
+      return false;
+    auto outputTitle = PagePart(L"OutputGroupTitle");
+    auto output = PagePart(L"ListWithOutputGroupTitle").try_as<C::ListView>();
+    auto spatialTitle = PagePart(L"SpatialGroupTitle");
+    auto mixer = PagePart(L"MixerGroupTitle");
+    auto oldFooter = PagePart(L"Footer").try_as<C::ItemsControl>();
     auto style = Resource(page_, L"HeaderIconSliderStyle").try_as<X::Style>();
     if (!outputTitle || !output || !spatialTitle || !mixer || !oldFooter || !style)
       return false;
@@ -1826,19 +1893,21 @@ public:
     mixerList_ = Find(mixerRoot, [](auto const &e) {
                    return bool(e.template try_as<C::ListView>());
                  }).try_as<C::ListView>();
-    if (!spatial || !mixerList_ || !Parent(output).try_as<C::StackPanel>() ||
-        !Find(oldFooter, [](auto const &e) {
-          auto border = e.template try_as<C::Border>();
-          return border && border.BorderThickness().Top > 0;
-        }))
+    footerBorder_ = Find(oldFooter, [](auto const &e) {
+      auto border = e.template try_as<C::Border>();
+      return border && border.BorderThickness().Top > 0;
+    }).try_as<C::Border>();
+    if (!spatial || !mixerList_ || !Parent(output).try_as<C::StackPanel>() || !footerBorder_)
       return false;
+    // Overlap endpoint discovery with construction of the XAML controls.
+    audio_.Start(volumeChanged_, settings_.sound.microphoneAuto);
     if (auto original = output.ItemContainerStyle())
       pickerBase_ = original.BasedOn();
     for (auto heading : {outputTitle, spatialTitle, mixer})
       NormalizeGroup(heading);
-    for (auto name : {L"PageTitleText", L"PageTitle"})
-      if (!pageTitle_)
-        pageTitle_ = Named(page_, name).try_as<C::TextBlock>();
+    auto titleText = PagePart(L"PageTitleText").try_as<C::TextBlock>();
+    auto title = PagePart(L"PageTitle").try_as<C::TextBlock>();
+    pageTitle_ = titleText ? titleText : title;
     for (auto heading : {outputTitle, spatialTitle}) {
       journal_.Save(heading, X::FrameworkElement::MarginProperty());
       heading.Margin({20, 10, 20, HeadingBottom()});
@@ -1851,15 +1920,16 @@ public:
     spatialPicker_ = MenuFor(MenuKind::Spatial)->button;
     // Hide the dedicated group along with its margins and separator.
     for (auto group = Parent(spatialTitle); group && group != page_; group = Parent(group)) {
-      if (Find(group, [&](auto const &e) { return e == outputTitle || e == mixer || e == inputBlock_; }))
+      if (ContainsControl(group, outputTitle) || ContainsControl(group, mixer) ||
+          ContainsControl(group, inputBlock_))
         break;
-      if (Find(group, [&](auto const &e) { return e == spatialPicker_; }))
+      if (ContainsControl(group, spatialPicker_))
         spatialSection_ = group;
     }
     ApplySpatialVisibility();
-    Mixer();
-    Master(oldFooter, style);
-    if (auto back = Named(page_, L"BackButton").try_as<C::Button>()) {
+    Mixer(mixer.as<C::TextBlock>());
+    Master(style);
+    if (auto back = PagePart(L"BackButton").try_as<C::Button>()) {
       headerBack_ = back;
       Set(back, X::FrameworkElement::WidthProperty(), winrt::box_value(32.));
       Set(back, X::FrameworkElement::HeightProperty(), winrt::box_value(32.));
@@ -1965,20 +2035,15 @@ public:
     if (headerBack_)
       PrepareSettingsHeader();
     PositionSoundSettings();
-    for (auto name : {L"PageTitleText", L"PageTitle"})
-      if (auto t = Named(page_, name).try_as<C::TextBlock>()) {
+    for (auto const &t : {titleText, title})
+      if (t) {
         journal_.Save(t, C::TextBlock::TextProperty());
         t.Text(sound::Text(L"Sound", L"Звук", L"Sonido", L"Sound", L"Som", L"声音"));
         TextLine(t, 19.6);
       }
     journal_.Save(page_, X::FrameworkElement::HeightProperty());
     page_.Height(NAN);
-    for (auto e = Parent(page_); e; e = Parent(e))
-      if (e.Name() == L"L2Frame") {
-        frame_ = e;
-        break;
-      }
-    if (frame_) {
+    {
       frameJournal_.Save(frame_, X::FrameworkElement::MinHeightProperty());
       frame_.MinHeight(0);
       auto property = X::FrameworkElement::HeightProperty();
@@ -1999,7 +2064,6 @@ public:
         }
       });
     }
-    audio_.Start(volumeChanged_, settings_.sound.microphoneAuto);
     return true;
   }
   void PrepareInitialLayout() {
@@ -2077,9 +2141,11 @@ public:
   PCWSTR HeightKey() const {
     return expanded_ ? L"nativeLastHeightExpanded" : L"nativeLastHeightCollapsed";
   }
-  double TargetHeight() const { return gating_ && heldHeight_ > 0 ? heldHeight_ : wantedHeight_; }
+  double TargetHeight() const {
+    return (gating_ || openHold_) && heldHeight_ > 0 ? heldHeight_ : wantedHeight_;
+  }
   void RememberHeight() {
-    if (gating_ || wantedHeight_ <= 0 || (animation_ && animation_.IsEnabled()))
+    if (gating_ || openHold_ || wantedHeight_ <= 0 || (animation_ && animation_.IsEnabled()))
       return;
     int value = int(std::lround(wantedHeight_ * 100));
     int &saved = expanded_ ? savedExpanded_ : savedCollapsed_;
@@ -2088,13 +2154,16 @@ public:
       Wh_SetIntValue(HeightKey(), value);
     }
   }
-  void StartGate() {
+  void ReserveOpeningHeight() {
     heldHeight_ = Wh_GetIntValue(HeightKey(), 0) / 100.;
-    if (heldHeight_ > 0)
+    if (heldHeight_ > 0) {
       heldHeight_ = std::min(heldHeight_, PanelCap());
-    gating_ = heldHeight_ > 0;
-    if (gating_)
       SetPanelHeight(heldHeight_);
+    }
+  }
+  void StartGate() {
+    ReserveOpeningHeight();
+    gating_ = heldHeight_ > 0;
     gateJournal_.Save(page_, X::UIElement::OpacityProperty());
     page_.Opacity(0);
     gateStarted_ = GetTickCount64();
@@ -2140,13 +2209,13 @@ public:
       // Three ticks (~48 ms) with the same labels: provisional selections and new
       // VM row bindings settle before the content is shown.
       if (gateStable_ >= 3 || GetTickCount64() - gateStarted_ >= 400)
-        EndGate(ready);
+        EndGate();
     } catch (...) {
       Wh_Log(L"OpenGateError %08X", winrt::to_hresult());
-      EndGate(false);
+      EndGate();
     }
   }
-  void EndGate(bool ready) {
+  void EndGate() {
     if (gate_)
       gate_.Stop();
     gating_ = false;
@@ -2333,9 +2402,12 @@ public:
       holdSignature_ = sig;
       // The shell adds sessions with pauses of more than 48 ms: ~100 ms of quiet.
       auto waited = GetTickCount64() - holdStarted_;
-      // Opening without a refill: the previous list was current; 200 ms of quiet.
-      bool settled =
-          openHold_ ? (openRebuilt_ ? holdStable_ >= 6 : holdStable_ >= 12) : holdStable_ >= 6;
+      // A fully bound, unchanged list need not wait for the slow refill
+      // timeout. Keep the longer path for missing data and changed sessions.
+      bool sameSize = openHold_ && heldHeight_ > 0 && !sizePending_ &&
+                      std::abs(wantedHeight_ - heldHeight_) < .25;
+      bool settled = holdStable_ >= (openHold_ && !openRebuilt_ ? 12 : 6) ||
+                     (sameSize && holdStable_ >= 3 && DataReady(true));
       if (settled || waited >= 600)
         EndHold();
     } catch (...) {
@@ -2349,7 +2421,8 @@ public:
     holding_ = false;
     if (holdTimer_)
       holdTimer_.Stop();
-    if (openHold_) {
+    bool opening = openHold_;
+    if (opening) {
       openHold_ = false;
       openRebuilt_ = false;
     }
@@ -2363,12 +2436,17 @@ public:
     if (auto rotation = arrow_.RenderTransform().try_as<M::RotateTransform>())
       arrowStart_ = rotation.Angle();
     from_ = mixerList_.ActualHeight();
+    // The shell can rebuild the list in several steps after idle. If the
+    // final count changed, animate from the reserved panel height once.
+    if (opening && !gating_ && heldHeight_ > 0 && wantedHeight_ > 0)
+      from_ = std::max(0., from_ + heldHeight_ - wantedHeight_);
     mixerList_.Height(NAN);
     mixerList_.Measure({float(std::max(1., mixerList_.ActualWidth())), INFINITY});
     to_ = mixerList_.DesiredSize().Height;
     mixerList_.Height(from_);
+    if (opening && !gating_ && heldHeight_ > 0 && std::abs(to_ - from_) >= .25)
+      ResizeNative();
     start_ = NowMs();
-    animFirst_ = true;
     EnsureAnimation();
     holdAnimation_ = true;
     animation_.Start();
@@ -2395,7 +2473,6 @@ public:
     if (!rowsTimer_.IsEnabled())
       rowsTimer_.Start();
   }
-  void MarkRowsDirty() { rowsDirty_ = true; }
   // Divider -> SV rail and SV rail -> panel edge: one StepPx each. The divider
   // is a 1 DIP border (one pixel), the SV control 32 DIP (centre at 16).
   void FooterMargins() {
@@ -2423,6 +2500,8 @@ public:
         mixerList_.Visibility() != X::Visibility::Visible ||
         !winrt::Windows::UI::ViewManagement::UISettings().AnimationsEnabled())
       return;
+    if (!gating_)
+      ReserveOpeningHeight();
     openHold_ = true;
     openRebuilt_ = false;
     holding_ = true;
@@ -2501,8 +2580,10 @@ public:
     if (rowsDirty_) {
       PrepareMixerRows();
       AlignTextBaselines();
-      ResizeNative();
+      sizePending_ = true;
     }
+    if (sizePending_)
+      ResizeNative();
     // A shell write of the stock L2 height must not survive until the 200ms
     // maintenance pass. Correct it in layout, while this sound page owns it.
     if (auto target = TargetHeight();
@@ -2701,9 +2782,7 @@ public:
           if (before > 0)
             row->last = before;
           auto next = before > 0 ? 0 : row->last;
-          bool sent = WriteVolume(slider, row->model, next);
-          row->expected = sent ? next : NAN;
-          row->verifyAt = GetTickCount64() + 600;
+          WriteVolume(slider, row->model, next);
         }
       } catch (...) {
         Wh_Log(L"Native mute model: %08X", winrt::to_hresult());
@@ -2817,8 +2896,6 @@ public:
       animation_.Tick(animationTick_);
       animation_ = nullptr;
     }
-    if (gearStory_)
-      gearStory_.Stop();
     pickerShapeJournal_.Restore();
     gearJournal_.Restore();
     spatialVisibilityJournal_.Restore();
@@ -2833,6 +2910,7 @@ public:
       } catch (...) {
       }
     revoke_.clear();
+    mixerPress_.Restore();
     journal_.Restore();
     frameJournal_.Restore();
     rows_.clear();
@@ -2847,6 +2925,7 @@ public:
     if (restoring_)
       return;
     restoring_ = true;
+    mixerPress_.Restore();
     commandJournal_.Restore();
     CancelExitWork(page_);
     if (gate_) {
@@ -2877,8 +2956,6 @@ public:
       animation_.Tick(animationTick_);
       animation_ = nullptr;
     }
-    if (gearStory_)
-      gearStory_.Stop();
     pickerShapeJournal_.Restore();
     gearJournal_.Restore();
     spatialVisibilityJournal_.undo.clear();
@@ -2894,6 +2971,8 @@ public:
       } catch (...) {
       }
     revoke_.clear();
+    for (auto const &menu : menus_)
+      DetachRetiredPicker(menu->button, menu->flyout);
     journal_.undo.clear();
     journal_.saved.clear();
     frameJournal_.Restore();
