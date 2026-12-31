@@ -66,8 +66,7 @@ if (!$cursorRows.Count -or $cursorSizes.Count -ne 3 * $cursorRows.Count) {
     throw 'Incomplete comparison'
 }
 
-# Keep the order of first appearance in the native list. A pair of cards
-# occupies one row, sized to the taller card.
+# Keep the native order, alternating between two independent columns.
 $cards = [ordered]@{}
 foreach ($row in $cursorRows) {
     if (!$cards.Contains($row.Group)) { $cards[$row.Group] = @() }
@@ -79,20 +78,17 @@ $gap = 48
 $cardWidth = ($width - $gap) / 2
 $labelWidth = 370
 $cellWidth = ($cardWidth - 32 - $labelWidth) / 3
-$heading = 132
-$step = 156
-$padding = 40
-$height = 0
-$positions = for ($i = 0; $i -lt $groups.Count; $i += 2) {
-    $rows = $cards[$groups[$i]].Count
-    if ($i + 1 -lt $groups.Count) {
-        $rows = [Math]::Max($rows, $cards[$groups[$i + 1]].Count)
-    }
-    $h = $heading + $step * $rows + $padding
-    [pscustomobject]@{ Top = $height; Height = $h }
-    $height += $h + $gap
+$heading = 112
+$step = 148
+$padding = 26
+$tops = @(0,0)
+$positions = for ($i = 0; $i -lt $groups.Count; $i++) {
+    $column = $i % 2
+    $h = $heading + $step * $cards[$groups[$i]].Count + $padding
+    [pscustomobject]@{ Top = $tops[$column]; Height = $h }
+    $tops[$column] += $h + $gap
 }
-$height -= $gap
+$height = [Math]::Max($tops[0], $tops[1]) - $gap
 $bitmap = [System.Drawing.Bitmap]::new($width, $height)
 $surface = [System.Drawing.Graphics]::FromImage($bitmap)
 $surface.Clear([System.Drawing.Color]::Transparent)
@@ -100,17 +96,17 @@ $surface.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasG
 $surface.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
 $surface.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
 $surface.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
-$defaultDot, $aeroDot, $poiseDot, $edge, $paper, $label, $ink = @(
-    '#98A4B0', '#008BDF', '#F7A000', '#D1D9E0', '#FFFFFF', '#4C5969', '#17212D'
+# GitHub Primer light: bgColor-muted, borderColor-default, bgColor-default,
+# fgColor-muted and fgColor-default. Use the Windows faces in its sans-serif stack.
+$rail, $edge, $paper, $label, $ink = @(
+    '#F6F8FA', '#D1D9E0', '#FFFFFF', '#59636E', '#1F2328'
 ) | ForEach-Object { [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml($_)) }
-$titleFont = [System.Drawing.Font]::new('Segoe UI Semibold', 47, [System.Drawing.GraphicsUnit]::Pixel)
+$titleFont = [System.Drawing.Font]::new('Segoe UI Semibold', 44, [System.Drawing.GraphicsUnit]::Pixel)
 $headerFont = [System.Drawing.Font]::new('Segoe UI Semibold', 34, [System.Drawing.GraphicsUnit]::Pixel)
-$rowFont = [System.Drawing.Font]::new('Segoe UI', 36, [System.Drawing.GraphicsUnit]::Pixel)
+$rowFont = [System.Drawing.Font]::new('Segoe UI', 39, [System.Drawing.GraphicsUnit]::Pixel)
 $center = [System.Drawing.StringFormat]::new()
 $center.Alignment = [System.Drawing.StringAlignment]::Center
 $center.LineAlignment = [System.Drawing.StringAlignment]::Center
-$left = $center.Clone()
-$left.Alignment = [System.Drawing.StringAlignment]::Near
 
 function Draw-ComparisonCard([int]$X, [int]$Y, [int]$Height) {
     # Use the Poise light card with a 3 px border and an 18 px outer radius.
@@ -129,40 +125,42 @@ function Draw-ComparisonCard([int]$X, [int]$Y, [int]$Height) {
             $path.CloseFigure()
             $brush = if ($inset) { $paper } else { $edge }
             $surface.FillPath($brush, $path)
+            if ($inset) {
+                # Clip the tint to the label column, preserving the rounded corners.
+                $saved = $surface.Save()
+                $surface.SetClip([System.Drawing.Rectangle]::new($X,$Y,$labelWidth,$Height))
+                $surface.FillPath($rail, $path)
+                $surface.Restore($saved)
+            }
         } finally {
             $path.Dispose()
         }
     }
 }
 
-function Draw-ComparisonText([string]$Text, $Font, $Brush, [single]$X, [single]$Y, $Format) {
-    $limit = if ($Format.Alignment -eq [System.Drawing.StringAlignment]::Near) { $labelWidth - 44 } else { $cellWidth - 28 }
-    if ($surface.MeasureString($Text,$Font).Width -gt $limit) { throw "Caption too wide: $Text" }
-    $surface.DrawString($Text, $Font, $Brush, [System.Drawing.PointF]::new($X,$Y), $Format)
+function Draw-ComparisonText([string]$Text, $Font, $Brush, [single]$X, [single]$Y, [int]$Limit) {
+    if ($surface.MeasureString($Text,$Font).Width -gt $Limit) { throw "Caption too wide: $Text" }
+    $surface.DrawString($Text, $Font, $Brush, [System.Drawing.PointF]::new($X,$Y), $center)
 }
 
 try {
     $columns = [ordered]@{original='Default'; aero='Aero'; poise='Poise'}
-    $dots = @{original=$defaultDot; aero=$aeroDot; poise=$poiseDot}
     for ($i = 0; $i -lt $groups.Count; $i++) {
-        $position = $positions[$i -shr 1]
+        $position = $positions[$i]
         $x = ($i % 2) * ($cardWidth + $gap)
         $y = $position.Top
         $group = $groups[$i]
         Draw-ComparisonCard $x $y $position.Height
-        Draw-ComparisonText $group $titleFont $ink ($x+42) ($y+74) $left
+        $labelCenter = $x + $labelWidth/2
+        Draw-ComparisonText $group $titleFont $ink $labelCenter ($y+61) ($labelWidth-44)
         $cx = $x + $labelWidth + $cellWidth/2
         foreach ($column in $columns.Keys) {
-            # Center the marker and its caption together over the pointers.
-            $textWidth = $surface.MeasureString($columns[$column], $headerFont).Width
-            $dotX = $cx - $textWidth/2 - 12
-            $surface.FillEllipse($dots[$column], [single]$dotX, [single]($y+70), 17, 17)
-            Draw-ComparisonText $columns[$column] $headerFont $label ($cx+14) ($y+76) $center
+            Draw-ComparisonText $columns[$column] $headerFont $label $cx ($y+62) $cellWidth
             $cx += $cellWidth
         }
         $mid = $y + $heading + $step/2
         foreach ($row in $cards[$group]) {
-            Draw-ComparisonText $row.Caption $rowFont $label ($x+44) $mid $left
+            Draw-ComparisonText $row.Caption $rowFont $ink $labelCenter $mid ($labelWidth-44)
             $cx = $x + $labelWidth + $cellWidth/2
             foreach ($column in $columns.Keys) {
                 $name = "$column-$($row.Index)"
@@ -182,8 +180,8 @@ try {
     }
     $bitmap.Save($cursorOutput, [System.Drawing.Imaging.ImageFormat]::Png)
 } finally {
-    foreach ($resource in @($surface,$bitmap,$defaultDot,$aeroDot,$poiseDot,$edge,$paper,$label,$ink,
-            $titleFont,$headerFont,$rowFont,$center,$left)) {
+    foreach ($resource in @($surface,$bitmap,$rail,$edge,$paper,$label,$ink,
+            $titleFont,$headerFont,$rowFont,$center)) {
         $resource.Dispose()
     }
 }

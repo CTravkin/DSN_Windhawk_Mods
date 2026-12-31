@@ -80,11 +80,11 @@ struct Example {
 // Each row identifies a real input. Use the mod to look up the slot and
 // generate both results, so changes to the mapping or palette carry through.
 constexpr Example examples[] = {
-    // Cards are paired left to right, with everyday actions at the top.
-    {L"Everyday", L"Arrow", L"excel.exe", 305, MappingSlot(Role::Arrow, CursorType::Arrow)},
-    {L"Everyday", L"Hand", L"excel.exe", 268, SystemSlot(kLinkId)},
-    {L"Everyday", L"Resize", L"excel.exe", 282, SystemSlot(kHorizontalResizeId)},
-    {L"Everyday", L"Split panes", L"excel.exe", 276, SplitterSlot(kVerticalResizeId)},
+    // Cards alternate left to right, with everyday actions at the top.
+    {L"Basics", L"Arrow", L"excel.exe", 305, MappingSlot(Role::Arrow, CursorType::Arrow)},
+    {L"Basics", L"Hand", L"excel.exe", 268, SystemSlot(kLinkId)},
+    {L"Basics", L"Resize", L"excel.exe", 282, SystemSlot(kHorizontalResizeId)},
+    {L"Basics", L"Split panes", L"excel.exe", 276, SplitterSlot(kVerticalResizeId)},
 
     {L"Drag & drop", L"Move", L"ole32.dll", 2, OleSlot(2)},
     {L"Drag & drop", L"Copy", L"ole32.dll", 3, OleSlot(3)},
@@ -96,11 +96,12 @@ constexpr Example examples[] = {
     {L"Autoscroll", L"Up", L"user32.dll", 32655, SystemSlot(32655)},
     {L"Autoscroll", L"Down-right", L"user32.dll", 32662, SystemSlot(32662)},
 
-    {L"Editing", L"Cell selection", L"excel.exe", 257, SystemSlot(kCrossId)},
-    {L"Editing", L"Italic text", L"wwlib.dll", 1080, MappingSlot(Role::SlantedText, CursorType::VerticalText)},
-    {L"Editing", L"Hide margins", L"wwlib.dll", 1462, MappingSlot(Role::Pages, CursorType::Pages, 2)},
-    {L"Editing", L"Show margins", L"wwlib.dll", 1461, MappingSlot(Role::Pages, CursorType::Pages, 6)},
+    {L"Documents", L"Italic text", L"wwlib.dll", 1080, MappingSlot(Role::SlantedText, CursorType::VerticalText)},
+    {L"Documents", L"Handwriting", L"excel.exe", 289, MappingSlot(Role::Pen, CursorType::Pen)},
+    {L"Documents", L"Hide margins", L"wwlib.dll", 1462, MappingSlot(Role::Pages, CursorType::Pages, 2)},
+    {L"Documents", L"Show margins", L"wwlib.dll", 1461, MappingSlot(Role::Pages, CursorType::Pages, 6)},
 
+    {L"Sheets", L"Cell selection", L"excel.exe", 257, SystemSlot(kCrossId)},
     {L"Sheets", L"Move sheet", L"excel.exe", 272, MappingSlot(Role::Indicator, CursorType::Sheet)},
     {L"Sheets", L"Move group", L"excel.exe", 273, MappingSlot(Role::Indicator, CursorType::SheetGroup)},
     {L"Sheets", L"Copy sheet", L"excel.exe", 274, MappingSlot(Role::Indicator, CursorType::SheetCopy)},
@@ -111,10 +112,9 @@ constexpr Example examples[] = {
     {L"Objects", L"Rotating", L"oart.dll", 2030, MappingSlot(Role::RotateActive, CursorType::Rotate)},
     {L"Objects", L"Anchor", L"wwlib.dll", 1330, MappingSlot(Role::Indicator, CursorType::Anchor)},
 
-    {L"Pen & brush", L"Handwriting", L"excel.exe", 289, MappingSlot(Role::Pen, CursorType::Pen)},
-    {L"Pen & brush", L"Object brush", L"wwlib.dll", 1225, MappingSlot(Role::Indicator, CursorType::Brush)},
-    {L"Pen & brush", L"Text brush", L"wwlib.dll", 1200, MappingSlot(Role::TextBrush, CursorType::Brush)},
-    {L"Pen & brush", L"Cell brush", L"excel.exe", 290, MappingSlot(Role::CellBrush, CursorType::Brush)},
+    {L"Format Painter", L"Object", L"wwlib.dll", 1225, MappingSlot(Role::Indicator, CursorType::Brush)},
+    {L"Format Painter", L"Text", L"wwlib.dll", 1200, MappingSlot(Role::TextBrush, CursorType::Brush)},
+    {L"Format Painter", L"Cell", L"excel.exe", 290, MappingSlot(Role::CellBrush, CursorType::Brush)},
 
     {L"Windows", L"Help", L"shell32.dll", 1002, MappingSlot(Role::HelpHand, CursorType::HandHelp)},
     {L"Windows", L"Blocked", L"explorerframe.dll", 103, MappingSlot(Role::BlockedHand, CursorType::HandBlocked)},

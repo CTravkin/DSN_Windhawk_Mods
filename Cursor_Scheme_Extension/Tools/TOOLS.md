@@ -10,6 +10,10 @@
 
 Run `pwsh -NoProfile -File .\Tools\New-Comparison.ps1` from the mod directory on Windows x64 with the Windhawk compiler, desktop Word and Excel, and [Poise](https://github.com/CTravkin/Poise_Cursor) installed. Use `-PoiseDirectory` and `-OfficeDirectory` to override the input folders. Use `-OutputDirectory` to preview the result elsewhere.
 
-The renderer reads resources without starting Office or switching the Windows scheme. All illustrated pointer types are enabled, including cell selection. Aero and Poise use automatic indicator colors. The renderer disables the circular background for Aero and enables it for Poise. Autoscroll and selection arrow smoothing are on. The comparison groups four actions per card, with everyday pointers first and specialized actions last. The three columns show Default (mod off), Aero and Poise on the same white surface. Colored dots identify the columns. The gaps between cards are transparent. Static frames are cropped and scaled to a common nominal size. The generator checks each caption against the mod’s classification and stops if a resource no longer matches.
+The renderer reads resources without starting Office or switching the Windows scheme. All illustrated pointer types are enabled, including cell selection. Aero and Poise use automatic indicator colors. The renderer disables the circular background for Aero and enables it for Poise. Autoscroll and selection arrow smoothing are on. Static frames are cropped and scaled to a common nominal size. The generator checks each caption against the mod’s classification and stops if a resource no longer matches.
+
+Each card fits its actions. The two columns of cards start with everyday pointers and end with specialized actions. Every row compares Default (mod off), Aero and Poise at the same scale. The gaps between cards are transparent.
+
+Labels use GitHub’s Windows system font (Segoe UI, regular and semibold) and Primer light colors. The label column uses `bgColor-muted`, the pointers sit on `bgColor-default` and the frame uses `borderColor-default`. Text uses `fgColor-default` for actions and group names and `fgColor-muted` for the three column headings.
 
 The log and individual sprites are under `Builds/Cursor_Scheme_Extension/Comparison` in the repository root.
