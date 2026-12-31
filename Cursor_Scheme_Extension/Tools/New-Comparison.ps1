@@ -100,8 +100,8 @@ $surface.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasG
 $surface.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
 $surface.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
 $surface.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
-$darkEdge, $lightEdge, $rail, $paper, $label, $ink = @(
-    '#3D444D', '#D1D9E0', '#1A2028', '#FFFFFF', '#E6EBF0', '#252C35'
+$edge, $paper, $label, $ink = @(
+    '#D1D9E0', '#FFFFFF', '#46515D', '#252C35'
 ) | ForEach-Object { [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml($_)) }
 $titleFont = [System.Drawing.Font]::new('Segoe UI Semibold', 40, [System.Drawing.GraphicsUnit]::Pixel)
 $headerFont = [System.Drawing.Font]::new('Segoe UI Semibold', 36, [System.Drawing.GraphicsUnit]::Pixel)
@@ -113,8 +113,7 @@ $left = $center.Clone()
 $left.Alignment = [System.Drawing.StringAlignment]::Near
 
 function Draw-ComparisonCard([int]$X, [int]$Y, [int]$Height) {
-    # The Poise preview uses a 3 px inset border, an 18 px radius and
-    # transparent gutters. Clip each half to keep the two fills flush.
+    # Use the Poise light card with a 3 px border and an 18 px outer radius.
     foreach ($inset in 0,3) {
         $path = [System.Drawing.Drawing2D.GraphicsPath]::new()
         try {
@@ -128,12 +127,9 @@ function Draw-ComparisonCard([int]$X, [int]$Y, [int]$Height) {
             $path.AddArc($x1, $y1, $d, $d, 0, 90)
             $path.AddArc($x0, $y1, $d, $d, 90, 90)
             $path.CloseFigure()
-            $surface.SetClip([System.Drawing.Rectangle]::new($X,$Y,$labelWidth,$Height))
-            $surface.FillPath($(if ($inset) {$rail} else {$darkEdge}),$path)
-            $surface.SetClip([System.Drawing.Rectangle]::new(($X+$labelWidth),$Y,($cardWidth-$labelWidth),$Height))
-            $surface.FillPath($(if ($inset) {$paper} else {$lightEdge}),$path)
+            $brush = if ($inset) { $paper } else { $edge }
+            $surface.FillPath($brush, $path)
         } finally {
-            $surface.ResetClip()
             $path.Dispose()
         }
     }
@@ -153,7 +149,7 @@ try {
         $y = $position.Top
         $group = $groups[$i]
         Draw-ComparisonCard $x $y $position.Height
-        Draw-ComparisonText $group $titleFont $paper ($x+26) ($y+56) $left
+        Draw-ComparisonText $group $titleFont $ink ($x+26) ($y+56) $left
         $cx = $x + $labelWidth + $cellWidth/2
         foreach ($column in $columns.Keys) {
             Draw-ComparisonText $columns[$column] $headerFont $ink $cx ($y+56) $center
@@ -181,7 +177,7 @@ try {
     }
     $bitmap.Save($cursorOutput, [System.Drawing.Imaging.ImageFormat]::Png)
 } finally {
-    foreach ($resource in @($surface,$bitmap,$darkEdge,$lightEdge,$rail,$paper,$label,$ink,
+    foreach ($resource in @($surface,$bitmap,$edge,$paper,$label,$ink,
             $titleFont,$headerFont,$rowFont,$center,$left)) {
         $resource.Dispose()
     }
