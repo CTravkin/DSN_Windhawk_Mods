@@ -1,17 +1,14 @@
 <#
-Renders comparison artwork offscreen from installed CUR files and Office resources.
-Does not capture the desktop, run Office, change the active scheme, or install the mod.
-Requires Windows x64, the Windhawk compiler, Office, and the illustrated themes.
-Themes supply the selection, scrolling, resize, arrow and unavailable CUR files and working.ani.
-Intermediate sprites and logs stay in ignored Builds/Cursor_Scheme_Extension/Comparison.
+Renders the comparison offscreen from Windows and Office resources and installed
+Poise Amber files. Does not launch Office, install the mod or change the scheme.
+Requires Windows x64, the Windhawk compiler and desktop Word and Excel.
 #>
 [CmdletBinding()]
 param(
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\Assets\Previews'),
     [string]$WindowsCursors = (Join-Path $env:WINDIR 'Cursors'),
-    [string]$W11Directory = (Join-Path $env:WINDIR 'Cursors\W11 Concept Light Classic'),
-    [string]$VisionDirectory = (Join-Path $env:WINDIR 'Cursors\Vision White'),
-    [string]$OfficeExecutable = (Join-Path $env:ProgramFiles 'Microsoft Office\root\Office16\EXCEL.EXE'),
+    [string]$PoiseDirectory = (Join-Path $env:LOCALAPPDATA 'Poise\Poise Amber'),
+    [string]$OfficeDirectory = (Join-Path $env:ProgramFiles 'Microsoft Office\root\Office16'),
     [string]$CompilerRoot = 'C:\Program Files\Windhawk\Compiler'
 )
 $ErrorActionPreference = 'Stop'
@@ -31,7 +28,7 @@ $cursorCompilerArguments = @(
 )
 & (Join-Path $CompilerRoot 'bin\clang++.exe') @cursorCompilerArguments
 if ($LASTEXITCODE -ne 0) { throw 'Comparison renderer compilation failed' }
-$cursorNativeArguments = @($cursorSprites,$WindowsCursors,$W11Directory,$VisionDirectory,$OfficeExecutable)
+$cursorNativeArguments = @($cursorSprites,$WindowsCursors,$PoiseDirectory,$OfficeDirectory)
 foreach ($cursorArgument in $cursorNativeArguments) {
     if ($cursorArgument.Contains('"') -or $cursorArgument.EndsWith('\')) {
         throw 'Comparison paths must not contain quotes or end in a backslash'
@@ -47,87 +44,99 @@ if (-not $cursorProcess.WaitForExit(20000)) {
     Stop-Process -Id $cursorProcess.Id
     throw 'Comparison renderer timed out'
 }
-Get-Content -LiteralPath (Join-Path $cursorBuild 'Extract.log')
+$cursorLog = Get-Content -LiteralPath (Join-Path $cursorBuild 'Extract.log')
 if ($cursorProcess.ExitCode -ne 0) {
+    $cursorLog | Select-Object -Last 3
     Get-Content -LiteralPath (Join-Path $cursorBuild 'Extract.err')
     throw "Comparison renderer exited $($cursorProcess.ExitCode)"
 }
 
 $cursorOutput = Join-Path $OutputDirectory 'Comparison.png'
-$cursorScale = 2
-$cursorWidth = 852
-$cursorTypes = @('hand', 'origin', 'up', 'diagonal', 'resize', 'cell', 'unavailable', 'copy', 'link')
-$cursorRowHeight = 76
-$cursorHeight = 104 + $cursorRowHeight * $cursorTypes.Count + 24
-$cursorBitmap = [System.Drawing.Bitmap]::new($cursorWidth * $cursorScale, $cursorHeight * $cursorScale)
+$cursorRows = @($cursorLog | Where-Object { $_.StartsWith("Row`t") } |
+    ConvertFrom-Csv -Delimiter "`t" -Header Kind,Index,Group,Caption,Module,Resource,Slot)
+$cursorSizes = @{}
+foreach ($entry in $cursorLog) {
+    if ($entry -match '^([\w-]+): canvas (\d+)x(\d+)') {
+        # The mod can expand the canvas or draw standalone rotation handles
+        # at 75%. Keep the nominal scale of the input rather than fitting ink.
+        $cursorSizes[$Matches[1]] = if ([int]$Matches[3] -le 48) { [int]$Matches[3] } else { 128 }
+    }
+}
+if (!$cursorRows.Count -or $cursorRows.Count % 2 -or $cursorSizes.Count -ne 3 * $cursorRows.Count) {
+    throw 'Incomplete comparison'
+}
+$cursorHalf = [int]($cursorRows.Count / 2)
+$cursorGroups = ($cursorRows[0..($cursorHalf-1)] | Group-Object Group).Count
+$cursorRowHeight = 56
+$cursorHeaderHeight = 48
+$cursorWidth = 920
+$cursorHeight = 24 + $cursorGroups * $cursorHeaderHeight + $cursorRowHeight * $cursorHalf
+$cursorBitmap = [System.Drawing.Bitmap]::new($cursorWidth * 2, $cursorHeight * 2)
 $cursorGraphics = [System.Drawing.Graphics]::FromImage($cursorBitmap)
 $cursorGraphics.Clear([System.Drawing.ColorTranslator]::FromHtml('#0d1117'))
-$cursorGraphics.ScaleTransform($cursorScale, $cursorScale)
+$cursorGraphics.ScaleTransform(2, 2)
 $cursorGraphics.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-$cursorGraphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-$cursorText = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#e6edf3'))
-$cursorMuted = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#8b949e'))
-$cursorAccent = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#79c0ff'))
-$cursorLine = [System.Drawing.Pen]::new([System.Drawing.ColorTranslator]::FromHtml('#21262d'), 1)
-$cursorNameFont = [System.Drawing.Font]::new('Segoe UI', 17, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-$cursorLabelFont = [System.Drawing.Font]::new('Segoe UI', 14, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+$cursorGraphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+$cursorGraphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+$cursorText, $cursorMuted, $cursorAero, $cursorAmber, $cursorHeading = @(
+    '#c9d1d9','#9da7b3','#79c0ff','#ffbf49','#f0f6fc'
+) | ForEach-Object { [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml($_)) }
+$cursorLine = [System.Drawing.Pen]::new([System.Drawing.ColorTranslator]::FromHtml('#28303a'), 1)
+$cursorTitle = [System.Drawing.Font]::new('Segoe UI', 17, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+$cursorLabel = [System.Drawing.Font]::new('Segoe UI', 15, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+$cursorColumn = [System.Drawing.Font]::new('Segoe UI Semibold', 14, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
 $cursorCenter = [System.Drawing.StringFormat]::new()
 $cursorCenter.Alignment = [System.Drawing.StringAlignment]::Center
 $cursorCenter.LineAlignment = [System.Drawing.StringAlignment]::Center
+$cursorLeft = $cursorCenter.Clone()
+$cursorLeft.Alignment = [System.Drawing.StringAlignment]::Near
 
-function Draw-Text([string]$Text, $Font, $Brush, [single]$X, [single]$Y, [single]$Width, [single]$Height, $Format) {
-    $cursorGraphics.DrawString($Text, $Font, $Brush, [System.Drawing.RectangleF]::new($X,$Y,$Width,$Height), $Format)
+function Draw-ComparisonText([string]$Text, $Font, $Brush, [single]$X, [single]$Y, $Format) {
+    $cursorGraphics.DrawString($Text, $Font, $Brush, [System.Drawing.PointF]::new($X,$Y), $Format)
 }
 
-$cursorGroups = @('Without mod', 'With mod')
-$cursorStart = 24
-$cursorCell = 126
-$cursorGap = 24
-$cursorNames = @('Aero (Windows Default)', 'W11 Concept', 'Vision')
-for ($cursorTheme = 0; $cursorTheme -lt 3; $cursorTheme++) {
-    $cursorBase = $cursorStart + $cursorTheme * (2 * $cursorCell + $cursorGap)
-    Draw-Text $cursorNames[$cursorTheme] $cursorNameFont $cursorText $cursorBase 24 (2 * $cursorCell) 28 $cursorCenter
-    for ($cursorGroup = 0; $cursorGroup -lt 2; $cursorGroup++) {
-        $cursorX = $cursorBase + $cursorGroup * $cursorCell
-        Draw-Text $cursorGroups[$cursorGroup] $cursorLabelFont $(if ($cursorGroup) {$cursorAccent} else {$cursorMuted}) $cursorX 60 $cursorCell 24 $cursorCenter
-    }
-    if ($cursorTheme -lt 2) { $cursorGraphics.DrawLine($cursorLine, $cursorBase + 2 * $cursorCell + $cursorGap / 2, 24, $cursorBase + 2 * $cursorCell + $cursorGap / 2, ($cursorHeight - 24)) }
-}
-$cursorGraphics.DrawLine($cursorLine, 24, 96, 828, 96)
-$cursorThemes = @('aero', 'w11', 'vision')
-$cursorAxes = @('vertical', 'horizontal', 'both')
-for ($cursorRow = 0; $cursorRow -lt $cursorTypes.Count; $cursorRow++) {
-    $cursorY = 104 + $cursorRow * $cursorRowHeight
-    for ($cursorTheme = 0; $cursorTheme -lt 3; $cursorTheme++) {
-        for ($cursorGroup = 0; $cursorGroup -lt 2; $cursorGroup++) {
-            $cursorSpriteName = if ($cursorGroup) {
-                "after-$($cursorThemes[$cursorTheme])-$($cursorTypes[$cursorRow])"
-            } elseif ($cursorRow -eq 1) {
-                "before-origin-$($cursorAxes[$cursorTheme])"
-            } else { "before-$($cursorTypes[$cursorRow])" }
-            $cursorImage = [System.Drawing.Image]::FromFile((Join-Path $cursorSprites "$cursorSpriteName.png"))
-            try {
-                $cursorX = $cursorStart + $cursorTheme * (2 * $cursorCell + $cursorGap) + $cursorGroup * $cursorCell
-                # Use one visual scale for the uncropped cursor canvas, preserving
-                # the relative sizes of the artwork and the transformed pointers.
-                $cursorNativeSize = if ($cursorGroup) {
-                    if ($cursorTheme -eq 1) { 96 } elseif ($cursorSpriteName -eq 'after-aero-cell') { 48 } else { 128 }
-                } elseif ($cursorTypes[$cursorRow] -in 'origin','up','diagonal','unavailable') { 48 } else { 128 }
-                $cursorRatio = 64 / $cursorNativeSize
-                $cursorW = [int][Math]::Round($cursorImage.Width * $cursorRatio)
-                $cursorH = [int][Math]::Round($cursorImage.Height * $cursorRatio)
-                $cursorDestination = [System.Drawing.Rectangle]::new(
-                    [int]($cursorX + ($cursorCell - $cursorW) / 2),
-                    [int]($cursorY + ($cursorRowHeight - $cursorH) / 2), $cursorW, $cursorH)
-                $cursorGraphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-                $cursorGraphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
-                $cursorGraphics.DrawImage($cursorImage, $cursorDestination, 0, 0, $cursorImage.Width, $cursorImage.Height, [System.Drawing.GraphicsUnit]::Pixel)
-            } finally { $cursorImage.Dispose() }
+try {
+    $columns = @('original','aero','poise')
+    $centers = @(185,275,372)
+    $cursorGraphics.DrawLine($cursorLine, 460, 20, 460, ($cursorHeight - 20))
+    for ($panel = 0; $panel -lt 2; $panel++) {
+        $x = 22 + $panel * 460
+        $y = 8
+        $group = ''
+        for ($i = 0; $i -lt $cursorHalf; $i++) {
+            $row = $cursorRows[$panel * $cursorHalf + $i]
+            if ($row.Group -ne $group) {
+                $group = $row.Group
+                Draw-ComparisonText $group $cursorTitle $cursorHeading $x ($y+21) $cursorLeft
+                Draw-ComparisonText 'Original' $cursorColumn $cursorMuted ($x+$centers[0]) ($y+21) $cursorCenter
+                Draw-ComparisonText 'Aero' $cursorColumn $cursorAero ($x+$centers[1]) ($y+21) $cursorCenter
+                Draw-ComparisonText 'Poise Amber' $cursorColumn $cursorAmber ($x+$centers[2]) ($y+21) $cursorCenter
+                $cursorGraphics.DrawLine($cursorLine, $x, ($y+41), ($x+416), ($y+41))
+                $y += $cursorHeaderHeight
+            }
+            $mid = $y + $cursorRowHeight / 2
+            Draw-ComparisonText $row.Caption $cursorLabel $cursorText $x $mid $cursorLeft
+            for ($col = 0; $col -lt $columns.Count; $col++) {
+                $name = "$($columns[$col])-$($row.Index)"
+                $image = [System.Drawing.Image]::FromFile((Join-Path $cursorSprites "$name.png"))
+                try {
+                    $ratio = 48 / $cursorSizes[$name]
+                    $width = [Math]::Round($image.Width * $ratio * 2) / 2
+                    $height = [Math]::Round($image.Height * $ratio * 2) / 2
+                    $rect = [System.Drawing.RectangleF]::new(
+                        ($x + $centers[$col] - $width/2), ($mid - $height/2), $width, $height)
+                    $cursorGraphics.DrawImage($image, $rect)
+                } finally { $image.Dispose() }
+            }
+            $y += $cursorRowHeight
         }
+        if ($y -ne $cursorHeight - 16) { throw 'Unbalanced comparison panels' }
+    }
+    $cursorBitmap.Save($cursorOutput, [System.Drawing.Imaging.ImageFormat]::Png)
+} finally {
+    foreach ($resource in @($cursorGraphics,$cursorBitmap,$cursorText,$cursorMuted,$cursorHeading,
+            $cursorAero,$cursorAmber,$cursorLine,$cursorTitle,$cursorLabel,$cursorColumn,$cursorCenter,$cursorLeft)) {
+        $resource.Dispose()
     }
 }
-$cursorGraphics.Dispose()
-$cursorBitmap.Save($cursorOutput, [System.Drawing.Imaging.ImageFormat]::Png)
-$cursorBitmap.Dispose()
-foreach ($cursorResource in @($cursorText,$cursorMuted,$cursorAccent,$cursorLine,$cursorNameFont,$cursorLabelFont,$cursorCenter)) { $cursorResource.Dispose() }
 Get-Item -LiteralPath $cursorOutput | Select-Object FullName,Length
