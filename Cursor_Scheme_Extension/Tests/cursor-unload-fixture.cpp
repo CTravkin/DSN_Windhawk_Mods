@@ -11,25 +11,13 @@ extern "C" __declspec(dllexport) void FixtureStart() {
     g_smoothingTypes = TypeBit(CursorType::SelectionArrows);
 }
 
+static HMODULE ole;
+
 extern "C" __declspec(dllexport) HCURSOR FixtureOriginal() {
-    const auto& shape = kOfficeShapes[2].second;
-    CursorImage image;
-    image.width = shape.width;
-    image.height = shape.height;
-    image.hotX = shape.width / 2;
-    image.hotY = shape.height / 2;
-    image.mask.resize(size_t(shape.width) * shape.height, 0xffffff);
-    image.color.resize(image.mask.size());
-    for (int y = 0; y < shape.height; ++y) {
-        for (int x = 0; x < shape.width; ++x) {
-            if (shape.rows[y] & (1u << x)) {
-                const size_t index = size_t(y) * shape.width + x;
-                image.mask[index] = 0;
-                image.color[index] = 0xff456789;
-            }
-        }
-    }
-    return MakeCursor(image);
+    // A real named provider keeps the full hook path under test.
+    if (!ole) ole = LoadLibraryExW(L"ole32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    return ole ? static_cast<HCURSOR>(LoadImageW(ole, MAKEINTRESOURCEW(2),
+                                                 IMAGE_CURSOR, 32, 32, 0)) : nullptr;
 }
 
 extern "C" __declspec(dllexport) HCURSOR FixtureSelect(HCURSOR original) {
@@ -40,4 +28,5 @@ extern "C" __declspec(dllexport) HCURSOR FixtureSelect(HCURSOR original) {
 extern "C" __declspec(dllexport) void FixtureStop() {
     Wh_ModBeforeUninit();
     Wh_ModUninit();
+    if (ole) FreeLibrary(std::exchange(ole, nullptr));
 }

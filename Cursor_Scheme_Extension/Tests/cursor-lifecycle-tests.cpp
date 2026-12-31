@@ -104,7 +104,7 @@ HCURSOR WINAPI TestLoadCursor(HINSTANCE module, LPCWSTR name) {
         ++systemSelectorReads;
         return simulatedSystemSelector;
     }
-    if (simulateScheme && !module && name == IDC_UPARROW) return schemeCursor;
+    if (simulateScheme && !module && name == IDC_IBEAM) return schemeCursor;
     return LoadCursorW(module, name);
 }
 
@@ -115,9 +115,24 @@ BOOL WINAPI TestIconInfo(HICON cursor, PICONINFO info) {
     return found;
 }
 
+// Lifecycle fixtures exercise a rotated text pointer with a simulated
+// named provider. Recognition tests also send the same raster anonymously.
+std::atomic<HCURSOR> namedFixtures[512]{};
+std::atomic<unsigned> fixtureCount;
+
 BOOL WINAPI TestIconInfoEx(HICON cursor, PICONINFOEXW info) {
     ++cursorResourceChecks;
-    return GetIconInfoExW(cursor, info);
+    if (!GetIconInfoExW(cursor, info)) return FALSE;
+    if (!*info->szModName && info->xHotspot == 4 && info->yHotspot == 6) {
+        for (const auto& handle : namedFixtures) {
+            if (handle.load() == cursor) {
+                wcscpy_s(info->szModName, L"fixture/riched20.dll");
+                info->wResID = 129;
+                break;
+            }
+        }
+    }
+    return TRUE;
 }
 
 int TestIntSetting(PCWSTR name, ...) {
@@ -220,6 +235,8 @@ BOOL WINAPI TestModuleHandle(DWORD flags, LPCWSTR address, HMODULE* module) {
         !(flags & GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT)) {
         ++ownModuleReferences;
     }
+    if (!flags && address && !wcscmp(address, L"fixture/riched20.dll"))
+        return GetModuleHandleExW(0, nullptr, module);
     return GetModuleHandleExW(flags, address, module);
 }
 
@@ -689,7 +706,7 @@ void Check(bool value, const char* name) {
     }
 }
 
-HCURSOR Fixture(uint32_t color) {
+HCURSOR Fixture(uint32_t color, bool named = true) {
     const auto& shape = kOfficeShapes[2].second;
     CursorImage image;
     image.width = shape.width;
@@ -708,7 +725,9 @@ HCURSOR Fixture(uint32_t color) {
         }
     }
     ++nativeCreates;
-    return MakeCursor(image);
+    auto cursor = MakeCursor(image);
+    if (named) namedFixtures[fixtureCount++ % ARRAYSIZE(namedFixtures)] = cursor;
+    return cursor;
 }
 
 HWND AppWindow() {
@@ -1214,7 +1233,7 @@ void Start() {
     g_enabledTypes = UINT32_MAX;
     g_enabledTargets = UINT32_MAX;
     g_isOffice = true;
-    g_smoothingTypes = TypeBit(CursorType::SelectionArrows);
+    g_smoothingTypes = TypeBit(CursorType::VerticalText);
     g_needsRefresh.fill(true);
     g_nextSourceProbe.fill(0);
 }
@@ -1521,7 +1540,7 @@ void ReuseInstances() {
     Check(smooth != original && sharp != original && smooth != sharp,
           "both smoothing variants have native instances");
     for (unsigned i = 0; i < 150; ++i) {
-        g_smoothingTypes = i % 2 ? 0 : TypeBit(CursorType::SelectionArrows);
+        g_smoothingTypes = i % 2 ? 0 : TypeBit(CursorType::VerticalText);
         g_needsRefresh.fill(true);
         SetCursorHook(original);
         Check(GetCursor() == (i % 2 ? sharp : smooth),
@@ -1870,9 +1889,33 @@ void Recognition() {
           OfficeShapeCandidate(L"GrooveIntlResource.dll", 1) &&
           !OfficeShapeCandidate(L"GrooveIntlResource.dll", 21) &&
           !OfficeShapeCandidate(L"other.dll", 30987), "Office compatibility and exclusions");
-    Check(!ChromiumResourceModule(L"other.dll") && !OfficeResourceModule(L"other.dll") &&
-          !HasChromiumPanningResources(nullptr) && OfficeResourceModule(L"WWLIB.dll") &&
-          ChromiumResourceModule(L"chrome.dll"), "module gates for named resources");
+    Check(!OfficeShapeCandidate(L"", 0) && !OfficeResourceModule(L"other.dll") &&
+          WebEngine(nullptr, false) == Target::Other && OfficeResourceModule(L"WWLIB.dll"),
+          "module gates for named resources");
+    Check(WebFamily{0, true, false}.Engine() == Target::Other &&
+          WebFamily{1, true, false}.Engine() == Target::Chromium &&
+          WebFamily{1, true, true}.Engine() == Target::Other &&
+          WebFamily{3, false, true}.Engine() == Target::Chromium &&
+          WebFamily{0, true, true, 12}.Engine() == Target::Gecko &&
+          WebFamily{0, true, false, 15}.Engine() == Target::Other,
+          "independent web families, strict panning in an Office host");
+    Check(ModuleIdentity{L"xul.dll", L"Firefox", L"Mozilla Foundation"}.Gecko() &&
+          !ModuleIdentity{L"xul.dll", L"Unrelated", L"Unrelated"}.Gecko(),
+          "engine provenance independent of grab and grabbing");
+    Check(!ModuleIdentity{L"wwlib.dll", L"Foreign", L"Foreign"}.Office() &&
+          ModuleIdentity{L"wwlib.dll", L"Microsoft Office", L"Microsoft Corporation"}.Office(),
+          "Office requires product provenance");
+    const ModuleIdentity excel{L"excel.exe", L"Microsoft Office", L"Microsoft Corporation"};
+    Check(HasModuleName(ComponentName(L"wwlib.dll", excel), L"excel.exe"),
+          "a conflicting filename cannot repurpose a confirmed component");
+    std::wstring_view shortVersion(L"bad");
+    Check(VersionBlock::Next(shortVersion).key.empty() && shortVersion.empty(), "truncated version block");
+    auto anonymous = Fixture(0xff1055aa, false);
+    Check(ReadResourceSlot(anonymous, true).slot == kUnknownSlot &&
+          ReadResourceSlot(anonymous, false).slot == kUnknownSlot,
+          "a matching Office contour alone does not identify an anonymous cursor");
+    DestroyCursor(anonymous);
+
     SetCursorHook(a);
     Check(GetCursor() == a, "empty rules preserve original");
     for (auto target : {Target::Windows, Target::Office, Target::Chromium, Target::Gecko,
@@ -2188,6 +2231,29 @@ void ExtraActions() {
 }
 
 void SheetActions() {
+    std::array<CursorImage, 4> family;
+    for (int i = 0; i < 4; ++i) {
+        auto& im = family[i];
+        im.width = im.height = 8;
+        im.hotX = (i & 1) ? 4 : 3;
+        im.mask.assign(128, 0xffffff);
+        std::fill_n(im.mask.begin(), (i & 1) ? 56 : 48, 0u);
+        if (i & 2) {
+            for (int pixel : {11, 18, 19, 20, 27}) im.mask[64 + pixel] = 0;
+        }
+    }
+    std::array<unsigned, 4> order{0, 1, 2, 3};
+    do {
+        std::array<CursorImage, 4> permuted;
+        for (int i = 0; i < 4; ++i) permuted[i] = family[order[i]];
+        for (int i = 0; i < 4; ++i)
+            Check(MatchSheet(permuted, 272 + i) == 272 + order[i], "sheet semantics survive ID changes");
+    } while (std::next_permutation(order.begin(), order.end()));
+    family[2].mask[64 + 11] = 0xffffff;
+    Check(!MatchSheet(family, 272), "partial copy mark is ambiguous");
+    family[2] = family[0];
+    Check(!MatchSheet(family, 274), "duplicate sheet image is ambiguous");
+
     std::array<size_t,4> slots;
     for (int i = 0; i < 4; ++i) {
         const auto m = ActionResource(L"EXCEL.EXE",272+i,true);

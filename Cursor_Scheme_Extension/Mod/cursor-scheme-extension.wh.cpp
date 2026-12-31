@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.13.4
+// @version         1.13.8
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 93
+// Build: 97
 
 // ==WindhawkModReadme==
 /*
@@ -65,6 +65,7 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 - **Office actions** include rotation, object anchors and Format Painter on an arrow, text pointer or crosshair. With cell selection disabled, Excel’s own crosshair is used when available.
 - **Windows actions** include the context menu, help or prohibition beside a hand, and the compact disc pointer.
 
+- In Chromium and Gecko, the closed hand during a drag uses the move indicator. The open hand keeps its original appearance.
 - **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during supported drag operations. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
 - **Indicator colors** follow the pointer’s accent, main color and outline by default. Each color field accepts `auto`, `cursor` (main color), `cursorAccent` (pointer accent), `outline` (pointer outline), `accent` (Windows accent), `highlight` (Windows selection color) or `#RRGGBB`. A low-contrast standalone outline is adjusted even for custom colors. An explicit frame color on a circle is preserved.
 - **Smoothing** softens the edges of autoscroll and selection pointers.
@@ -109,7 +110,7 @@ Select a pointer scheme in Windows, then open the mod's **Settings**. **Applicat
 | Windows | Native Windows pointers, standard controls, and Windows Forms |
 | Office | Desktop Word, Excel, PowerPoint, classic Outlook, and Visio |
 | Chromium | Chrome, Edge, Electron, and compatible embedded browsers |
-| Gecko | Firefox and compatible apps: cell selection, resizing, and vertical text |
+| Gecko | Firefox and compatible apps |
 | Qt | Panel splitters in applications with a Qt interface |
 | VCL | VCL and compatible components in apps such as Total Commander and FL Studio |
 | Other sources | Recognized pointers outside the listed sources |
@@ -1408,11 +1409,6 @@ constexpr std::array kChromiumCursors = {
     CursorFingerprint{0xae4a396c7f94f919, kTextId, 9, 3},
 };
 
-constexpr std::array kGeckoResources = {
-    ResourceMapping{4103, kCrossId}, ResourceMapping{4108, kHorizontalResizeId},
-    ResourceMapping{4109, kVerticalResizeId}, ResourceMapping{4110, kTextId},
-};
-
 constexpr std::array kWinFormsCursors = {
     CursorFingerprint{0x3d2b81e973cf56e9, 32658, 10, 14},
     CursorFingerprint{0xd93d0fd3350a3d65, kVerticalResizeId, 15, 15},
@@ -1890,6 +1886,79 @@ bool IsChromiumChildProcess() {
     return type && chromiumHandle;
 }
 
+// Walk only bounded UTF-16 blocks in the module's own RT_VERSION. A module
+// may be loaded as data or renamed on disk. Never reopen a path for metadata.
+struct VersionBlock {
+    std::wstring_view key, text, children;
+
+    static VersionBlock Next(std::wstring_view& rest) {
+        const auto data = std::exchange(rest, {});
+        if (data.size() < 4) return {};
+        const size_t bytes = data[0];
+        if (bytes < 8 || bytes % 2 || bytes / 2 > data.size()) return {};
+        const auto block = data.substr(0, bytes / 2);
+        const auto end = block.find(L'\0', 3);
+        if (end == block.npos) return {};
+        const auto align = [](size_t n) { return (n + 1) & ~size_t(1); };
+        const size_t offset = align(end + 1);
+        const size_t units = block[2] == 1 ? block[1] : (size_t(block[1]) + 1) / 2;
+        if (units && offset + units > block.size()) return {};
+        VersionBlock result{block.substr(3, end - 3)};
+        if (block[2] == 1 && units && !block[offset + units - 1])
+            result.text = block.substr(offset, units - 1);
+        if (align(offset + units) < block.size()) result.children = block.substr(align(offset + units));
+        if (align(block.size()) < data.size()) rest = data.substr(align(block.size()));
+        return result;
+    }
+};
+
+struct ModuleIdentity {
+    std::wstring_view original, product, company;
+
+    bool Office() const {
+        return company.starts_with(L"Microsoft") &&
+            (product.starts_with(L"Microsoft Office") || product == L"Microsoft Outlook" ||
+             product == L"Microsoft OneNote" || product == L"Office Controls" ||
+             product.starts_with(L"Microsoft 365") || product == L"Visual Basic Environment" ||
+             product == L"Microsoft Visual Basic for Applications" || product == L"Microsoft® Forms");
+    }
+
+    bool Gecko() const {
+        // Independent of the installed filename and individual cursor IDs.
+        return company.starts_with(L"Mozilla") &&
+            (HasModuleName(original, L"xul.dll") || product == L"Firefox" || product == L"Thunderbird");
+    }
+};
+
+ModuleIdentity ReadIdentity(HMODULE module) {
+    if (!module) return {};
+    auto resource = FindResourceW(module, MAKEINTRESOURCEW(1), RT_VERSION);
+    if (!resource) return {};
+    const auto length = SizeofResource(module, resource);
+    auto data = static_cast<PCWSTR>(LockResource(LoadResource(module, resource)));
+    if (!data || length < 8 || reinterpret_cast<uintptr_t>(data) % alignof(wchar_t)) return {};
+    std::wstring_view view(data, length / sizeof(wchar_t));
+    auto root = VersionBlock::Next(view);
+    if (root.key != L"VS_VERSION_INFO") return {};
+    while (!root.children.empty()) {
+        auto group = VersionBlock::Next(root.children);
+        if (group.key != L"StringFileInfo") continue;
+        while (!group.children.empty()) {
+            auto table = VersionBlock::Next(group.children);
+            ModuleIdentity result;
+            while (!table.children.empty()) {
+                const auto field = VersionBlock::Next(table.children);
+                if (field.text.find(L'\0') != field.text.npos) continue;
+                if (field.key == L"OriginalFilename") result.original = field.text;
+                if (field.key == L"ProductName") result.product = field.text;
+                if (field.key == L"CompanyName") result.company = field.text;
+            }
+            if (!result.product.empty() || !result.original.empty()) return result;
+        }
+    }
+    return {};
+}
+
 bool ObserveOffice() {
     if (g_isOffice.load(std::memory_order_relaxed)) {
         return true;
@@ -1901,7 +1970,8 @@ bool ObserveOffice() {
     }
     nextProbe = now + 250;
     // The common Office runtime can be loaded after the mod starts.
-    if (GetModuleHandleW(L"mso20win32client.dll")) {
+    static const bool officeHost = ReadIdentity(GetModuleHandleW(nullptr)).Office();
+    if (officeHost || GetModuleHandleW(L"mso20win32client.dll") || GetModuleHandleW(L"mso.dll")) {
         g_isOffice.store(true, std::memory_order_relaxed);
         return true;
     }
@@ -2122,6 +2192,16 @@ size_t FindOfficeSlot(const CursorShape& shape) {
     return kUnknownSlot;
 }
 
+uint64_t CursorPixels(const CursorImage& image) {
+    uint64_t hash = 0xcbf29ce484222325;
+    for (const auto* plane : {&image.mask, &image.color}) {
+        for (uint32_t pixel : *plane) {
+            hash = (hash ^ pixel) * 0x100000001b3;
+        }
+    }
+    return hash;
+}
+
 template <size_t N>
 size_t FindFingerprintSlot(const CursorImage& image,
                            const std::array<CursorFingerprint, N>& fingerprints) {
@@ -2134,12 +2214,7 @@ size_t FindFingerprintSlot(const CursorImage& image,
     if (std::none_of(fingerprints.begin(), fingerprints.end(), matchesHotspot)) {
         return kUnknownSlot;
     }
-    uint64_t hash = 0xcbf29ce484222325;
-    for (const auto* plane : {&image.mask, &image.color}) {
-        for (uint32_t pixel : *plane) {
-            hash = (hash ^ pixel) * 0x100000001b3;
-        }
-    }
+    const auto hash = CursorPixels(image);
     for (const auto& known : fingerprints) {
         if (known.pixels == hash && matchesHotspot(known)) {
             if (known.systemId == kHorizontalResizeId || known.systemId == kVerticalResizeId)
@@ -2183,35 +2258,6 @@ size_t FindQtSplitterSlot(const CursorImage& image) {
     return kUnknownSlot;
 }
 
-BOOL CALLBACK FindChromiumPanningResource(HMODULE module, LPCWSTR, LPWSTR name, LONG_PTR data) {
-    auto& found = *reinterpret_cast<unsigned*>(data);
-    try {
-        const auto image = LoadResourceImage(module, name);
-        if (image) {
-            const auto slot = FindFingerprintSlot(*image, kChromiumCursors);
-            if (slot != kUnknownSlot) {
-                const auto id = kMappings[slot].systemId;
-                if (id >= kFirstAutoscrollId && id <= kLastAutoscrollId) {
-                    found |= 1u << (id - kFirstAutoscrollId);
-                    if (found & (found - 1)) return FALSE;
-                }
-            }
-        }
-        return TRUE;
-    } catch (...) {
-        return FALSE;
-    }
-}
-
-bool HasChromiumPanningResources(HMODULE module) {
-    unsigned matches = 0;
-    if (module) {
-        EnumResourceNamesW(module, MAKEINTRESOURCEW(12), FindChromiumPanningResource,
-                           reinterpret_cast<LONG_PTR>(&matches));
-    }
-    return (matches & (matches - 1)) != 0;
-}
-
 bool OfficeResourceModule(PCWSTR path) {
     constexpr PCWSTR names[] = {
         L"EXCEL.EXE", L"excelcnv.exe", L"GRAPH.EXE", L"WWLIB.DLL", L"VISLIB.DLL", L"OART.DLL",
@@ -2219,13 +2265,14 @@ bool OfficeResourceModule(PCWSTR path) {
         L"WINPROJ.EXE", L"ONINTL.DLL", L"VBE7.DLL", L"VBEUIRES.DLL", L"VVIEWER.DLL",
         L"VVIEWRES.DLL", L"CMAX20.DLL", L"IETAG.DLL", L"MERES.DLL", L"MSCOMCTL.OCX",
         L"MSO99LRES.DLL", L"ORGCHART.EXE", L"SGRES.DLL", L"STSLIST.DLL", L"mso20win32client.dll",
+        L"accwiz.dll", L"fm20enu.dll", L"mapir.dll",
     };
     for (auto name : names) if (HasModuleName(path, name)) return true;
     return false;
 }
 
 bool OfficeShapeCandidate(PCWSTR path, WORD id) {
-    if (!*path || OfficeResourceModule(path)) return true;
+    if (OfficeResourceModule(path)) return true;
     if (HasModuleName(path, L"GrooveIntlResource.dll")) return id == 1 || id == 20;
     if (HasModuleName(path, L"riched20.dll")) {
         return id == 107 || id == 108 || (id >= 112 && id <= 122);
@@ -2235,11 +2282,6 @@ bool OfficeShapeCandidate(PCWSTR path, WORD id) {
                (id >= 30998 && id <= 31008);
     }
     return false;
-}
-
-bool ChromiumResourceModule(PCWSTR path) {
-    return HasModuleName(path, L"chrome.dll") || HasModuleName(path, L"msedge.dll") ||
-           HasModuleName(path, L"libcef.dll") || HasModuleName(path, L"browser.dll");
 }
 
 size_t OfficeDragSlot(PCWSTR module, WORD id) {
@@ -2257,12 +2299,156 @@ size_t OfficeDragSlot(PCWSTR module, WORD id) {
 size_t WebDragSlot(const CursorImage& image) {
     if (image.width != 32 || image.height != 32 || image.hotX != 7 || image.hotY != 4)
         return kUnknownSlot;
-    uint64_t hash = 0xcbf29ce484222325;
-    for (auto plane : {&image.mask, &image.color})
-        for (auto pixel : *plane) hash = (hash ^ pixel) * 0x100000001b3;
+    const auto hash = CursorPixels(image);
     if (hash == 0x374a7669e46be5b1) return OleSlot(3);
     if (hash == 0xe10e1764c91e4385) return OleSlot(4);
     return kUnknownSlot;
+}
+
+// Browser grab and grabbing are a pair. Only the latter represents an
+// ongoing drag. Use the complete 32px resource and hotspot, never its ID.
+enum class WebHand { None, Grab, Grabbing, GeckoGrab, GeckoGrabbing };
+
+WebHand BrowserHand(const CursorImage& image) {
+    if (image.width != 32 || image.height != 32 || image.hotX != image.hotY) return WebHand::None;
+    if (image.hotX == 13) {
+        const auto pixels = CursorPixels(image);
+        if (pixels == 0x3d163551137159e7) return WebHand::Grab;
+        if (pixels == 0x83eef4e7b6af943a) return WebHand::Grabbing;
+    } else if (image.hotX == 15) {
+        const auto pixels = CursorPixels(image);
+        if (pixels == 0xa1c08baf25b1f7fb) return WebHand::GeckoGrab;
+        if (pixels == 0x2cda4f5c102a2c12) return WebHand::GeckoGrabbing;
+    }
+    return WebHand::None;
+}
+
+// Several Office programs contain a byte-identical browser cursor. Check
+// independent roles in this resource pack. For Chromium in an Office host
+// keep the stronger requirement of two panning directions.
+struct WebFamily {
+    unsigned directions = 0;
+    bool action = false;
+    bool office = false;
+    unsigned hands = 0;
+
+    Target Engine() const {
+        if ((hands & 12) == 12 && !(hands & 3) && !directions) return Target::Gecko;
+        if (!(hands & 12) && ((directions & (directions - 1)) ||
+            (!office && ((directions && action) || ((hands & 3) == 3 && action)))))
+            return Target::Chromium;
+        return Target::Other;
+    }
+};
+
+BOOL CALLBACK FindWebResource(HMODULE module, LPCWSTR, LPWSTR name, LONG_PTR data) {
+    auto& family = *reinterpret_cast<WebFamily*>(data);
+    try {
+        if (const auto image = LoadResourceImage(module, name)) {
+            const auto hand = BrowserHand(*image);
+            if (hand != WebHand::None) {
+                family.hands |= 1u << (unsigned(hand) - 1);
+            } else {
+                const auto slot = FindFingerprintSlot(*image, kChromiumCursors);
+                if (slot != kUnknownSlot) {
+                    const auto id = kMappings[slot].systemId;
+                    if (id >= kFirstAutoscrollId && id <= kLastAutoscrollId)
+                        family.directions |= 1u << (id - kFirstAutoscrollId);
+                    else family.action = true;
+                } else if (WebDragSlot(*image) != kUnknownSlot) {
+                    family.action = true;
+                }
+            }
+        }
+        return TRUE;
+    } catch (...) {
+        family = {};
+        return FALSE;
+    }
+}
+
+Target WebEngine(HMODULE module, bool office) {
+    WebFamily family{0, false, office};
+    if (!module || !EnumResourceNamesW(module, RT_GROUP_CURSOR, FindWebResource,
+                                        reinterpret_cast<LONG_PTR>(&family))) return Target::Other;
+    return family.Engine();
+}
+
+// Within the approved four-resource sheet set, distinguish the two
+// silhouettes by area and move/copy by the added plus, regardless of order.
+bool AddedPlus(const CursorImage& base, const CursorImage& marked) {
+    if (base.width != marked.width || base.height != marked.height ||
+        base.hotX != marked.hotX || base.hotY != marked.hotY ||
+        !base.color.empty() || !marked.color.empty()) return false;
+    const size_t plane = size_t(base.width) * base.height;
+    if (base.mask.size() != 2 * plane || marked.mask.size() != 2 * plane) return false;
+    int left = base.width, top = base.height, right = -1, bottom = -1;
+    size_t count = 0;
+    for (size_t i = 0; i < plane; ++i) {
+        if (base.mask[i] != marked.mask[i]) return false;
+        if (base.mask[plane+i] == marked.mask[plane+i]) continue;
+        if (base.mask[i] || !base.mask[plane+i] || marked.mask[plane+i]) return false;
+        const int x = int(i % base.width), y = int(i / base.width);
+        left = (std::min)(left, x);
+        right = (std::max)(right, x);
+        top = (std::min)(top, y);
+        bottom = (std::max)(bottom, y);
+        ++count;
+    }
+    if (right - left < 2 || right - left != bottom - top || (right - left) % 2 ||
+        count != size_t(2 * (right - left) + 1)) return false;
+    const int midX = (left + right) / 2, midY = (top + bottom) / 2;
+    for (int i = 0; i <= right - left; ++i) {
+        for (auto pixel : {midY * base.width + left + i, (top + i) * base.width + midX})
+            if (base.mask[plane + pixel] == marked.mask[plane + pixel]) return false;
+    }
+    return true;
+}
+
+std::optional<WORD> MatchSheet(const std::array<CursorImage, 4>& sheet, WORD id) {
+    if (id < 272 || id > 275) return {};
+    std::array<int, 4> area{};
+    std::array<bool, 4> copy{};
+    for (unsigned i = 0; i < sheet.size(); ++i) {
+        unsigned pairs = 0;
+        for (unsigned j = 0; j < sheet.size(); ++j) {
+            if (i == j) continue;
+            if (AddedPlus(sheet[j], sheet[i])) {
+                copy[i] = true;
+                ++pairs;
+            } else if (AddedPlus(sheet[i], sheet[j])) ++pairs;
+        }
+        if (pairs != 1) return {};
+        const auto& mask = sheet[i].mask;
+        area[i] = int(std::count(mask.begin(), mask.begin() + mask.size() / 2, 0u));
+    }
+    const auto [small, large] = std::minmax_element(area.begin(), area.end());
+    if (*small == *large) return {};
+    const auto i = id - 272;
+    return WORD(272 + (area[i] == *large) + 2 * copy[i]);
+}
+
+std::optional<WORD> SheetRole(HMODULE module, WORD id) {
+    std::array<CursorImage, 4> sheet;
+    for (unsigned i = 0; i < sheet.size(); ++i) {
+        auto image = LoadResourceImage(module, MAKEINTRESOURCEW(272 + i));
+        if (!image) return {};
+        sheet[i] = std::move(*image);
+    }
+    return MatchSheet(sheet, id);
+}
+
+PCWSTR ComponentName(PCWSTR path, const ModuleIdentity& identity) {
+    if (identity.Office() && !identity.original.empty()) {
+        if (HasModuleName(identity.original, L"outllibr.dll")) return L"outllibr.common.dll";
+        if (identity.product == L"Microsoft® Forms" && HasModuleName(path, L"fm20enu.dll"))
+            return path;
+        // The converter shares Excel's original filename, but not its roles.
+        if (HasModuleName(path, L"excelcnv.exe") && HasModuleName(identity.original, L"excel.exe"))
+            return path;
+        return identity.original.data();
+    }
+    return path;
 }
 
 // Windows can report a resource mapping as U+0001 followed by its
@@ -2922,14 +3108,24 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     }
     CursorResource resourceOwner;
     if (!resourceOwner.Resolve(info, cursor)) return {};
-    const auto owner = resourceOwner.name(info);
+    const auto identity = ReadIdentity(resourceOwner.module());
+    const auto owner = ComponentName(resourceOwner.name(info), identity);
+    // Exact component roles have their own evidence even when common Office
+    // libraries have not loaded. This does not change the host's OLE context.
+    const bool ownOffice = identity.Office();
+    const bool component = OfficeResourceModule(owner) || HasModuleName(owner, L"GrooveIntlResource.dll");
+    const bool officeRules = ownOffice || (office && !component);
     resourceId = info.wResID;
-    if (resourceId == 21 && HasModuleName(owner,L"GrooveIntlResource.dll"))
-        return {kUnknownSlot,Target::Office};
-    if (IsNamedNoDrop(info, office, owner)) return {OleSlot(1), Target::Office};
-    const auto action = ActionResource(owner, resourceId, office);
+    if (ownOffice && resourceId == 21 && HasModuleName(owner, L"GrooveIntlResource.dll"))
+        return {kUnknownSlot, Target::Office};
+    if (ownOffice && resourceId >= 272 && resourceId <= 275 && HasModuleName(owner, L"excel.exe")) {
+        const auto role = SheetRole(resourceOwner.module(), resourceId);
+        return role ? ActionResource(owner, *role, true) : CursorMatch{kUnknownSlot, Target::Office};
+    }
+    if (IsNamedNoDrop(info, officeRules, owner)) return {OleSlot(1), Target::Office};
+    const auto action = ActionResource(owner, resourceId, officeRules);
     if (action.slot != kUnknownSlot) return action;
-    const auto pointer = PointerResource(owner,resourceId,office);
+    const auto pointer = PointerResource(owner,resourceId,officeRules);
     if (pointer.slot != kUnknownSlot) return pointer;
     // A scheme file can erase the USER32 name. Compare only the system handle.
     if (!resourceId && cursor == LoadCursorW(nullptr, MAKEINTRESOURCEW(32663)))
@@ -2955,28 +3151,25 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
         return {info.wResID == 9819 ? OleSlot(3) : info.wResID == 9820 ? OleSlot(4) : kUnknownSlot,
                 Target::Windows};
     }
-    if (office) {
+    if (officeRules) {
         const auto drag = OfficeDragSlot(owner, info.wResID);
         if (drag != kUnknownSlot) return {drag, Target::Office};
     }
     const auto vcl = VclResource(info, resourceOwner.module());
     if (vcl.target == Target::Vcl) return vcl;
     const bool named = *owner;
+    std::optional<Target> browser;
+    if (identity.Gecko()) browser = Target::Gecko;
+    const auto engine = [&] {
+        if (!browser) browser = WebEngine(resourceOwner.module(), office);
+        return *browser;
+    };
     const auto fallback = [&]() -> CursorMatch {
-        if (HasModuleName(owner, L"xul.dll")) return {kUnknownSlot, Target::Gecko};
-        if (ChromiumResourceModule(owner)) return {kUnknownSlot, Target::Chromium};
-        if (OfficeResourceModule(owner)) return {kUnknownSlot, Target::Office};
+        if (ownOffice) return {kUnknownSlot, Target::Office};
+        if (named && !ownOffice && engine() != Target::Other)
+            return {kUnknownSlot, *browser};
         return {};
     };
-    const bool gecko = HasModuleName(owner, L"xul.dll");
-    const size_t geckoSlot = !gecko ? kUnknownSlot :
-        info.wResID == 4108 ? SplitterSlot(kHorizontalResizeId) :
-        info.wResID == 4109 ? SplitterSlot(kVerticalResizeId) :
-        ResourceSlot(info.wResID, kGeckoResources);
-    const bool geckoDrag = gecko && (info.wResID == 4104 || info.wResID == 4105);
-    if (gecko && !geckoDrag && geckoSlot == kUnknownSlot) {
-        return {kUnknownSlot, Target::Gecko};
-    }
     const bool qtCandidate = !named && bitmaps.hbmColor &&
         (info.xHotspot == 11 || info.xHotspot == 16 || info.xHotspot == 22);
     const bool winForms = !named &&
@@ -2986,20 +3179,19 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     }
 
     const auto findSlot = [&](const CursorImage& image) -> CursorMatch {
-        if (named) {
-            const auto web = WebDragSlot(image);
-            if (geckoDrag) {
-                const auto expected = OleSlot(info.wResID == 4104 ? 3 : 4);
-                return {web == expected ? web : kUnknownSlot, Target::Gecko};
+        if (named && !ownOffice) {
+            const auto drag = WebDragSlot(image);
+            const auto role = drag != kUnknownSlot ? drag : FindFingerprintSlot(image, kChromiumCursors);
+            const auto hand = BrowserHand(image);
+            if (role != kUnknownSlot || hand != WebHand::None) {
+                const auto target = engine();
+                if (target == Target::Gecko || target == Target::Chromium) {
+                    if ((target == Target::Gecko && hand == WebHand::GeckoGrabbing) ||
+                        (target == Target::Chromium && hand == WebHand::Grabbing))
+                        return {kUnknownSlot, target, Gesture::Drag};
+                    return {role, target};
+                }
             }
-            if (!gecko && web != kUnknownSlot &&
-                ((!office && ChromiumResourceModule(owner)) ||
-                 HasChromiumPanningResources(resourceOwner.module()))) return {web, Target::Chromium};
-        }
-        const auto chromiumSlot = named ? FindFingerprintSlot(image, kChromiumCursors)
-                                        : kUnknownSlot;
-        if (gecko) {
-            return {chromiumSlot == geckoSlot ? geckoSlot : kUnknownSlot, Target::Gecko};
         }
         if (qtCandidate) {
             const auto qtSlot = FindQtSplitterSlot(image);
@@ -3013,12 +3205,7 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
                 return {formsSlot, Target::Windows};
             }
         }
-        if (chromiumSlot != kUnknownSlot &&
-            ((!office && ChromiumResourceModule(owner)) ||
-             HasChromiumPanningResources(resourceOwner.module()))) {
-            return {chromiumSlot, Target::Chromium};
-        }
-        if (office && OfficeShapeCandidate(owner, info.wResID)) {
+        if (officeRules && OfficeShapeCandidate(owner, info.wResID)) {
             const auto slot = FindFingerprintSlot(image, kOfficeResizeCursors);
             const auto found = slot != kUnknownSlot ? slot : FindOfficeSlot(MakeShape(image));
             if (found != kUnknownSlot) return {found, Target::Office};
@@ -3028,7 +3215,7 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     const auto image = ReadCursorBitmaps(cursor, bitmaps, false, kShapeSize * 2);
     if (image) {
         const auto match = findSlot(*image);
-        if (match.slot != kUnknownSlot ||
+        if (match.slot != kUnknownSlot || match.gesture == Gesture::Drag ||
             (!office && image->width == kShapeSize && image->height == kShapeSize)) {
             return match;
         }
@@ -4267,7 +4454,9 @@ std::optional<CursorImage> CleanResource(HCURSOR input, PCWSTR expectedModule, W
     bits.hbmColor = info.hbmColor;
     BITMAP mask{};
     CursorResource owner;
-    if (!owner.Resolve(info, input) || !HasModuleName(owner.name(info), expectedModule) ||
+    if (!owner.Resolve(info, input)) return std::nullopt;
+    const auto identity = ReadIdentity(owner.module());
+    if (!identity.Office() || !HasModuleName(ComponentName(owner.name(info), identity), expectedModule) ||
         !GetObjectW(bits.hbmMask, sizeof(mask), &mask)) return std::nullopt;
     const int width = mask.bmWidth, height = mask.bmHeight / (bits.hbmColor ? 1 : 2);
     if (width <= 0 || height <= 0 || width > kMaxSourceSize || height > kMaxSourceSize) return std::nullopt;

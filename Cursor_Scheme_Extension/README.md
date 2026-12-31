@@ -42,6 +42,7 @@ At the start of autoscroll, the pointer indicates vertical, horizontal, or both 
 - **Office actions** include rotation, object anchors and Format Painter on an arrow, text pointer or crosshair. With cell selection disabled, Excel’s own crosshair is used when available.
 - **Windows actions** include the context menu, help or prohibition beside a hand, and the compact disc pointer.
 
+- In Chromium and Gecko, the closed hand during a drag uses the move indicator. The open hand keeps its original appearance.
 - **Action indicators** add a right arrow for moving, a plus for copying, or a diagonal arrow for linking to the scheme’s normal pointer during supported drag operations. Each action can be disabled separately. Thanks to [alkali210](https://github.com/alkali210) for the idea of replacing legacy OLE pointers!
 - **Smoothing** softens the edges of autoscroll and selection pointers.
 - **Transparency** adjusts the visibility of recognized pointers, including the mod’s replacements, during active use and while idle.
@@ -105,7 +106,7 @@ Select a pointer scheme in Windows, then open the mod's **Settings** in Windhawk
 | Windows | Native Windows pointers, standard controls, and Windows Forms |
 | Office | Desktop Word, Excel, PowerPoint, classic Outlook, and Visio |
 | Chromium | Chrome, Edge, Electron, and compatible embedded browsers |
-| Gecko | Firefox and compatible apps: cell selection, resizing, and vertical text |
+| Gecko | Firefox and compatible apps |
 | Qt | Panel splitters in applications with a Qt interface |
 | VCL | VCL and compatible components in apps such as Total Commander and FL Studio |
 | Other sources | Recognized pointers outside the listed sources |
