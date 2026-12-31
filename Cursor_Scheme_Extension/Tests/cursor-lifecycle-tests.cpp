@@ -1871,7 +1871,7 @@ void Recognition() {
           !OfficeShapeCandidate(L"GrooveIntlResource.dll", 21) &&
           !OfficeShapeCandidate(L"other.dll", 30987), "Office compatibility and exclusions");
     Check(!ChromiumResourceModule(L"other.dll") && !OfficeResourceModule(L"other.dll") &&
-          !HasChromiumPanningResources(L"other.dll") && OfficeResourceModule(L"WWLIB.dll") &&
+          !HasChromiumPanningResources(nullptr) && OfficeResourceModule(L"WWLIB.dll") &&
           ChromiumResourceModule(L"chrome.dll"), "module gates for named resources");
     SetCursorHook(a);
     Check(GetCursor() == a, "empty rules preserve original");
@@ -2122,13 +2122,19 @@ void ExtraActions() {
         Check(std::abs(HelpGlyph(0,end,s)) < 1e-6 && std::abs(HelpGlyph(0,end+1.2,s)) < 1e-6 &&
               HelpGlyph(0,end+.6,s) > .599, "help gap after rounding");
     }
-    Check(!IsPowerPointResource(L"\1xyz") && !IsPowerPointResource(L"\x0001" L"0000000000000002") &&
-          !IsPowerPointResource(L"other-ppintl.dll"), "reject unverified resource handles");
+    const auto invalidOwner = [](PCWSTR name) {
+        ICONINFOEXW info{sizeof(info)};
+        wcscpy_s(info.szModName, name);
+        CursorResource owner;
+        return !owner.Resolve(info, nullptr);
+    };
+    Check(invalidOwner(L"\1xyz") && invalidOwner(L"\x0001" L"0000000000000002") &&
+          invalidOwner(L"other-ppintl.dll"), "reject unverified resource handles");
     auto mapped = LoadLibraryExW(L"shell32.dll", nullptr, LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE);
     if (mapped) {
         wchar_t name[18]{};
         swprintf_s(name, L"\x0001%016llx", static_cast<unsigned long long>(uintptr_t(mapped)));
-        Check(!IsPowerPointResource(name), "foreign 16-digit resource mapping");
+        Check(invalidOwner(name), "foreign 16-digit resource mapping");
         FreeLibrary(mapped);
     }
     Check(SystemSlot(32663) == kUnknownSlot, "disc is outside autoscroll");
@@ -2221,15 +2227,15 @@ void PointerRoles() {
     ICONINFOEXW info{};
     wcscpy(info.szModName, L"C:\\Office\\MSCOMCTL.OCX");
     wcscpy(info.szResName, L"IDC_NODROP");
-    Check(IsNamedNoDrop(info,true) && !IsNamedNoDrop(info,false), "named Office no drop");
+    Check(IsNamedNoDrop(info,true,info.szModName) && !IsNamedNoDrop(info,false,info.szModName), "named Office no drop");
     info.wResID = 1;
-    Check(!IsNamedNoDrop(info,true), "not a numbered resource");
+    Check(!IsNamedNoDrop(info,true,info.szModName), "not a numbered resource");
     info.wResID = 0;
     wcscpy(info.szResName, L"IDC_NODROP2");
-    Check(!IsNamedNoDrop(info,true), "no partial name");
+    Check(!IsNamedNoDrop(info,true,info.szModName), "no partial name");
     wcscpy(info.szResName, L"IDC_NODROP");
     wcscpy(info.szModName, L"other-mscomctl.ocx");
-    Check(!IsNamedNoDrop(info,true), "no foreign named match");
+    Check(!IsNamedNoDrop(info,true,info.szModName), "no foreign named match");
     Check(PointerResource(L"tabcal.exe",200,false).slot == kUnknownSlot &&
           PointerResource(L"eudcedit.exe",109,false).slot == kUnknownSlot, "unconfirmed tools");
     Check(PointerResource(L"wwlib.dll",1447,true).slot == MappingSlot(Role::Pen,CursorType::Pen),
@@ -2314,7 +2320,11 @@ void VclFixture(bool form, bool complete) {
         Check(false, "test module path");
         return;
     }
-    auto path = std::wstring(exe) + L"." + std::to_wstring(GetCurrentProcessId()) + L".fixture";
+    std::wstring path(exe);
+    path.resize(path.find_last_of(L"\\/") + 1);
+    path += L"owner-" + std::to_wstring(GetCurrentProcessId()) + L"-";
+    path.resize((std::max)(path.size(), size_t(145)), L'x');
+    path += L".fixture";
     if (!CopyFileW(exe, path.c_str(), TRUE)) {
         Check(false, "create private resource fixture");
         return;
@@ -2347,33 +2357,60 @@ void VclFixture(bool form, bool complete) {
     } else {
         Check(false, "open resource fixture");
     }
-    auto module = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
-    Check(module != nullptr, "load resource fixture as data");
-    if (module) {
-        for (int size : {32, 48, 96}) {
-            const auto verify = [&](PCWSTR name, bool recognized, size_t slot) {
-                auto h = static_cast<HCURSOR>(LoadImageW(module, name, IMAGE_CURSOR, size, size, 0));
-                Check(h != nullptr, "load synthetic cursor");
-                if (!h) return;
-                const auto match = ReadResourceSlot(h, false);
-                Check(match.original == h && (recognized
-                      ? match.target == Target::Vcl && match.slot == slot
-                      : match.target == Target::Other && match.slot == kUnknownSlot),
-                      "resource family and role must agree");
-                g_enabledTargets = TargetBit(Target::Other);
-                Check(!ReplacementEnabled(match), "other does not enable VCL");
-                g_enabledTargets = TargetBit(Target::Vcl);
-                Check(ReplacementEnabled(match) == recognized, "isolated VCL switch");
-                DestroyCursor(h);
-            };
-            verify(MAKEINTRESOURCEW(32764), form && complete, SplitterSlot(kVerticalResizeId));
-            verify(L"NEW_THEME_HEADERSPLIT", form, SplitterSlot(kHorizontalResizeId));
-            verify(L"NEW_THEME_UNKNOWN", false, kUnknownSlot);
-            verify(L"CANVAS_MOVEALL", false, kUnknownSlot);
-            verify(L"NEW_THEME_MOVEALL", form, SystemSlot(32654));
-            verify(L"NEW_THEME_MOVENE", form, SystemSlot(32660));
+    for (auto flags : {DWORD(DONT_RESOLVE_DLL_REFERENCES),
+                       DWORD(LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE)}) {
+        auto module = LoadLibraryExW(path.c_str(), nullptr, flags);
+        Check(module != nullptr, "load resource fixture as data");
+        if (module) {
+            for (int size : {32, 48, 96}) {
+                const auto verify = [&](PCWSTR name, bool recognized, size_t slot) {
+                    auto h = static_cast<HCURSOR>(LoadImageW(module, name, IMAGE_CURSOR, size, size, 0));
+                    Check(h != nullptr, "load synthetic cursor");
+                    if (!h) return;
+                    const auto match = ReadResourceSlot(h, false);
+                    Check(match.original == h && (recognized
+                          ? match.target == Target::Vcl && match.slot == slot
+                          : match.target == Target::Other && match.slot == kUnknownSlot),
+                          "resource family and role must agree");
+                    g_enabledTargets = TargetBit(Target::Other);
+                    Check(!ReplacementEnabled(match), "other does not enable VCL");
+                    g_enabledTargets = TargetBit(Target::Vcl);
+                    Check(ReplacementEnabled(match) == recognized, "isolated VCL switch");
+                    DestroyCursor(h);
+                };
+                verify(MAKEINTRESOURCEW(32764), form && complete, SplitterSlot(kVerticalResizeId));
+                verify(L"NEW_THEME_HEADERSPLIT", form, SplitterSlot(kHorizontalResizeId));
+                verify(L"NEW_THEME_UNKNOWN", false, kUnknownSlot);
+                verify(L"CANVAS_MOVEALL", false, kUnknownSlot);
+                verify(L"NEW_THEME_MOVEALL", form, SystemSlot(32654));
+                verify(L"NEW_THEME_MOVENE", form, SystemSlot(32660));
+            }
+            if (form && complete && flags == DONT_RESOLVE_DLL_REFERENCES) {
+                const auto other = path + L".duplicate";
+                if (CopyFileW(path.c_str(), other.c_str(), TRUE)) {
+                    auto sibling = LoadLibraryExW(other.c_str(), nullptr, flags);
+                    Check(sibling && sibling != module, "two distinct owners with a shared prefix");
+                    auto h = static_cast<HCURSOR>(LoadImageW(module, L"NEW_THEME_HEADERSPLIT",
+                                                            IMAGE_CURSOR, 32, 32, 0));
+                    Check(h != nullptr, "ambiguous owner probe");
+                    if (h) {
+                        ICONINFOEXW info{sizeof(info)};
+                        const bool read = GetIconInfoExW(h, &info);
+                        if (info.hbmColor) DeleteObject(info.hbmColor);
+                        if (info.hbmMask) DeleteObject(info.hbmMask);
+                        const auto target = ReadResourceSlot(h, false).target;
+                        Check(read && target == (wcslen(info.szModName) < path.size()
+                            ? Target::Other : Target::Vcl), "ambiguous prefix preserves original");
+                        DestroyCursor(h);
+                    }
+                    if (sibling) FreeLibrary(sibling);
+                    Check(DeleteFileW(other.c_str()), "release sibling fixture");
+                } else {
+                    Check(false, "create sibling fixture");
+                }
+            }
+            FreeLibrary(module);
         }
-        FreeLibrary(module);
     }
     Check(DeleteFileW(path.c_str()), "release test resource fixture");
 }

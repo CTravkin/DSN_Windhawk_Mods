@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.13.2
+// @version         1.13.4
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 91
+// Build: 93
 
 // ==WindhawkModReadme==
 /*
@@ -2203,15 +2203,11 @@ BOOL CALLBACK FindChromiumPanningResource(HMODULE module, LPCWSTR, LPWSTR name, 
     }
 }
 
-bool HasChromiumPanningResources(PCWSTR name) {
-    // IdentifyCursor already caches recognition; no heap-owned TLS may outlive
-    // this DLL on a host UI thread.
+bool HasChromiumPanningResources(HMODULE module) {
     unsigned matches = 0;
-    HMODULE module = nullptr;
-    if (*name && GetModuleHandleExW(0, name, &module)) {
+    if (module) {
         EnumResourceNamesW(module, MAKEINTRESOURCEW(12), FindChromiumPanningResource,
                            reinterpret_cast<LONG_PTR>(&matches));
-        FreeLibrary(module);
     }
     return (matches & (matches - 1)) != 0;
 }
@@ -2294,12 +2290,93 @@ DWORD MappedResourcePath(std::wstring_view name, wchar_t (&path)[1024]) {
     return length < ARRAYSIZE(path) ? length : 0;
 }
 
-bool ResourceOwner(std::wstring_view name, std::wstring_view expected) {
-    if (HasModuleName(name, expected)) return true;
-    wchar_t path[1024];
-    const auto length = MappedResourcePath(name, path);
-    return length && HasModuleName({path, length}, expected);
-}
+// Hold a reference for the whole lookup, including DPI retries and clean bases.
+// GetIconInfoExW can return a tagged datafile or a truncated module path.
+class CursorResource {
+    HMODULE module_ = nullptr;
+    std::wstring path_;
+
+    bool ResolvePrefix(std::wstring_view prefix) {
+        std::vector<HMODULE> modules(128);
+        DWORD bytes = 0;
+        for (;;) {
+            if (!K32EnumProcessModules(GetCurrentProcess(), modules.data(),
+                                       DWORD(modules.size() * sizeof(HMODULE)), &bytes)) return false;
+            if (bytes <= modules.size() * sizeof(HMODULE)) break;
+            if (bytes / sizeof(HMODULE) > 65536) return false;
+            modules.resize(bytes / sizeof(HMODULE));
+        }
+        std::wstring path(32768, L'\0');
+        for (size_t i = 0; i < bytes / sizeof(HMODULE); ++i) {
+            auto candidate = modules[i];
+            DWORD n = GetModuleFileNameW(candidate, path.data(), DWORD(path.size()));
+            if (n < prefix.size() || n >= path.size() ||
+                CompareStringOrdinal(prefix.data(), int(prefix.size()), path.data(),
+                                     int(prefix.size()), TRUE) != CSTR_EQUAL) continue;
+            if (module_) return false;  // An identical prefix is ambiguous even for a valid ID.
+            path_.assign(path, 0, n);
+            if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                                    reinterpret_cast<PCWSTR>(candidate), &module_)) return false;
+            n = GetModuleFileNameW(module_, path.data(), DWORD(path.size()));
+            if (module_ != candidate || n != path_.size() ||
+                path_ != std::wstring_view(path.data(), n)) return false;
+        }
+        return module_ != nullptr;
+    }
+
+    bool Reopen(std::wstring_view tag) {
+        wchar_t path[1024];
+        const auto length = MappedResourcePath(tag, path);
+        const std::wstring_view device(path, length);
+        if (!device.starts_with(L"\\Device\\HarddiskVolume")) return false;
+        path_ = L"\\\\?\\GLOBALROOT";
+        path_.append(device);
+        module_ = LoadLibraryExW(path_.c_str(), nullptr,
+                                 LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+        if (!module_) return false;
+        // Check the original mapping again after the open. Never dereference a
+        // datafile handle supplied by a cursor that may outlive the mapping.
+        wchar_t current[1024];
+        const auto n = MappedResourcePath(tag, current);
+        return device == std::wstring_view(current, n);
+    }
+
+public:
+    CursorResource() = default;
+    CursorResource(const CursorResource&) = delete;
+    CursorResource& operator=(const CursorResource&) = delete;
+    ~CursorResource() { if (module_) FreeLibrary(module_); }
+
+    HMODULE module() const { return module_; }
+    PCWSTR name(const ICONINFOEXW& info) const {
+        return path_.empty() ? info.szModName : path_.c_str();
+    }
+
+    bool Resolve(const ICONINFOEXW& info, HCURSOR input) {
+        const std::wstring_view raw(info.szModName);
+        if (raw.empty()) return true;
+        if (raw.front() == 1) {
+            if (!Reopen(raw)) return false;
+        } else if (raw.size() == ARRAYSIZE(info.szModName) / sizeof(wchar_t) - 1 ||
+                   raw.size() == ARRAYSIZE(info.szModName) - 1) {
+            // Some Windows builds report only the first 129 wide characters.
+            if (!ResolvePrefix(raw)) return false;
+        } else {
+            return GetModuleHandleExW(0, info.szModName, &module_) != FALSE;
+        }
+
+        // The reported path may be stale or may now identify a different
+        // mapping. Require the original resource, pixels and hotspot to agree.
+        auto image = ReadCursor(input, false);
+        if (!image || (!info.wResID && !*info.szResName)) return false;
+        PCWSTR key = info.wResID ? MAKEINTRESOURCEW(info.wResID) : info.szResName;
+        auto copy = static_cast<HCURSOR>(LoadImageW(module_, key, IMAGE_CURSOR,
+                                                     image->width, image->height, 0));
+        if (!copy) return false;
+        struct Release { HCURSOR h; ~Release() { DestroyCursor(h); } } release{copy};
+        return ReadCursor(copy, false) == image;
+    }
+};
 
 // The built-in VCL cursors are stored as ordinals, not as the Delphi
 // identifiers crDrag etc. Only interpret that layout in a confirmed family.
@@ -2409,38 +2486,16 @@ bool HasVclResources(HMODULE module, WORD id, PCWSTR name, size_t slot) {
     return found;
 }
 
-CursorMatch VclResource(const ICONINFOEXW& info) {
-    if (!*info.szModName) return {};
+CursorMatch VclResource(const ICONINFOEXW& info, HMODULE module) {
+    if (!module) return {};
     const auto role = VclRole(info.wResID, info.szResName);
     if (role.target != Target::Vcl) return {};
-    HMODULE module = nullptr;
-    if (*info.szModName == 1) {
-        // A data-file mapping cannot be pinned by GetModuleHandleEx. Reopen
-        // local resource data without executing code or using a stale handle.
-        wchar_t path[1024];
-        const auto length = MappedResourcePath(info.szModName, path);
-        std::wstring_view device(path, length);
-        if (!device.starts_with(L"\\Device\\HarddiskVolume")) return {};
-        std::wstring file = L"\\\\?\\GLOBALROOT";
-        file.append(device);
-        module = LoadLibraryExW(file.c_str(), nullptr,
-                                LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
-    } else {
-        GetModuleHandleExW(0, info.szModName, &module);
-    }
-    if (!module) return {};
-    const bool confirmed = HasVclResources(module, info.wResID, info.szResName, role.slot);
-    FreeLibrary(module);
-    return confirmed ? role : CursorMatch{};
+    return HasVclResources(module, info.wResID, info.szResName, role.slot) ? role : CursorMatch{};
 }
 
-bool IsPowerPointResource(std::wstring_view name) {
-    return ResourceOwner(name, L"ppintl.dll");
-}
-
-bool IsNamedNoDrop(const ICONINFOEXW& info, bool office) {
+bool IsNamedNoDrop(const ICONINFOEXW& info, bool office, PCWSTR owner) {
     return office && !info.wResID && !_wcsicmp(info.szResName, L"IDC_NODROP") &&
-           ResourceOwner(info.szModName, L"mscomctl.ocx");
+           HasModuleName(owner, L"mscomctl.ocx");
 }
 
 // Exact module/resource pairs only. Office numbers recur in unrelated files.
@@ -2462,7 +2517,7 @@ CursorMatch ActionResource(PCWSTR module, WORD id, bool office) {
         case 1330: return {MappingSlot(Role::Indicator, CursorType::Anchor), Target::Office};
         }
     }
-    if (id == 3868 && IsPowerPointResource(module))
+    if (id == 3868 && HasModuleName(module, L"ppintl.dll"))
         return {MappingSlot(Role::Indicator, CursorType::Brush), Target::Office};
     if (id >= 272 && id <= 275 && HasModuleName(module, L"excel.exe")) {
         constexpr CursorType sheets[] = {CursorType::Sheet, CursorType::SheetGroup,
@@ -2485,8 +2540,6 @@ CursorMatch ActionResource(PCWSTR module, WORD id, bool office) {
 // completely different tools or identify a different pointer in a sibling DLL.
 CursorMatch PointerResource(PCWSTR module, WORD id, bool office) {
     if (!id || !*module) return {};
-    if (office && id >= 3840 && id <= 3900 && *module == 1 && IsPowerPointResource(module))
-        module = L"ppintl.dll";
     const auto common = office ? Target::Office : Target::Windows;
     if (HasModuleName(module, L"comctl32.dll")) {
         switch (id) {
@@ -2867,52 +2920,55 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
     if (info.fIcon) {
         return {};
     }
+    CursorResource resourceOwner;
+    if (!resourceOwner.Resolve(info, cursor)) return {};
+    const auto owner = resourceOwner.name(info);
     resourceId = info.wResID;
-    if (resourceId == 21 && HasModuleName(info.szModName,L"GrooveIntlResource.dll"))
+    if (resourceId == 21 && HasModuleName(owner,L"GrooveIntlResource.dll"))
         return {kUnknownSlot,Target::Office};
-    if (IsNamedNoDrop(info, office)) return {OleSlot(1), Target::Office};
-    const auto action = ActionResource(info.szModName, resourceId, office);
+    if (IsNamedNoDrop(info, office, owner)) return {OleSlot(1), Target::Office};
+    const auto action = ActionResource(owner, resourceId, office);
     if (action.slot != kUnknownSlot) return action;
-    const auto pointer = PointerResource(info.szModName,resourceId,office);
+    const auto pointer = PointerResource(owner,resourceId,office);
     if (pointer.slot != kUnknownSlot) return pointer;
     // A scheme file can erase the USER32 name. Compare only the system handle.
     if (!resourceId && cursor == LoadCursorW(nullptr, MAKEINTRESOURCEW(32663)))
         return {MappingSlot(Role::Indicator, CursorType::Disc), Target::Windows};
-    if (HasModuleName(info.szModName, L"USER32") ||
-        HasModuleName(info.szModName, L"user32.dll")) {
+    if (HasModuleName(owner, L"USER32") ||
+        HasModuleName(owner, L"user32.dll")) {
         // Native move and resize handles already use the active Windows scheme.
         return info.wResID >= kFirstAutoscrollId && info.wResID <= kLastAutoscrollId
             ? CursorMatch{SystemSlot(info.wResID), office ? Target::Office : Target::Windows}
             : CursorMatch{kUnknownSlot, Target::Windows};
     }
-    if (HasModuleName(info.szModName, L"ole32.dll")) {
+    if (HasModuleName(owner, L"ole32.dll")) {
         return {OleSlot(info.wResID), office ? Target::Office : Target::Windows};
     }
-    if (HasModuleName(info.szModName, L"comctl32.dll")) {
+    if (HasModuleName(owner, L"comctl32.dll")) {
         if (info.wResID == 104 || info.wResID == 105) {
             return {OleSlot(info.wResID == 104 ? 3 : 2), Target::Windows};
         }
         return {ResourceSlot(info.wResID, kCommonControlsResources),
                 office ? Target::Office : Target::Windows};
     }
-    if (HasModuleName(info.szModName, L"mshtml.dll") || HasModuleName(info.szModName, L"edgehtml.dll")) {
+    if (HasModuleName(owner, L"mshtml.dll") || HasModuleName(owner, L"edgehtml.dll")) {
         return {info.wResID == 9819 ? OleSlot(3) : info.wResID == 9820 ? OleSlot(4) : kUnknownSlot,
                 Target::Windows};
     }
     if (office) {
-        const auto drag = OfficeDragSlot(info.szModName, info.wResID);
+        const auto drag = OfficeDragSlot(owner, info.wResID);
         if (drag != kUnknownSlot) return {drag, Target::Office};
     }
-    const auto vcl = VclResource(info);
+    const auto vcl = VclResource(info, resourceOwner.module());
     if (vcl.target == Target::Vcl) return vcl;
-    const bool named = *info.szModName;
+    const bool named = *owner;
     const auto fallback = [&]() -> CursorMatch {
-        if (HasModuleName(info.szModName, L"xul.dll")) return {kUnknownSlot, Target::Gecko};
-        if (ChromiumResourceModule(info.szModName)) return {kUnknownSlot, Target::Chromium};
-        if (OfficeResourceModule(info.szModName)) return {kUnknownSlot, Target::Office};
+        if (HasModuleName(owner, L"xul.dll")) return {kUnknownSlot, Target::Gecko};
+        if (ChromiumResourceModule(owner)) return {kUnknownSlot, Target::Chromium};
+        if (OfficeResourceModule(owner)) return {kUnknownSlot, Target::Office};
         return {};
     };
-    const bool gecko = HasModuleName(info.szModName, L"xul.dll");
+    const bool gecko = HasModuleName(owner, L"xul.dll");
     const size_t geckoSlot = !gecko ? kUnknownSlot :
         info.wResID == 4108 ? SplitterSlot(kHorizontalResizeId) :
         info.wResID == 4109 ? SplitterSlot(kVerticalResizeId) :
@@ -2937,8 +2993,8 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
                 return {web == expected ? web : kUnknownSlot, Target::Gecko};
             }
             if (!gecko && web != kUnknownSlot &&
-                ((!office && ChromiumResourceModule(info.szModName)) ||
-                 HasChromiumPanningResources(info.szModName))) return {web, Target::Chromium};
+                ((!office && ChromiumResourceModule(owner)) ||
+                 HasChromiumPanningResources(resourceOwner.module()))) return {web, Target::Chromium};
         }
         const auto chromiumSlot = named ? FindFingerprintSlot(image, kChromiumCursors)
                                         : kUnknownSlot;
@@ -2958,11 +3014,11 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
             }
         }
         if (chromiumSlot != kUnknownSlot &&
-            ((!office && ChromiumResourceModule(info.szModName)) ||
-             HasChromiumPanningResources(info.szModName))) {
+            ((!office && ChromiumResourceModule(owner)) ||
+             HasChromiumPanningResources(resourceOwner.module()))) {
             return {chromiumSlot, Target::Chromium};
         }
-        if (office && OfficeShapeCandidate(info.szModName, info.wResID)) {
+        if (office && OfficeShapeCandidate(owner, info.wResID)) {
             const auto slot = FindFingerprintSlot(image, kOfficeResizeCursors);
             const auto found = slot != kUnknownSlot ? slot : FindOfficeSlot(MakeShape(image));
             if (found != kUnknownSlot) return {found, Target::Office};
@@ -2980,20 +3036,8 @@ CursorMatch ClassifyCursor(HCURSOR cursor, bool office, WORD& resourceId) {
 
     // A DPI-specific copy can differ from the original resource's 32px raster.
     PCWSTR name = info.wResID ? MAKEINTRESOURCEW(info.wResID) : info.szResName;
-    HMODULE module = nullptr;
-    if (!named || (!info.wResID && !*name) ||
-        !GetModuleHandleExW(0, info.szModName, &module)) {
-        return fallback();
-    }
-
-    std::optional<CursorImage> resource;
-    try {
-        resource = LoadResourceImage(module, name);
-    } catch (...) {
-        FreeLibrary(module);
-        throw;
-    }
-    FreeLibrary(module);
+    if (!resourceOwner.module() || (!info.wResID && !*name)) return fallback();
+    const auto resource = LoadResourceImage(resourceOwner.module(), name);
     return resource ? findSlot(*resource) : fallback();
 }
 
@@ -4222,15 +4266,14 @@ std::optional<CursorImage> CleanResource(HCURSOR input, PCWSTR expectedModule, W
     bits.hbmMask = info.hbmMask;
     bits.hbmColor = info.hbmColor;
     BITMAP mask{};
-    if (!HasModuleName(info.szModName, expectedModule) ||
+    CursorResource owner;
+    if (!owner.Resolve(info, input) || !HasModuleName(owner.name(info), expectedModule) ||
         !GetObjectW(bits.hbmMask, sizeof(mask), &mask)) return std::nullopt;
     const int width = mask.bmWidth, height = mask.bmHeight / (bits.hbmColor ? 1 : 2);
     if (width <= 0 || height <= 0 || width > kMaxSourceSize || height > kMaxSourceSize) return std::nullopt;
-    HMODULE module = nullptr;
-    if (!GetModuleHandleExW(0, info.szModName, &module)) return std::nullopt;
-    const auto cursor = static_cast<HCURSOR>(LoadImageW(module, MAKEINTRESOURCEW(id),
+    if (!owner.module()) return std::nullopt;
+    const auto cursor = static_cast<HCURSOR>(LoadImageW(owner.module(), MAKEINTRESOURCEW(id),
                                                        IMAGE_CURSOR, width, height, 0));
-    FreeLibrary(module);
     if (!cursor) return std::nullopt;
     struct Release { HCURSOR h; ~Release() { DestroyCursor(h); } } release{cursor};
     return ReadCursor(cursor, false);
@@ -4518,8 +4561,10 @@ PointerGroup ReadSystemPointerGroup(HCURSOR cursor) {
     IconBitmaps bitmaps;
     bitmaps.hbmMask = info.hbmMask;
     bitmaps.hbmColor = info.hbmColor;
-    if (!info.fIcon && (HasModuleName(info.szModName, L"USER32") ||
-                        HasModuleName(info.szModName, L"user32.dll"))) {
+    CursorResource owner;
+    if (!info.fIcon && owner.Resolve(info, cursor) &&
+        (HasModuleName(owner.name(info), L"USER32") ||
+         HasModuleName(owner.name(info), L"user32.dll"))) {
         return PointerGroupForSystemId(info.wResID);
     }
     // Custom schemes can load a system role from a cursor file.
