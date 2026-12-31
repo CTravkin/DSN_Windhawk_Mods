@@ -1,13 +1,13 @@
 // ==WindhawkMod==
 // @id              cursor-scheme-extension
 // @name            Cursor Scheme Extension
-// @description     Replaces built-in app pointers with cursors from your Windows scheme, adds action indicators and adjusts pointer transparency
-// @description:ru-RU Заменяет встроенные указатели приложений курсорами из схемы Windows, добавляет индикаторы действий и позволяет настроить прозрачность
-// @description:es-ES Sustituye los punteros integrados en las aplicaciones por los del esquema de Windows, añade indicadores de acción y permite ajustar la transparencia
-// @description:de-DE Ersetzt die in Apps integrierten Mauszeiger durch Zeiger aus dem Windows-Schema, ergänzt Aktionssymbole und ermöglicht die Anpassung der Transparenz
-// @description:pt-BR Substitui os ponteiros internos dos aplicativos pelos do esquema do Windows, adiciona indicadores de ação e permite ajustar a transparência
-// @description:zh-CN 使用 Windows 指针方案替换应用内置指针，添加操作指示器，并支持调整指针透明度
-// @version         1.13.14
+// @description     Extends the Windows cursor scheme to more system and app pointers, adds action indicators and lets you adjust smoothing and transparency
+// @description:ru-RU Дополняет схему Windows системными указателями и указателями приложений, добавляет индикаторы действий и позволяет настроить сглаживание и прозрачность
+// @description:es-ES Amplía el esquema de cursores de Windows a más punteros del sistema y de las aplicaciones, añade indicadores de acción y permite ajustar el suavizado y la transparencia
+// @description:de-DE Erweitert das Windows-Zeigerschema um weitere System- und Anwendungszeiger, ergänzt Aktionssymbole und ermöglicht die Anpassung von Kantenglättung und Transparenz
+// @description:pt-BR Estende o esquema de cursores do Windows a mais ponteiros do sistema e dos aplicativos, adiciona indicadores de ação e permite ajustar a suavização e a transparência
+// @description:zh-CN 将 Windows 指针方案应用于更多系统和应用程序指针，添加操作指示器，并支持调整平滑度和透明度
+// @version         2.0.0
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -18,7 +18,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 103
+// Build: 104
 
 // ==WindhawkModReadme==
 /*
