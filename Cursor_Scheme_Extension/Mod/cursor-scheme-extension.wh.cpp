@@ -59,10 +59,6 @@ Crop handles retain their original appearance. Turning off page margins restores
 
 At the start of autoscroll, the pointer indicates vertical, horizontal, or both axes. Direction arrows use **Alternate select** (`Up`) from the Windows scheme, rotated to match the scrolling direction. Selection arrows use the same role. Transforms account for the pointer hotspot, and animated pointers retain their frame order and timing.
 
-For catalog updates from 1.11 or earlier, note the old settings before updating. Copy **Move** independently. If **Resize** was off, turn off **Resize**, **Splitters** and **Page margins**. Leave **Special pointers** off. Transfer **Vertical text** to **Text select** and preserve **Margin selection**, **Selection arrows**, **Cell selection** and both autoscroll settings. For 1.6.6 or earlier, enable **Background** if the old indicator used a square or circle.
-
-Local installations can migrate these preferences before compilation with [Migrate-Settings.ps1](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Cursor_Scheme_Extension/Tools/Migrate-Settings.ps1).
-
 ### Additional features
 
 - **Drag sheets** shows one diamond for a single Excel sheet and two for a group. Copying adds a plus sign. One switch controls all four states.

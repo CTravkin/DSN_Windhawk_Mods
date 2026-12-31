@@ -94,10 +94,6 @@ In Windhawk, open **Explore**, search for **Cursor Scheme Extension**, open its 
 
 To update a local installation, open its editor, replace the source, and compile it again.
 
-For catalog updates from 1.11 or earlier, note the old settings before updating. Copy **Move** independently. If **Resize** was off, turn off **Resize**, **Splitters** and **Page margins**. Leave **Special pointers** off. Transfer **Vertical text** to **Text select** and preserve **Margin selection**, **Selection arrows**, **Cell selection** and both autoscroll settings. For 1.6.6 or earlier, enable **Background** if the old indicator used a square or circle.
-
-When updating a local installation from 1.11 or earlier, run [Migrate-Settings.ps1](Tools/Migrate-Settings.ps1) with a new `-BackupPath` before compiling to migrate grouped settings and the previous background shape. Splitters and page margins inherit Resize once and can then be changed independently. Vertical text input becomes Text select. See the [tool instructions](Tools/TOOLS.md).
-
 [Windhawk editing mode guide](https://github.com/ramensoftware/windhawk/wiki/Editing-mode-guidelines)
 
 ### Usage
@@ -152,7 +148,7 @@ pwsh -NoProfile -File .\Tests\Run-LifecycleTests.ps1
 
 The tests cover reentrant callbacks, shared input queues, handle reuse, and safe unloading on x86 and x64. A separate probe loads and unloads a real DLL three times while its GUI owner thread stays alive, checking that the cursor remains valid. They use isolated processes and preserve the installed settings.
 
-They also cover instance reuse, bounded scheme reads, notification-free updates, Chromium arguments, and the renamed selection setting. `Tests/Test-SettingsMigration.ps1` checks preference migration in disposable registry keys.
+They also cover instance reuse, bounded scheme reads, notification-free updates, and Chromium arguments.
 
 With Node.js and the installed Windhawk extension, `node Tests/Test-Settings.cjs` validates the metadata, settings schema, and translations in all six languages using Windhawk's parser.
 
