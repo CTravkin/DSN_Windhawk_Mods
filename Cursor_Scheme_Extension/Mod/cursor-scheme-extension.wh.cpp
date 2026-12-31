@@ -7,7 +7,7 @@
 // @description:de-DE Ergänzt das Windows-Mauszeigerschema um fehlende Zeiger, Aktionsanzeigen und Transparenzeinstellungen
 // @description:pt-BR Amplia o esquema de ponteiros do Windows com os ponteiros que faltam, indicadores de ação e configurações de transparência
 // @description:zh-CN 为 Windows 鼠标指针方案补充缺失的指针，并添加操作指示器和透明度设置
-// @version         1.13.10
+// @version         1.13.13
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -lgdi32 -ladvapi32
 // ==/WindhawkMod==
-// Build: 99
+// Build: 102
 
 // ==WindhawkModReadme==
 /*
@@ -83,7 +83,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 - Monochrome cursors that invert the background are drawn without smoothing. They keep their original appearance below 50% transparency and are hidden at 50% or above.
 - Each mod load creates at most 128 replacement instances per process. Returning to a previously used scheme or smoothing setting reuses matching instances. When the limit is reached, cursors that need a new replacement are shown in their original form.
 - Published replacement images share a budget of 4,194,304 pixels. Replacements and transparency variants together can use 512 animation frames beyond the first frame of each pointer.
-- Each mod load can create up to 256 transparency variants per process, with a total budget of 4.2 million pixels. Existing variants remain usable. If a needed variant cannot be created, the cursor is shown without added transparency.
+- Each mod load can create up to 256 transparency variants per process, with a total budget of 4.2 million pixels. As the cache fills, new pointers use fewer intermediate levels in wide transitions. Active and idle levels stay exact. Existing variants remain usable. If a needed variant cannot be created, the cursor is shown without added transparency.
 - After disabling, the application restores its pointer at its next cursor update, usually the next mouse move. Replacement cursor handles remain allocated until the process exits so that pointers still used by Windows stay valid.
 
 ## Platforms
@@ -1140,6 +1140,7 @@ constexpr WORD kMoveId = 32646;
 constexpr WORD kLinkId = 32649;
 constexpr int kShapeSize = 32;
 constexpr unsigned kTransparencySteps = 255;
+constexpr unsigned kRampIntervals = 32;
 constexpr unsigned kResetTransparencyStep = kTransparencySteps + 1;
 constexpr DWORD kTransparencyMessageMaxAgeMs = 250;
 constexpr unsigned kMaxTransparencyVariants = 256;
@@ -1291,8 +1292,7 @@ unsigned PointerTransparencyStep(TransparencyRamp& ramp, const PointerTransparen
     }
     // Limit cached images per transition while keeping native alpha precision
     // for small changes.
-    constexpr unsigned maxIntervals = 32;
-    const unsigned interval = (high - low + maxIntervals - 1) / maxIntervals;
+    const unsigned interval = (high - low + kRampIntervals - 1) / kRampIntervals;
     return low + ((requested - low) / interval) * interval;
 }
 
@@ -1628,6 +1628,8 @@ struct TransparencyVariant {
     HCURSOR original;
     std::shared_ptr<const CursorSource> source;
     unsigned step;
+    uint8_t stride;
+    bool firstForSource;
 };
 
 struct TransparencySourceCacheEntry {
@@ -4857,7 +4859,23 @@ bool TransparencySourceIsCurrent(const TransparencySourceCacheEntry& entry, ULON
     return entry.schemeRevision == g_schemeRevision.load(std::memory_order_relaxed) && now < entry.nextProbe;
 }
 
-const std::shared_ptr<const CursorSource>& RefreshTransparencySource(HCURSOR original) {
+// A sample can only reject a candidate. Exact frame equality (including
+// hotspots, both planes and ANI timing) remains mandatory before sharing.
+bool SameTransparencyFrames(const CursorSource& a, const CursorSource& b) {
+    if (a.frames.size() != b.frames.size()) return false;
+    if (a.frames.empty()) return true;
+    const auto& x = a.frames.back().image;
+    const auto& y = b.frames.back().image;
+    const auto similar = [](const auto& p, const auto& q) {
+        return p.size() == q.size() &&
+               (p.empty() || (p.front() == q.front() && p.back() == q.back() &&
+                              p[p.size() / 2] == q[q.size() / 2]));
+    };
+    return x.width == y.width && x.height == y.height && x.hotX == y.hotX && x.hotY == y.hotY &&
+           similar(x.color, y.color) && similar(x.mask, y.mask) && a.frames == b.frames;
+}
+
+std::shared_ptr<const CursorSource> RefreshTransparencySource(HCURSOR original) {
     const auto now = GetTickCount64();
     auto* entry = FindTransparencySource(original);
     if (entry && TransparencySourceIsCurrent(*entry, now)) {
@@ -4873,6 +4891,12 @@ const std::shared_ptr<const CursorSource>& RefreshTransparencySource(HCURSOR ori
     DWORD steps = 1;
     DWORD rate = 0;
     const HCURSOR first = frameInfo ? frameInfo(original, 0, 0, &rate, &steps) : original;
+    if (first && steps > 1 && steps - 1 > kMaxExtraFrames - g_extraFrames &&
+        std::none_of(g_transparencyVariants.begin(), g_transparencyVariants.end(),
+                     [original](const auto& variant) { return variant.original == original; })) {
+        // No published variant can be reused, and this animation cannot fit.
+        return {};
+    }
     // Published composites can have a larger canvas than the input ANI.
     const bool owned = std::any_of(g_instances.begin(), g_instances.end(),
         [original](const auto& item) { return item.cursor == original; });
@@ -4888,18 +4912,14 @@ const std::shared_ptr<const CursorSource>& RefreshTransparencySource(HCURSOR ori
     std::shared_ptr<const CursorSource> source;
     if (!image.frames.empty()) {
         const auto* previous = entry->cursor == original ? entry->source.get() : nullptr;
-        if (previous && previous->frames == image.frames) {
+        if (previous && SameTransparencyFrames(*previous, image)) {
             source = entry->source;
         } else {
-            std::array<const CursorSource*, kMaxTransparencyVariants> compared;
-            auto end = compared.begin();
+            // One representative per published source, with no quadratic
+            // duplicate search and no additional owning index.
             for (const auto& variant : g_transparencyVariants) {
-                if (variant.source.get() == previous ||
-                    std::find(compared.begin(), end, variant.source.get()) != end) {
-                    continue;
-                }
-                *end++ = variant.source.get();
-                if (variant.source->frames == image.frames) {
+                if (variant.firstForSource && variant.source.get() != previous &&
+                    SameTransparencyFrames(*variant.source, image)) {
                     source = variant.source;
                     break;
                 }
@@ -4914,7 +4934,39 @@ const std::shared_ptr<const CursorSource>& RefreshTransparencySource(HCURSOR ori
     return entry->source;
 }
 
-HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
+// A published HCURSOR must map back to exactly one original, even when
+// multiple applications' cursors have identical pixels. Spend fewer native
+// handles on intermediate levels as the per-process budgets fill. Keep a
+// stable grid for each published input so reversing a ramp retraces it.
+uint8_t NewRampStride(bool animated) {
+    const auto used = (std::max)({4 * g_transparencyVariants.size() / kMaxTransparencyVariants,
+                                   4 * g_transparencyPixels / kMaxTransparencyPixels,
+                                   animated ? 4 * g_extraFrames / kMaxExtraFrames : size_t(0)});
+    return uint8_t(1 + (std::min)(used, size_t(3)));
+}
+
+unsigned BudgetedStep(unsigned step, unsigned stride, const PointerTransparencySettings& settings) {
+    if (stride <= 1) return step;
+    const auto active = TransparencyStepForPercent(settings.activePercent);
+    const auto idle = TransparencyStepForPercent(settings.idlePercent);
+    const auto [low, high] = std::minmax(active, idle);
+    if (step <= low || step >= high || high - low <= kRampIntervals) return step;
+    const auto unit = (high - low + kRampIntervals - 1) / kRampIntervals;
+    if ((step - low) % unit) return step;
+    const auto index = (step - low) / unit;
+    const auto last = (high - low - 1) / unit;
+    const auto nearest = 1 + ((index - 1 + stride / 2) / stride) * stride;
+    return low + (std::min)(nearest, last) * unit;
+}
+
+HCURSOR TransparentCursorFor(HCURSOR original, unsigned step, bool ramp = false) {
+    // A new handle cannot acquire a variant after saturation. Avoid even
+    // reading its bitmaps. Existing originals may still have reusable levels.
+    if ((g_transparencyVariants.size() >= kMaxTransparencyVariants ||
+         g_transparencyPixels >= kMaxTransparencyPixels) &&
+        std::none_of(g_transparencyVariants.begin(), g_transparencyVariants.end(),
+                     [original](const auto& variant) { return variant.original == original; }))
+        return original;
     const auto source = RefreshTransparencySource(original);
     if (!source) {
         return original;
@@ -4928,10 +4980,32 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
         }
         step = kTransparencySteps;
     }
+    bool firstForSource = true;
+    auto stride = NewRampStride(frames.size() > 1);
+    const auto active = TransparencyStepForPercent(g_pointerTransparency.activePercent);
+    const auto idle = TransparencyStepForPercent(g_pointerTransparency.idlePercent);
+    const bool intermediate = ramp && !usesInversion &&
+        step > (std::min)(active, idle) && step < (std::max)(active, idle);
+    bool needActive = intermediate && active;
+    bool needIdle = intermediate && idle;
+    HCURSOR exact = nullptr;
+    bool foundGrid = false;
+    const auto requested = step;
+    if (ramp && !usesInversion) step = BudgetedStep(requested, stride, g_pointerTransparency);
     for (const auto& variant : g_transparencyVariants) {
-        if (variant.original == original && variant.source == source && variant.step == step) {
-            return variant.cursor;
+        if (variant.source != source) continue;
+        firstForSource = false;
+        if (variant.original != original) continue;
+        if (!foundGrid) {
+            foundGrid = true;
+            stride = variant.stride;
+            if (ramp && !usesInversion)
+                step = BudgetedStep(requested, stride, g_pointerTransparency);
         }
+        if (variant.step == step) return variant.cursor;
+        if (variant.step == requested) exact = variant.cursor;
+        if (variant.step == active) needActive = false;
+        if (variant.step == idle) needIdle = false;
     }
     // Published handles can still be selected in an attached input queue.
     // Keep them valid, and cap the number created per process.
@@ -4939,19 +5013,23 @@ HCURSOR TransparentCursorFor(HCURSOR original, unsigned step) {
     for (const auto& frame : frames) {
         pixels += size_t(frame.image.width) * frame.image.height;
     }
-    if (frames.empty() || frames.size() - 1 > kMaxExtraFrames - g_extraFrames ||
-        g_transparencyVariants.size() >= kMaxTransparencyVariants ||
-        pixels > kMaxTransparencyPixels - g_transparencyPixels) {
-        return original;
+    // Leave space for this pointer's missing endpoints before spending the
+    // last handles, pixels or ANI frames on intermediate levels. An old exact
+    // level may still exist after a settings change moved the grid.
+    const size_t slots = 1 + needActive + needIdle;
+    if (frames.empty() || frames.size() - 1 > (kMaxExtraFrames - g_extraFrames) / slots ||
+        slots > kMaxTransparencyVariants - g_transparencyVariants.size() ||
+        pixels > (kMaxTransparencyPixels - g_transparencyPixels) / slots) {
+        return exact ? exact : original;
     }
     const HCURSOR cursor = MakeCursorSequence(*source, [step](const CursorImage& image) {
         return MakeTransparentImage(image, step);
     });
     if (!cursor) {
-        return original;
+        return exact ? exact : original;
     }
     try {
-        g_transparencyVariants.push_back({cursor, original, source, step});
+        g_transparencyVariants.push_back({cursor, original, source, step, stride, firstForSource});
     } catch (...) {
         DestroyCursor(cursor);
         throw;
@@ -5001,7 +5079,7 @@ HCURSOR SelectTransparencyVariant(HCURSOR original, unsigned step, PointerGroup 
         return original;
     }
     CheckCursorSettings();
-    return TransparentCursorFor(original, step);
+    return TransparentCursorFor(original, step, true);
 }
 
 void DisplayPointerTransparency(HWND window, HCURSOR current, HCURSOR original, HCURSOR display) {

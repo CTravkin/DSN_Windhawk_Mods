@@ -2048,6 +2048,11 @@ void ResourceBudget() {
     Check(g_extraFrames == kMaxExtraFrames && g_transparencyVariants.size() == 2 &&
           g_transparencyVariants[0].source == g_transparencyVariants[1].source,
           "equal animation sources are shared");
+    Check(NewRampStride(true) == 4 && NewRampStride(false) == 2, "frame pressure is specific to ANI");
+    const auto unused = MakeReplacement(*source, mapping, false);
+    Check(unused && TransparentCursorFor(unused, 150) == unused && !FindTransparencySource(unused),
+          "frame saturation rejects an unseen animation before caching its raster");
+    DestroyCursor(unused);
     Check(TransparentCursorFor(b, 120) == b && TransparentCursorFor(a, 80) == va &&
           InstanceFor(model, first, *source, mapping) == a, "reuse at frame budget");
     const auto before = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
@@ -2074,6 +2079,101 @@ void ResourceBudget() {
     Check(!g_extraFrames && !g_replacementPixels && !g_transparencyPixels &&
           Readable(a) && Readable(b) && Readable(va) && Readable(vb), "published handles survive unload");
     for (auto h : {first, second, third}) DestroyCursor(h);
+}
+
+void TransparencyPressure() {
+    auto& prefs = g_pointerTransparency;
+    prefs.enabled = true;
+    prefs.groups = ~0u;
+    prefs.idlePercent = 90;
+    prefs.activePercent = 0;
+    prefs.idleTransitionMs = 1000;
+    prefs.restoreMs = 200;
+    for (int stride = 1; stride <= 4; ++stride) {
+        for (int dir : {0, 1}) {
+            PointerTransparencySettings test = prefs;
+            if (dir) std::swap(test.activePercent, test.idlePercent);
+            const auto high = TransparencyStepForPercent(90);
+            unsigned last = 0;
+            for (unsigned i = 0; i <= high; i += 8) {
+                const auto step = BudgetedStep(i, stride, test);
+                Check(last <= step && step <= high, "ordered ramp grid");
+                last = step;
+            }
+            Check(!BudgetedStep(0, stride, test) && BudgetedStep(high, stride, test) == high,
+                  "exact endpoints for both directions");
+            test.activePercent = 90;
+            test.idlePercent = 100;
+            for (unsigned i = high; i <= 255; ++i)
+                Check(BudgetedStep(i, stride, test) == i, "fine alpha under pressure");
+        }
+    }
+    std::vector<HCURSOR> inputs;
+    for (int i=0; i<14; ++i) inputs.push_back(Fixture(0xff123456, false));
+    const auto idle = TransparencyStepForPercent(90);
+    size_t published = 0;
+    for (int round = 0; round < 2; ++round) {
+        for (const auto h : inputs) {
+            TransparencyRamp ramp;
+            ramp.SnapTo(0, 0);
+            for (bool toIdle : {true, false}) {
+                const unsigned duration = toIdle ? 1000 : 200;
+                const unsigned start = toIdle ? 0 : 1100;
+                unsigned last = toIdle ? 0 : idle;
+                for (unsigned t = 0; t <= duration; t += 10) {
+                    const auto step = PointerTransparencyStep(ramp, prefs, toIdle, start + t);
+                    if (!step) continue;
+                    const auto actual = TransparentCursorFor(h, step, true);
+                    const auto* v = FindTransparencyVariant(actual);
+                    Check(v && actual != h && LogicalCursor(actual) == h,
+                          "a shared image retains a private native handle");
+                    if (!v) continue;
+                    Check(toIdle ? v->step >= last : v->step <= last, "no reverse frames");
+                    if (step == idle) Check(v->step == idle, "idle remains exact under pressure");
+                    last = v->step;
+                }
+            }
+        }
+        if (round) Check(g_transparencyVariants.size() == published, "the second ramp is fully reused");
+        published = g_transparencyVariants.size();
+    }
+    size_t representatives = 0;
+    for (const auto& v : g_transparencyVariants) representatives += v.firstForSource;
+    Check(published < kMaxTransparencyVariants && representatives == 1, "one indexed raster");
+    CursorSource changed = *g_transparencyVariants.front().source;
+    changed.frames[0].image.color[7] ^= 1;
+    Check(!SameTransparencyFrames(changed, *g_transparencyVariants.front().source),
+          "sampling cannot merge a difference inside a frame");
+    const auto first = g_transparencyVariants.front();
+    const auto prior = Fixture(0xff223344, false);
+    prefs.idlePercent = 22;
+    const auto oldStep = TransparencyStepForPercent(22);
+    const auto saved = TransparentCursorFor(prior, oldStep, true);
+    prefs.idlePercent = 90;
+    Check(saved != prior && BudgetedStep(oldStep, FindTransparencyVariant(saved)->stride, prefs) != oldStep,
+          "old endpoint becomes an intermediate level off the new grid");
+    for (unsigned step = 1; step <= 255 && g_transparencyVariants.size() + 1 < kMaxTransparencyVariants; ++step)
+        TransparentCursorFor(inputs.front(), step);
+    const auto last = Fixture(0xff010203, false);
+    Check(g_transparencyVariants.size() + 1 == kMaxTransparencyVariants &&
+          TransparentCursorFor(last, 8, true) == last, "reserve final slot for an endpoint");
+    const auto end = TransparentCursorFor(last, idle, true);
+    Check(end != last && FindTransparencyVariant(end)->step == idle &&
+          g_transparencyVariants.size() == kMaxTransparencyVariants, "last endpoint fits exactly");
+    Check(TransparentCursorFor(prior, oldStep, true) == saved,
+          "reuse an old exact level if the new grid cannot fit");
+    const auto extra = Fixture(0xff00ffff, false);
+    simulateScheme = true;
+    schemeCursor = extra;
+    const auto before = schemeBitmapReads;
+    Check(TransparentCursorFor(extra, 128) == extra && schemeBitmapReads == before,
+          "a new handle cannot allocate or read pixels after saturation");
+    Check(TransparentCursorFor(first.original, first.step) == first.cursor, "previous variant still reachable");
+    Finish();
+    for (auto h : inputs) DestroyCursor(h);
+    DestroyCursor(prior);
+    DestroyCursor(last);
+    DestroyCursor(extra);
 }
 
 void CacheBoundaries() {
@@ -2689,6 +2789,7 @@ int main(int argc, char** argv) {
     else if (test == "recognition") Recognition();
     else if (test == "resource-budget") ResourceBudget();
     else if (test == "cache-boundaries") CacheBoundaries();
+    else if (test == "pressure") TransparencyPressure();
     else if (test == "drag-sources") DragSources();
     else if (test == "indicator-frames") IndicatorFrames();
     else if (test == "extra-actions") ExtraActions();

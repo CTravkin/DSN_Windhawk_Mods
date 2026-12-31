@@ -59,7 +59,7 @@ The interface is available in English, Russian, Spanish, German, Brazilian Portu
 - Monochrome cursors that invert the background are drawn without smoothing. They keep their original appearance below 50% transparency and are hidden at 50% or above.
 - Each mod load creates at most 128 replacement instances per process. Returning to a previously used scheme or smoothing setting reuses matching instances. When the limit is reached, cursors that need a new replacement are shown in their original form.
 - Published replacement images share a budget of 4,194,304 pixels. Replacements and transparency variants together can use 512 animation frames beyond the first frame of each pointer.
-- Each mod load can create up to 256 transparency variants per process, with a total budget of 4.2 million pixels. Existing variants remain usable. If a needed variant cannot be created, the cursor is shown without added transparency.
+- Each mod load can create up to 256 transparency variants per process, with a total budget of 4.2 million pixels. As the cache fills, new pointers use fewer intermediate levels in wide transitions. Active and idle levels are never rounded to an intermediate level. Existing variants remain usable. If a needed variant cannot be created, the cursor is shown without added transparency.
 - After disabling, the application restores its pointer at its next cursor update, usually the next mouse move. Replacement cursor handles remain allocated until the process exits so that pointers still used by Windows stay valid.
 
 ## Platforms
