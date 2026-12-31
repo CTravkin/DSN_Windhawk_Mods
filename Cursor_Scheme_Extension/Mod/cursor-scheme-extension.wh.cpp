@@ -23,13 +23,13 @@
 /*
 # Cursor Scheme Extension
 
-**English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/396e21d461390999983aa004666148d0da594885/Cursor_Scheme_Extension/README.ru.md) · [GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/396e21d461390999983aa004666148d0da594885/Cursor_Scheme_Extension/README.md)
+**English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/c0a8b427ae1dc183ed431b411d5e54196ce9bf3e/Cursor_Scheme_Extension/README.ru.md) · [GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/c0a8b427ae1dc183ed431b411d5e54196ce9bf3e/Cursor_Scheme_Extension/README.md)
 
 Cursor Scheme Extension replaces built-in application pointers with cursors from the active Windows scheme. When you switch schemes, the mod updates the pointers automatically, including the arrows for autoscroll, the crosshair in Excel and the icons shown while dragging.
 
-![30 original Windows and Office pointers compared with Windows Aero and Poise Amber, including sheet moves and copies, rotation and Format Painter](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/396e21d461390999983aa004666148d0da594885/Cursor_Scheme_Extension/Assets/Previews/Comparison.png)
+![30 Windows and Office pointers with the mod off and with Aero and Poise, including sheet moves and copies, rotation and Format Painter](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/c0a8b427ae1dc183ed431b411d5e54196ce9bf3e/Cursor_Scheme_Extension/Assets/Previews/Comparison.png)
 
-**Original** shows the Windows and Office pointers by Microsoft. **Aero** and **[Poise Amber](https://github.com/CTravkin/Poise_Cursor)** show the same actions with all illustrated replacements enabled and automatic indicator colors.
+**Default** shows the Windows and Office pointers by Microsoft with the mod turned off. **Aero** and **[Poise](https://github.com/CTravkin/Poise_Cursor)** show the same actions with the mod turned on. All illustrated replacements are enabled and indicator colors are automatic.
 
 ## Features
 
