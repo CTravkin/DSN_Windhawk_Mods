@@ -101,25 +101,25 @@ constexpr Example examples[] = {
     {L"Documents", L"Hide margins", L"wwlib.dll", 1462, MappingSlot(Role::Pages, CursorType::Pages, 2)},
     {L"Documents", L"Show margins", L"wwlib.dll", 1461, MappingSlot(Role::Pages, CursorType::Pages, 6)},
 
+    {L"Objects", L"Rotate", L"wwlib.dll", 1424, MappingSlot(Role::Indicator, CursorType::Rotate)},
+    {L"Objects", L"Rotate handle", L"oart.dll", 2032, MappingSlot(Role::RotateHover, CursorType::Rotate)},
+    {L"Objects", L"Rotating", L"oart.dll", 2030, MappingSlot(Role::RotateActive, CursorType::Rotate)},
+    {L"Objects", L"Anchor", L"wwlib.dll", 1330, MappingSlot(Role::Indicator, CursorType::Anchor)},
+
     {L"Sheets", L"Cell selection", L"excel.exe", 257, SystemSlot(kCrossId)},
     {L"Sheets", L"Move sheet", L"excel.exe", 272, MappingSlot(Role::Indicator, CursorType::Sheet)},
     {L"Sheets", L"Move group", L"excel.exe", 273, MappingSlot(Role::Indicator, CursorType::SheetGroup)},
     {L"Sheets", L"Copy sheet", L"excel.exe", 274, MappingSlot(Role::Indicator, CursorType::SheetCopy)},
     {L"Sheets", L"Copy group", L"excel.exe", 275, MappingSlot(Role::Indicator, CursorType::SheetGroupCopy)},
 
-    {L"Objects", L"Rotate", L"wwlib.dll", 1424, MappingSlot(Role::Indicator, CursorType::Rotate)},
-    {L"Objects", L"Rotate handle", L"oart.dll", 2032, MappingSlot(Role::RotateHover, CursorType::Rotate)},
-    {L"Objects", L"Rotating", L"oart.dll", 2030, MappingSlot(Role::RotateActive, CursorType::Rotate)},
-    {L"Objects", L"Anchor", L"wwlib.dll", 1330, MappingSlot(Role::Indicator, CursorType::Anchor)},
-
-    {L"Format Painter", L"Object", L"wwlib.dll", 1225, MappingSlot(Role::Indicator, CursorType::Brush)},
-    {L"Format Painter", L"Text", L"wwlib.dll", 1200, MappingSlot(Role::TextBrush, CursorType::Brush)},
-    {L"Format Painter", L"Cell", L"excel.exe", 290, MappingSlot(Role::CellBrush, CursorType::Brush)},
-
     {L"Windows", L"Help", L"shell32.dll", 1002, MappingSlot(Role::HelpHand, CursorType::HandHelp)},
     {L"Windows", L"Blocked", L"explorerframe.dll", 103, MappingSlot(Role::BlockedHand, CursorType::HandBlocked)},
     {L"Windows", L"Context menu", L"mshtml.dll", 9817, MappingSlot(Role::Indicator, CursorType::Menu)},
     {L"Windows", L"Disc", L"user32.dll", 32663, MappingSlot(Role::Indicator, CursorType::Disc)},
+
+    {L"Format Painter", L"Object", L"wwlib.dll", 1225, MappingSlot(Role::Indicator, CursorType::Brush)},
+    {L"Format Painter", L"Text", L"wwlib.dll", 1200, MappingSlot(Role::TextBrush, CursorType::Brush)},
+    {L"Format Painter", L"Cell", L"excel.exe", 290, MappingSlot(Role::CellBrush, CursorType::Brush)},
 };
 
 HCURSOR Resource(HMODULE module, WORD id, int size) {

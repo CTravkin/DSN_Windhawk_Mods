@@ -80,6 +80,8 @@ $labelWidth = 370
 $cellWidth = ($cardWidth - 32 - $labelWidth) / 3
 $heading = 112
 $step = 148
+# Leave room between rows for indicators that extend beyond the nominal canvas.
+$cursorSize = 112
 $padding = 26
 $tops = @(0,0)
 $positions = for ($i = 0; $i -lt $groups.Count; $i++) {
@@ -166,10 +168,10 @@ try {
                 $name = "$column-$($row.Index)"
                 $image = [System.Drawing.Image]::FromFile((Join-Path $cursorSprites "$name.png"))
                 try {
-                    $ratio = 128 / $cursorSizes[$name]
+                    $ratio = $cursorSize / $cursorSizes[$name]
                     $w = [Math]::Round($image.Width * $ratio)
                     $h = [Math]::Round($image.Height * $ratio)
-                    if ($w -gt $cellWidth -or $h -gt $step) { throw "Cursor too large: $name" }
+                    if ($w -gt $cellWidth -or $h -gt $step - 20) { throw "Cursor too large: $name" }
                     $rect = [System.Drawing.Rectangle]::new(($cx-$w/2), ($mid-$h/2), $w, $h)
                     $surface.DrawImage($image, $rect)
                 } finally { $image.Dispose() }

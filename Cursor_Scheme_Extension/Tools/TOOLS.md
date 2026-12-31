@@ -10,7 +10,7 @@
 
 Run `pwsh -NoProfile -File .\Tools\New-Comparison.ps1` from the mod directory on Windows x64 with the Windhawk compiler, desktop Word and Excel, and [Poise](https://github.com/CTravkin/Poise_Cursor) installed. Use `-PoiseDirectory` and `-OfficeDirectory` to override the input folders. Use `-OutputDirectory` to preview the result elsewhere.
 
-The renderer reads resources without starting Office or switching the Windows scheme. All illustrated pointer types are enabled, including cell selection. Aero and Poise use automatic indicator colors. The renderer disables the circular background for Aero and enables it for Poise. Autoscroll and selection arrow smoothing are on. Static frames are cropped and scaled to a common nominal size. The generator checks each caption against the mod’s classification and stops if a resource no longer matches.
+The renderer reads resources without starting Office or switching the Windows scheme. All illustrated pointer types are enabled, including cell selection. Aero and Poise use automatic indicator colors. The renderer disables the circular background for Aero and enables it for Poise. Autoscroll and selection arrow smoothing are on. Static frames use a common nominal size of 112 px. The renderer reserves at least 20 px between rows for separation, including cursors with indicators. The generator checks each caption against the mod’s classification and stops if a resource no longer matches.
 
 Each card fits its actions. The two columns of cards start with everyday pointers and end with specialized actions. Every row compares Default (mod off), Aero and Poise at the same scale. The gaps between cards are transparent.
 
