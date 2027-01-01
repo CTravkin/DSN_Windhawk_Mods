@@ -76,6 +76,16 @@ and Pictures shortcuts under File Explorer are hidden by default.
 
 If elevation is unavailable, commands run normally. Canceling UAC stops the launch.
 
+#### Start button
+
+- **Open Win+X with a left click** swaps the mouse buttons on Start. Right-click
+  to open the Start menu. **Win** and **Win+X** keep their usual actions.
+- **Start button icon** offers **Default**, **Cutouts**, and **Rotation**.
+  Both custom shapes use the Windows colors and animation.
+
+Both changes are optional and independent. Unsupported taskbar layouts keep
+the original icon.
+
 #### Special settings
 
 - **Terminal as administrator** swaps the two commands, names, and keys without

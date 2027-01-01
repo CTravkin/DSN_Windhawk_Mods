@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.5.9
+// @version         2.6.6
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -15,9 +15,9 @@
 // @license         MIT
 // @include         explorer.exe
 // @architecture    x86-64
-// @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs
+// @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs -ld2d1
 // ==/WindhawkMod==
-// Build: 80
+// Build: 87
 
 // ==WindhawkModReadme==
 /*
@@ -55,6 +55,16 @@ and Pictures shortcuts under File Explorer are hidden by default.
 - **Command indication** shows a hand cursor over clickable commands.
 
 If elevation is unavailable, commands run normally. Canceling UAC stops the launch.
+
+### Start button
+
+- **Open Win+X with a left click** swaps the mouse buttons on Start. Right-click
+  to open the Start menu. **Win** and **Win+X** keep their usual actions.
+- **Start button icon** offers **Default**, **Cutouts**, and **Rotation**.
+  Both custom shapes use the Windows colors and animation.
+
+Both changes are optional and independent. Unsupported taskbar layouts keep
+the original icon.
 
 ### Special settings
 
@@ -190,6 +200,8 @@ their descriptions. Command switches follow menu order.
 
 #include <winsock2.h>
 #include <dwrite.h>
+#include <d2d1.h>
+#include <windowsx.h>
 #include <shellapi.h>
 #include <ipifcons.h>
 #include <wincodec.h>
@@ -201,6 +213,8 @@ their descriptions. Command switches follow menu order.
 #undef GetCurrentTime
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.System.h>
+#include <winrt/Windows.Graphics.h>
+#include <winrt/Windows.UI.Composition.h>
 #include <winrt/Windows.UI.Input.h>
 #include <winrt/Windows.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Xaml.Automation.Peers.h>
@@ -208,6 +222,7 @@ their descriptions. Command switches follow menu order.
 #include <winrt/Windows.UI.Xaml.Controls.h>
 #include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Documents.h>
+#include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Media.Imaging.h>
@@ -227,6 +242,13 @@ their descriptions. Command switches follow menu order.
 #include <string_view>
 #include <utility>
 #include <vector>
+
+// Windows.Graphics.IGeometrySource2DInterop isn't declared by this MinGW SDK.
+struct IQuickLinkGeometryInterop : IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE GetGeometry(ID2D1Geometry**) = 0;
+    virtual HRESULT STDMETHODCALLTYPE TryGetGeometryUsingFactory(ID2D1Factory*, ID2D1Geometry**) = 0;
+};
+__CRT_UUID_DECL(IQuickLinkGeometryInterop, 0x0657AF73, 0x53FD, 0x47CF, 0x84, 0xFF, 0xC8, 0x49, 0x2D, 0x2A, 0x80, 0xA3)
 
 namespace X = winrt::Windows::UI::Xaml;
 namespace C = X::Controls;
@@ -408,6 +430,7 @@ std::atomic<DWORD> trayThread;
 UINT setupMessage;
 constexpr WPARAM sweepClosedSubmenus = 2;
 constexpr WPARAM resetNativeAccessKeys = 3;
+constexpr WPARAM updateStartButton = 4;
 bool subclassPresent;
 constexpr DWORD taskbarRetryInterval = 250;
 constexpr DWORD taskbarSlowRetryInterval = 2'000;
@@ -433,6 +456,15 @@ void OnRow(RowInteraction* row, Function&& function) noexcept {
 
 // GENERATED_COMMAND_SETTINGS
 
+// GENERATED_START_BUTTON
+
+StartButton::Options startOptions;
+
+StartButton::Options ReadStartOptions() {
+    std::lock_guard guard(settingsLock);
+    return startOptions;
+}
+
 void LoadSettings() {
 
     Settings next;
@@ -454,6 +486,9 @@ void LoadSettings() {
     next.hideAdminCommands = Wh_GetIntSetting(L"general.hideAdminCommands") != 0;
     next.showHandCursor = Wh_GetIntSetting(L"general.showHandCursor") != 0;
     next.terminalAsAdmin = Wh_GetIntSetting(L"commandOptions.terminalAsAdmin") != 0;
+    const auto icon = WindhawkUtils::StringSetting::make(L"startButton.icon");
+    const StartButton::Options start{Wh_GetIntSetting(L"startButton.leftClick") != 0,
+                                     StartButton::ParseIcon(icon.get())};
     const auto power = WindhawkUtils::StringSetting::make(L"commandOptions.primaryPowerAction");
     const std::wstring_view action = power.get();
     if (action == L"lock") next.primaryPowerAction = L"lock:session";
@@ -463,6 +498,7 @@ void LoadSettings() {
     for (size_t i = 0; i < std::size(catalog); ++i)
         next.enabled[i] = Wh_GetIntSetting(catalog[i].key) != 0;
     std::lock_guard guard(settingsLock);
+    startOptions = start;
     settings = std::move(next);
 }
 
@@ -2495,6 +2531,10 @@ TaskbarSetup InstallHooks() {
 
 LRESULT CALLBACK TraySubclass(HWND window, UINT message, WPARAM action, LPARAM data, DWORD_PTR) {
     if (message == setupMessage) {
+        if (action == updateStartButton) {
+            if (!unloading && StartButton::resolved) StartButton::Configure(window, ReadStartOptions());
+            return 0;
+        }
         if (action == sweepClosedSubmenus) {
             ClosePendingSubmenuPopups();
             return 0;
@@ -2518,6 +2558,7 @@ LRESULT CALLBACK TraySubclass(HWND window, UINT message, WPARAM action, LPARAM d
         }
 
         try {
+            StartButton::Configure(window, {});
             openingHandler.revoke();
             observedMenu = {};
             if (session) {
@@ -2533,11 +2574,18 @@ LRESULT CALLBACK TraySubclass(HWND window, UINT message, WPARAM action, LPARAM d
         return 0;
     }
     if (window == trayWindow) {
+        if (message == WM_CANCELMODE && StartButton::options.leftClick)
+            StartButton::CancelGestures();
+        if (message == WM_TIMER && action == StartButton::Timer() && StartButton::options.Active()) {
+            StartButton::Refresh();
+            return 0;
+        }
         if (message == WM_TIMER && action == SubmenuCleanupTimerId()) {
             ClosePendingSubmenuPopups();
             return 0;
         }
         if (message == WM_NCDESTROY) {
+            StartButton::Configure(window, {});
             KillTimer(window, SubmenuCleanupTimerId());
             pendingSubmenuCleanups.reset();
         }
@@ -2574,6 +2622,11 @@ bool FinishTaskbarStartup() noexcept {
     if (result == TaskbarSetup::Ready) {
         trayWindow = window;
         trayThread = thread;
+        if (ReadStartOptions().Active()) {
+            StartButton::resolved = StartButton::host.Resolve();
+            if (StartButton::resolved) SendMessageW(window, setupMessage, updateStartButton, 0);
+            else Wh_Log(L"Start button features unavailable on this taskbar");
+        }
         RefreshAvailability();
         WarmAdditionalTitles();
         if (!moduleWorkQueue.Submit(WarmSystemCaptions)) Wh_Log(L"Could not schedule Quick Link menu caption resolution");
@@ -2618,6 +2671,15 @@ BOOL Wh_ModInit() {
     if (window && GetWindowThreadProcessId(window, &pid) && pid != GetCurrentProcessId()) return FALSE;
     setupMessage = RegisterWindowMessageW(L"Windhawk.QuickLinkMenu.Setup");
     if (!setupMessage) return FALSE;
+    // Windhawk can reinitialize the same mapped image after a retained
+    // geometry source. Do not reuse its previous shell or symbol bindings.
+    unloading = false;
+    trayWindow = nullptr;
+    trayThread = 0;
+    subclassPresent = false;
+    subclassRetryWindow = nullptr;
+    StartButton::resolved = false;
+    StartButton::host = {};
     LoadSettings();
     return moduleWorkQueue.Start();
 }
@@ -2635,10 +2697,18 @@ void Wh_ModAfterInit() {
     ArmTaskbarTimer(taskbarStartupTimer, taskbarRetryInterval);
 }
 
-void Wh_ModSettingsChanged() {
+BOOL Wh_ModSettingsChanged(BOOL* reload) {
     LoadSettings();
+    if (ReadStartOptions().Active() && !StartButton::resolved) {
+        // Resolve the optional taskbar symbols during startup, off the UI thread.
+        *reload = TRUE;
+        return TRUE;
+    }
+    if (trayThread && trayWindow && StartButton::resolved)
+        SendMessageW(trayWindow, setupMessage, updateStartButton, 0);
     WarmAdditionalTitles();
     RefreshAvailability(true);
+    return TRUE;
 }
 
 void Wh_ModBeforeUninit() {
@@ -2658,5 +2728,12 @@ void Wh_ModBeforeUninit() {
 }
 
 void Wh_ModUninit() {
+    // Retry a failed UI-thread removal before allowing Windhawk to unmap us.
+    StartButton::RemoveInputHook();
+    if (StartButton::inputHook) {
+        HMODULE module{};
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                           reinterpret_cast<LPCWSTR>(&StartButton::inputHook), &module);
+    }
     moduleWorkQueue.Stop();
 }
