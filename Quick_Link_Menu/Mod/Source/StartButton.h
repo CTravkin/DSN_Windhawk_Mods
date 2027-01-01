@@ -188,6 +188,7 @@ void Collect(Visual const& visual, std::vector<Shape>& shapes) {
 
 struct Pane {
     Shape shape;
+    Composition::CompositionGeometry geometry;
     Tile tile;
     Brush gradient;
 };
@@ -210,7 +211,7 @@ std::vector<Pane> FindPanes(Visual const& root) {
         const bool filledPath = old && old.try_as<Composition::CompositionPathGeometry>() &&
                                 !shape.StrokeBrush() && fill &&
                                 (brush || fill.try_as<Composition::CompositionColorBrush>());
-        if (layout.Include(tile, filledPath)) panes.push_back({shape, tile, brush});
+        if (layout.Include(tile, filledPath)) panes.push_back({shape, old, tile, brush});
     }
     if (!layout.Complete()) panes.clear();
     return panes;
@@ -224,7 +225,8 @@ bool Customize(Visual const& root, Icon style, const std::vector<Pane>& panes,
     winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, factory.put()));
     std::vector<Layer> batch;
     batch.reserve(panes.size());
-    for (const auto& [shape, tile, gradient] : panes) {
+    for (const auto& [shape, observed, tile, gradient] : panes) {
+        // Refresh may just have restored our previous replacement.
         const auto old = shape.Geometry();
         const auto brush = style == Icon::Rotation ? gradient : nullptr;
         const auto offset = brush ? brush.Offset() : Vector{};
@@ -274,7 +276,10 @@ struct Binding {
     void UpdateVisual(Visual const& next, X::ElementTheme theme) {
         const auto panes = FindPanes(next);
         if (next == root && theme == appliedTheme &&
-            std::ranges::equal(panes, layers, {}, &Pane::shape, &Layer::shape)) return;
+            std::ranges::equal(panes, layers, [](const Pane& pane, const Layer& layer) {
+                return pane.shape == layer.shape && pane.geometry == layer.replacement &&
+                       (options.icon != Icon::Rotation || pane.gradient == layer.brush);
+            })) return;
         for (const auto& layer : layers) layer.Restore();
         layers.clear();
         root = nullptr;
@@ -329,7 +334,8 @@ struct Binding {
         } catch (...) {
             // The down was consumed. Run the original action once and
             // stop intercepting this unsupported button.
-            if (input == window && peer == context) routingFailed = true;
+            if (unloading || input != window || peer != context) return true;
+            routingFailed = true;
             Wh_Log(L"Start button routing unavailable, reverting to Windows");
             if (action == Action::Start) context.ShowContextMenu();
             else start.Toggle();
@@ -409,12 +415,20 @@ struct Binding {
 [[clang::no_destroy]] std::vector<std::shared_ptr<Binding>> bindings;
 UINT_PTR Timer() { return reinterpret_cast<UINT_PTR>(&bindings); }
 HHOOK inputHook{};
+std::atomic_uint mouseCalls{};
+
+// Unhooking inside a nested UI Automation call does not unwind its caller.
+struct MouseCall {
+    MouseCall() { ++mouseCalls; }
+    ~MouseCall() { --mouseCalls; }
+};
 
 void CancelGestures() noexcept {
     for (const auto& binding : bindings) binding->gesture = {};
 }
 
 LRESULT CALLBACK OnMouse(int code, WPARAM message, LPARAM data) noexcept {
+    MouseCall call;
     const auto pass = [&] { return CallNextHookEx(nullptr, code, message, data); };
     if (code != HC_ACTION || unloading || !options.leftClick) return pass();
     const bool left = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK || message == WM_LBUTTONUP;
@@ -447,6 +461,15 @@ void RemoveInputHook() noexcept {
     } else {
         Wh_Log(L"Cannot remove Start mouse hook (%lu)", GetLastError());
     }
+}
+
+// Never wait for our own stack or for a hook that is still installed.
+void WaitForMouse(DWORD thread) noexcept {
+    if (!mouseCalls || GetCurrentThreadId() == thread || inputHook) return;
+    // A blocked hook must not stall Windhawk indefinitely. Uninit keeps
+    // the DLL mapped if a callback is still on the stack.
+    const auto deadline = GetTickCount64() + 1000;
+    while (mouseCalls && GetTickCount64() < deadline) Sleep(1);
 }
 
 void Refresh() noexcept {

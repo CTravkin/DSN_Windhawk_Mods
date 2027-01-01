@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.6.8
+// @version         2.6.11
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs -ld2d1
 // ==/WindhawkMod==
-// Build: 89
+// Build: 92
 
 // ==WindhawkModReadme==
 /*
@@ -2571,6 +2571,8 @@ LRESULT CALLBACK TraySubclass(HWND window, UINT message, WPARAM action, LPARAM d
         Restore();
         ClosePendingSubmenuPopups(false);
         pendingSubmenuCleanups.reset();
+        // Detach here. A nested UIA call may stop pumping after this message.
+        if (unloading) WindhawkUtils::RemoveWindowSubclassFromAnyThread(window, TraySubclass);
         return 0;
     }
     if (window == trayWindow) {
@@ -2723,14 +2725,14 @@ void Wh_ModBeforeUninit() {
     }
     if (subclassPresent && IsWindow(trayWindow)) {
         SendMessageW(trayWindow, setupMessage, 0, 0);
-        WindhawkUtils::RemoveWindowSubclassFromAnyThread(trayWindow, TraySubclass);
+        StartButton::WaitForMouse(trayThread);
     }
 }
 
 void Wh_ModUninit() {
     // Retry a failed UI-thread removal before allowing Windhawk to unmap us.
     StartButton::RemoveInputHook();
-    if (StartButton::inputHook) {
+    if (StartButton::inputHook || StartButton::mouseCalls) {
         HMODULE module{};
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
                            reinterpret_cast<LPCWSTR>(&StartButton::inputHook), &module);
