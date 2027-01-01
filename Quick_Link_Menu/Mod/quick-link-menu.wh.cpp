@@ -5363,6 +5363,7 @@ struct Host {
     bool Resolve() {
         const auto module = GetModuleHandleW(L"taskbar.dll");
         if (!module) return false;
+        // taskbar.dll
         WindhawkUtils::SYMBOL_HOOK symbols[] = {
             {{LR"(const CTaskBand::`vftable'{for `ITaskListWndSite'})"}, &primarySite},
             {{LR"(public: virtual class std::shared_ptr<class TaskbarHost> __cdecl CTaskBand::GetTaskbarHost(void)const )"}, &primary},
