@@ -26,6 +26,9 @@ for (const [group, key, value, title, hint] of [
   ['general', 'shiftAsAdmin', true, 'Запуск от имени администратора', 'При удержании Shift команда запускается с правами администратора'],
   ['general', 'hideAdminCommands', false, 'Скрытие команд администратора', 'Если выполнение команды запрещено текущему пользователю или повышение прав запрещено, она скрывается'],
   ['general', 'showHandCursor', true, 'Индикация активных команд', 'При наведении на область, нажатие в которой выполняет команду, указатель принимает форму руки'],
+  ['startButton', null, null, 'Кнопка «Пуск»', 'Действия кнопок мыши и внешний вид значка на панели задач'],
+  ['startButton', 'leftClick', false, 'Меню Win+X по левому клику', 'Открытие меню быстрых ссылок нажатием левой кнопки мыши, а меню «Пуск» — правой'],
+  ['startButton', 'icon', 'default', 'Значок кнопки «Пуск»', 'Стилизация логотипа Windows под букву X'],
   ['commandOptions', null, null, 'Особые настройки', 'Дополнительные параметры конкретных команд'],
   ['commandOptions', 'terminalAsAdmin', false, 'Терминал от имени администратора', 'Изменение взаимного расположения команд «Терминал» и «Терминал (Администратор)»'],
   ['commandOptions', 'primaryPowerAction', 'shutdown', 'Завершение работы', 'Нажатие на список способов завершения работы выполняет выбранное действие'],
@@ -44,6 +47,17 @@ for (const [group, key, value, title, hint] of [
     }
   });
 }
+
+test('Start button settings keep the agreed order and Russian option names', () => {
+  const first = lines.indexOf('- startButton:');
+  assert.ok(first > lines.indexOf('- general:') && first < lines.indexOf('- commandOptions:'));
+  const group = lines.slice(first, lines.indexOf('- commandOptions:'));
+  assert.deepEqual(group.filter(line => line.startsWith('  - ')), ['  - leftClick: false', '  - icon: default']);
+  const start = group.indexOf('    $options:ru-RU:');
+  assert.deepEqual(group.slice(start + 1, start + 4), [
+    '      - default: "По умолчанию"', '      - cutouts: "Вырезы"', '      - rotation: "Поворот"',
+  ]);
+});
 
 test('Terminal defaults to a normal launch with Shift available and the admin row hidden', () => {
   setting('general', 'shiftAsAdmin', true);
@@ -93,6 +107,7 @@ test('command settings omit the removed task dialog', () => {
 for (const [group, key, value, options] of [
   ['general', 'submenuHover', 'immediate', ['immediate', 'delayed', 'arrow', 'click']],
   ['general', 'quickLaunchKeys', 'none', ['none', 'visible', 'all']],
+  ['startButton', 'icon', 'default', ['default', 'cutouts', 'rotation']],
   ['commandOptions', 'primaryPowerAction', 'shutdown', ['none', 'lock', 'signOut', 'sleep', 'hibernate', 'shutdown', 'restart']],
 ]) {
   test(`${group}.${key} exposes every option in every language`, () => {

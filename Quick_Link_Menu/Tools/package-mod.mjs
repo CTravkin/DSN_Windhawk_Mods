@@ -13,6 +13,8 @@ const elevation = readFileSync(localFile('../Mod/Source/Elevation.h'), 'utf8').r
 const icons = readFileSync(localFile('../Mod/Source/Icons.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const commandSettings = readFileSync(localFile('../Mod/Source/CommandSettings.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
 const additional = readFileSync(localFile('../Mod/Source/Additional.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+const startButton = ['StartGeometry.h', 'StartButton.h'].map(name =>
+  readFileSync(localFile('../Mod/Source/' + name), 'utf8').replace(/\r\n/g, '\n').trimEnd()).join('\n\n');
 const target = localFile('../Mod/quick-link-menu.wh.cpp');
 const locales = ['', ':ru-RU', ':es-ES', ':de-DE', ':pt-BR', ':zh-CN'];
 const wide = (value) => `L${JSON.stringify(value)}`;
@@ -116,6 +118,29 @@ addOption('showHandCursor', true,
   ['The pointer becomes a hand over an area where clicking runs a command', 'При наведении на область, нажатие в которой выполняет команду, указатель принимает форму руки', 'El puntero toma la forma de una mano al pasar por un área donde un clic ejecuta un comando', 'Der Mauszeiger wird zur Hand, sobald er sich über einem Bereich befindet, in dem ein Klick einen Befehl ausführt', 'O ponteiro assume a forma de uma mão ao passar sobre uma área em que um clique executa um comando', '将指针移到单击即可执行命令的区域时，指针会变成手形']);
 labels(settings, '  ', '$name', ['General settings', 'Общие настройки', 'Configuración general', 'Allgemeine Einstellungen', 'Configurações gerais', '常规设置']);
 labels(settings, '  ', '$description', ['Global settings for the menu and its commands', 'Глобальные параметры меню и команд', 'Opciones globales del menú y sus comandos', 'Globale Einstellungen für das Menü und seine Befehle', 'Configurações globais do menu e de seus comandos', '菜单及其命令的全局设置']);
+
+settings.push('- startButton:');
+addOption('leftClick', false,
+  ['Open Win+X with a left click', 'Меню Win+X по левому клику', 'Abrir Win+X con un clic izquierdo', 'Win+X mit Linksklick öffnen', 'Abrir Win+X com um clique esquerdo', '左键单击打开 Win+X 菜单'],
+  ['Open the Quick Link menu with the left mouse button and the Start menu with the right mouse button',
+    'Открытие меню быстрых ссылок нажатием левой кнопки мыши, а меню «Пуск» — правой',
+    'El botón izquierdo abre el menú de vínculos rápidos y el derecho, el menú Inicio',
+    'Die linke Maustaste öffnet das Schnellzugriffsmenü, die rechte das Startmenü',
+    'O botão esquerdo abre o menu de links rápidos e o direito abre o menu Iniciar',
+    '单击鼠标左键打开快速链接菜单，单击右键打开“开始”菜单']);
+addOption('icon', 'default',
+  ['Start button icon', 'Значок кнопки «Пуск»', 'Icono del botón Inicio', 'Symbol der Startschaltfläche', 'Ícone do botão Iniciar', '“开始”按钮图标'],
+  ['Style the Windows logo to resemble the letter X', 'Стилизация логотипа Windows под букву X',
+    'Dar al logotipo de Windows la forma de la letra X', 'Das Windows-Logo in Form des Buchstabens X gestalten',
+    'Estilizar o logotipo do Windows no formato da letra X', '将 Windows 徽标设计为字母 X 的形状'], [
+    ['default', ['Default', 'По умолчанию', 'Predeterminado', 'Standard', 'Padrão', '默认']],
+    ['cutouts', ['Cutouts', 'Вырезы', 'Recortes', 'Aussparungen', 'Recortes', '切角']],
+    ['rotation', ['Rotation', 'Поворот', 'Rotación', 'Drehung', 'Rotação', '旋转']],
+  ]);
+labels(settings, '  ', '$name', ['Start button', 'Кнопка «Пуск»', 'Botón Inicio', 'Startschaltfläche', 'Botão Iniciar', '“开始”按钮']);
+labels(settings, '  ', '$description', ['Mouse button actions and taskbar icon appearance', 'Действия кнопок мыши и внешний вид значка на панели задач',
+  'Acciones de los botones del ratón y aspecto del icono de la barra de tareas', 'Maustastenaktionen und Aussehen des Symbols auf der Taskleiste',
+  'Ações dos botões do mouse e aparência do ícone na barra de tarefas', '鼠标按键操作和任务栏图标外观']);
 
 settings.push('- commandOptions:');
 addOption('terminalAsAdmin', false,
@@ -293,11 +318,12 @@ ruleField('separator', false, ['Separator', 'Разделитель', 'Separador
 ]);
 settings.push('  $name: " "');
 
-for (const token of ['// GENERATED_SETTINGS', '// GENERATED_CATALOG', '// GENERATED_AVAILABILITY',
+for (const token of ['// GENERATED_SETTINGS', '// GENERATED_START_BUTTON', '// GENERATED_CATALOG', '// GENERATED_AVAILABILITY',
   '// GENERATED_POWER_ACTIONS', '// GENERATED_WORK_QUEUE', '// GENERATED_QUICK_KEYS', '// GENERATED_LAYOUT', '// GENERATED_ADDITIONAL', '// GENERATED_ICONS', '// GENERATED_ELEVATION']) {
   if (source.split(token).length !== 2) throw new Error(`Missing or repeated ${token}`);
 }
 const packed = source
+  .replace('// GENERATED_START_BUTTON', () => startButton)
   .replace('// GENERATED_SETTINGS', () => `// ==WindhawkModSettings==\n/*\n${settings.join('\n')}\n*/\n// ==/WindhawkModSettings==`)
   .replace('// GENERATED_CATALOG', () => {
     const sectionDefinitions = sectionKeys.map((key) => `    ${wide(key)},`);
