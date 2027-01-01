@@ -41,6 +41,32 @@ int main() {
     assert(g.Up(1, true) == Action::Pass);
     constexpr Tile tiles[] = {{1,0,0,1,12,13}, {0,1,-1,0,11,13},
                               {0,-1,1,0,12,12.063f}, {-1,0,0,-1,11,12}};
+    // Real Windows dark and light layouts, plus an extra animation layer.
+    for (auto counts : {std::array{13,12,12,11}, std::array{12,12,12,12},
+                        std::array{13,12,13,11}, std::array{1,1,1,1}}) {
+        LogoLayout layout;
+        assert(!layout.Include({1,0,0,1,0,0}, true));
+        for (int q : {2,0,3,1}) {
+            for (int i = 0; i < counts[q]; ++i) {
+                auto tile = tiles[q];
+                if (counts[0] == 12 && i < 6) {
+                    if (q == 1) tile.x = 10.937f;
+                    if (q == 2) tile.y = 12.f;
+                }
+                assert(layout.Include(tile, true));
+            }
+        }
+        assert(!layout.Include(tiles[0], false));
+        assert(layout.Complete());
+    }
+    for (int missing = 0; missing < 4; ++missing) {
+        LogoLayout layout;
+        for (int q = 0; q < 4; ++q) {
+            assert(layout.Include(tiles[q], q != missing) == (q != missing));
+        }
+        assert(!layout.Include({0,0,0,0,11,12}, true));
+        assert(!layout.Complete());
+    }
     auto near = [](float x, float y) { return std::abs(x - y) < .001f; };
     assert((Tile{1, 0, 0, 1, 10, 10}.Quadrant() == -1));
     for (int n = 0; n < 4; ++n) {

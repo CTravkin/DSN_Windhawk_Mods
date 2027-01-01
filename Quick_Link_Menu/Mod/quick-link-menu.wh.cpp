@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.6.6
+// @version         2.6.8
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs -ld2d1
 // ==/WindhawkMod==
-// Build: 87
+// Build: 89
 
 // ==WindhawkModReadme==
 /*
@@ -5316,6 +5316,24 @@ struct Tile {
     }
 };
 
+// Windows may add animation states or decoration. Only the four pane
+// positions are required, not the number or order of their layers.
+struct LogoLayout {
+    std::array<bool, 4> present{};
+
+    bool Include(const Tile& tile, bool filledPath) {
+        if (!filledPath) return false;
+        const int pane = tile.Quadrant();
+        if (pane < 0) return false;
+        present[pane] = true;
+        return true;
+    }
+
+    bool Complete() const {
+        return present[0] && present[1] && present[2] && present[3];
+    }
+};
+
 }  // namespace StartButton
 
 namespace StartButton {
@@ -5506,31 +5524,47 @@ void Collect(Visual const& visual, std::vector<Shape>& shapes) {
         for (auto child : container.Children()) Collect(child, shapes);
 }
 
-// All animation states use the same four path transforms. Prepare the
-// complete change before touching the live tree, including invisible layers.
-bool Customize(Visual const& root, Icon style, std::vector<Layer>& layers) {
-    if (root.Size() != Vector{24, 24}) return false;
+struct Pane {
+    Shape shape;
+    Tile tile;
+    Brush gradient;
+};
+
+// An animated player may build its children in stages, or replace them
+// inside the same root. Discovery is read-only and needs no D2D resources.
+std::vector<Pane> FindPanes(Visual const& root) {
+    if (!root || root.Size() != Vector{24, 24}) return {};
     std::vector<Shape> shapes;
     Collect(root, shapes);
-    if (shapes.size() != 48) return false;
-    winrt::com_ptr<ID2D1Factory> factory;
-    winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, factory.put()));
-    std::array<unsigned, 4> counts{};
-    unsigned gradients = 0;
-    std::vector<Layer> batch;
+    LogoLayout layout;
+    std::vector<Pane> panes;
+    panes.reserve(shapes.size());
     for (const auto& shape : shapes) {
         const auto m = shape.TransformMatrix();
         const Tile tile{m.m11, m.m12, m.m21, m.m22, m.m31, m.m32};
-        const int quadrant = tile.Quadrant();
         const auto old = shape.Geometry();
         const auto fill = shape.FillBrush();
-        if (quadrant < 0 || !old || !old.try_as<Composition::CompositionPathGeometry>() ||
-            !fill || shape.StrokeBrush()) return false;
-        ++counts[quadrant];
-        auto brush = fill.try_as<Brush>();
-        if (brush) ++gradients;
-        else if (!fill.try_as<Composition::CompositionColorBrush>()) return false;
-        if (style != Icon::Rotation) brush = nullptr;
+        auto brush = fill ? fill.try_as<Brush>() : nullptr;
+        const bool filledPath = old && old.try_as<Composition::CompositionPathGeometry>() &&
+                                !shape.StrokeBrush() && fill &&
+                                (brush || fill.try_as<Composition::CompositionColorBrush>());
+        if (layout.Include(tile, filledPath)) panes.push_back({shape, tile, brush});
+    }
+    if (!layout.Complete()) panes.clear();
+    return panes;
+}
+
+// Prepare all animation states before touching the live tree.
+bool Customize(Visual const& root, Icon style, const std::vector<Pane>& panes,
+               std::vector<Layer>& layers) {
+    if (panes.empty()) return false;
+    winrt::com_ptr<ID2D1Factory> factory;
+    winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, factory.put()));
+    std::vector<Layer> batch;
+    batch.reserve(panes.size());
+    for (const auto& [shape, tile, gradient] : panes) {
+        const auto old = shape.Geometry();
+        const auto brush = style == Icon::Rotation ? gradient : nullptr;
         const auto offset = brush ? brush.Offset() : Vector{};
         const auto delta = tile.GradientShift();
         auto path = MakePath(*factory.get(), tile, style);
@@ -5538,7 +5572,6 @@ bool Customize(Visual const& root, Icon style, std::vector<Layer>& layers) {
         const auto geometry = root.Compositor().CreatePathGeometry(path);
         batch.push_back({shape, old, geometry, brush, offset, {offset.x + delta.x, offset.y + delta.y}});
     }
-    if (gradients != 20 || counts != std::array<unsigned, 4>{13, 12, 12, 11}) return false;
     layers.swap(batch);
     try {
         for (const auto& layer : layers) {
@@ -5566,6 +5599,7 @@ struct Binding {
     bool routingFailed{};
     Element icon{nullptr};
     Visual root{nullptr};
+    X::ElementTheme appliedTheme{};
     std::vector<Layer> layers;
 
     void ClearIcon() noexcept {
@@ -5575,17 +5609,24 @@ struct Binding {
         icon = nullptr;
     }
 
-    void RefreshIcon() {
-        if (!icon || !icon.IsLoaded()) icon = Find(button, true);
-        const auto next = icon ? X::Hosting::ElementCompositionPreview::GetElementChildVisual(icon) : nullptr;
-        if (next == root) return;
+    void UpdateVisual(Visual const& next, X::ElementTheme theme) {
+        const auto panes = FindPanes(next);
+        if (next == root && theme == appliedTheme &&
+            std::ranges::equal(panes, layers, {}, &Pane::shape, &Layer::shape)) return;
         for (const auto& layer : layers) layer.Restore();
         layers.clear();
         root = nullptr;
         if (!next) return;
-        const bool changed = Customize(next, options.icon, layers);
+        const bool changed = Customize(next, options.icon, panes, layers);
         root = next;
+        appliedTheme = theme;
         if (!changed) Wh_Log(L"Unrecognized Windows Start animation, keeping the original icon");
+    }
+
+    void RefreshIcon() {
+        if (!icon || !icon.IsLoaded()) icon = Find(button, true);
+        const auto next = icon ? X::Hosting::ElementCompositionPreview::GetElementChildVisual(icon) : nullptr;
+        UpdateVisual(next, button.ActualTheme());
     }
 
     Bounds ScreenBounds(Element const& element) const {

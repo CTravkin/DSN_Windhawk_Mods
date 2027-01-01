@@ -109,4 +109,22 @@ struct Tile {
     }
 };
 
+// Windows may add animation states or decoration. Only the four pane
+// positions are required, not the number or order of their layers.
+struct LogoLayout {
+    std::array<bool, 4> present{};
+
+    bool Include(const Tile& tile, bool filledPath) {
+        if (!filledPath) return false;
+        const int pane = tile.Quadrant();
+        if (pane < 0) return false;
+        present[pane] = true;
+        return true;
+    }
+
+    bool Complete() const {
+        return present[0] && present[1] && present[2] && present[3];
+    }
+};
+
 }  // namespace StartButton
