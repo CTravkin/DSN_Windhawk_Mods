@@ -7,6 +7,16 @@ const catalog = JSON.parse(readFileSync(new URL('../Mod/Source/Catalog.json', im
 const lines = source.split('// ==WindhawkModSettings==')[1].split('// ==/WindhawkModSettings==')[0].split(/\r?\n/);
 const locales = ['', ':ru-RU', ':es-ES', ':de-DE', ':pt-BR', ':zh-CN'];
 
+test('catalog keeps shared README sections and the visible power warning', () => {
+  const text = source.split('// ==WindhawkModReadme==')[1].split('// ==/WindhawkModReadme==')[0];
+  assert.deepEqual(text.match(/^## .+$/gm), ['## Features', '## System requirements', '## Usage']);
+  assert.match(text, /^> \*\*Warning\*\*\r?\n>\r?\n> .*shuts down Windows/m);
+  assert.match(text, /^\*\*Automatic icon selection\*\*$/m);
+  assert.match(text, /touch, and pen input/);
+  assert.match(text, /\/[a-f0-9]{40}\/Quick_Link_Menu\/Assets\/Previews\/Comparison\.png/);
+  assert.doesNotMatch(text, /<details|<summary|\[!|\[\^|\]\((?!https:\/\/)/);
+});
+
 function setting(group, key, value) {
   const groupLine = lines.indexOf(`- ${group}:`);
   assert.ok(groupLine >= 0, `Missing ${group}`);

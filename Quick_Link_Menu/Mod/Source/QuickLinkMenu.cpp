@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.6.11
+// @version         2.6.13
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,182 +17,11 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs -ld2d1
 // ==/WindhawkMod==
-// Build: 92
+// Build: 94
 
 // ==WindhawkModReadme==
 /*
-# Quick Link Menu
-
-**English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Quick_Link_Menu/README.ru.md)
-
-Quick Link Menu lets you add commands, submenus, icons, and quick launch keys
-to the native Windows 11 menu. Press **Win+X** or right-click Start to open it.
-
-## Features
-
-![Windows 11 Win+X and four Quick Link Menu configurations, including the Development, Projects and Windhawk submenus](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/d27a5e00773facd816fe6f4fdf230e6aef37e025/Quick_Link_Menu/Assets/Previews/Comparison.png)
-
-### Menu sections
-
-- **Settings** — Windows pages such as Display, Sound, VPN, and Windows Update.
-- **Control Panel** — Device Manager, Network Connections, Power Options, and more.
-- **Administration** — Services, Event Viewer, Registry Editor, and Terminal.
-- **Basic commands** — Run, Task Manager, File Explorer, Search, Desktop, and power actions.
-
-File Explorer opens its configured start page. Search, Desktop, and the Documents
-and Pictures shortcuts under File Explorer are hidden by default.
-
-### General settings
-
-- **Open submenus** on hover (default), after a delay, on arrow hover, or on arrow click.
-- **Quick launch keys** are off by default. **Visible only** covers open menus.
-  **All commands** also opens closed submenus and focuses the match.
-- **Run as administrator** is on by default. Hold **Shift** with a click,
-  **Enter**, or a quick launch key.
-- **Hide administrator commands** filters out built-in admin commands when
-  credentials are required or elevation is blocked. Commands that only need
-  UAC consent stay visible.
-- **Command indication** shows a hand cursor over clickable commands.
-
-If elevation is unavailable, commands run normally. Canceling UAC stops the launch.
-
-### Start button
-
-- **Open Win+X with a left click** swaps the mouse buttons on Start. Right-click
-  to open the Start menu. **Win** and **Win+X** keep their usual actions.
-- **Start button icon** offers **Default**, **Cutouts**, and **Rotation**.
-  Both custom shapes use the Windows colors and animation.
-
-Both changes are optional and independent. Unsupported taskbar layouts keep
-the original icon.
-
-### Special settings
-
-- **Terminal as administrator** swaps the two commands, names, and keys without
-  moving the submenu. Terminal (Admin) is hidden by default. **Shift** still works.
-- **Power action** — **one click shuts down Windows by default**. Choose **None**
-  to open the submenu instead. Shut down and Restart switches include update variants.
-
-### Customize commands
-
-Select a command by its original path to rename it or change its icon.
-Built-in labels follow the Windows display language.
-
-- The first single `&` before a letter or digit sets the key. Use `&Tasks` for **T**
-  or `&&` for a literal `&`.
-- Without a marker, built-in commands keep their original shortcut, if any.
-
-### Additional commands
-
-- **Path** is enough to add a program, script, shortcut, folder, document, URL,
-  or protocol. Spaces and environment variables are supported.
-- **Arguments** and **Working directory** are separate. Elevated `cmd.exe` may
-  start in `%SystemRoot%\System32` instead of the specified folder.
-- **Display name** comes from Windows, the app, File Explorer, or the web host.
-  Fallbacks are the identifier, then the file name.
-- **Identifier** links a command to placement rules. For a submenu without an
-  action, set an identifier, leave the path blank, and add children.
-
-Unplaced commands appear below a separator at the bottom in list order.
-Unavailable custom commands stay in the menu.
-
-### Placement
-
-Choose a command, its **Position**, and a **Related item**.
-
-- **Before item** or **After item** places the command at the same level as the related item.
-- **Start of submenu** or **End of submenu** places it before or after the
-  existing children, creating the submenu if needed.
-- **Default** keeps the current position.
-- **Separator** adds a line before the command only if one is missing.
-
-A command moves with its submenu. Each group follows rule order. If rules
-conflict, the latest valid rule takes precedence. There is no fixed depth limit,
-but submenus may overlap near the screen edge. The lists exclude the power menu
-and its actions.
-
-#### Example — add Notepad to the File Explorer submenu
-
-1. In **Additional commands**, enter `notepad` as the identifier, `notepad.exe`
-   as the path, and `&Notepad` as the display name.
-2. In **Placement**, enter `notepad` under **Additional command**. Choose
-   **End of submenu** and select **File Explorer** as the related item.
-
-Remove the rule to return Notepad to the bottom group. Remove the command
-to take it off the menu.
-
-### Icons
-
-| Icon field | Result |
-| --- | --- |
-| Empty | Built-in icon or `auto` for additional commands |
-| `auto` | Icon based on command type |
-| `explorer` | File Explorer icon for the target |
-| `none` | No icon |
-| `Folder` or `E8B7` | Supported Segoe Fluent Icons name or hex code |
-| `C:\Icons\Folder.png` | PNG or ICO file |
-| `shell32.dll,3` | Icon from a DLL or EXE, with an optional index |
-
-Separate light and dark theme icons with `|`, as in `Folder | explorer`
-or `C:\Icons\Light.png | C:\Icons\Dark.png`.
-
-In `auto` mode, recognized Windows commands and Settings pages use their own
-icons. Other icons depend on the command type.
-
-- Programs, installers, consoles, and scripts.
-- Submenus, folders, drives, and `.lnk` shortcuts.
-- Web links, `.url` shortcuts, and other protocols.
-- Windows Settings, MMC snap-ins, and Control Panel items.
-- Documents, archives, images, audio, video, and other files.
-
-While an icon source is unavailable, the automatic icon is used. Reopen the menu
-after the icon loads. Network icon files and Explorer icons for network paths
-use automatic icons. A local icon file still works for a network command.
-
-### Rules and limits
-
-- Each list accepts up to 64 consecutive blank rows. A longer gap ends the list.
-- Disabling a section preserves its settings. Later rules override earlier values
-  for the same property. Blank names and **Default** positions preserve earlier assignments.
-- Identifiers override built-in selections on either side of a rule.
-  Rules with unknown identifiers are skipped.
-- Matching ignores case and surrounding spaces. Only the first entry keeps
-  a duplicate identifier. Later entries still work. Windhawk logs a warning.
-- Disabled parents hide their children but can open paths to explicitly moved
-  commands without running their own actions.
-- Windows edition, components, hardware, and policies affect built-in commands.
-  Available children remain if a parent action is unavailable. Empty menus
-  fall back to standard Win+X.
-
-## Platforms
-
-Requires Windows 11 x64 or ARM64.
-Settings are available in English, Russian, Spanish, German, Brazilian Portuguese,
-and Simplified Chinese.
-
-Win+X was tested on x64. ARM64 checks cover native builds and automated
-command availability tests in GitHub Actions.
-
-### Compatibility
-
-Quick Link Menu requires the native Win+X menu. Mods that replace it are incompatible,
-including [Windows 10 Win+X restorer on Win11 24H2](https://github.com/ramensoftware/windhawk-mods/blob/main/mods/windows-10-winx-restorer.wh.cpp).
-
-## Usage
-
-Open **Windhawk → Quick Link Menu → Settings**. Section switches appear below
-their descriptions. Command switches follow menu order.
-
-- **Click the label** or press **Enter** to run a command or open a submenu with no action.
-- **Click the arrow** or press **→** to open the submenu.
-- A **quick launch key** runs a visible command or opens a submenu with no
-  main action. If several commands share a key, press it again to cycle
-  through them and **Enter** to run the selected command.
-
-## Links
-
-- [Quick Link Menu on GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/tree/main/Quick_Link_Menu)
-- [DSN Windhawk Mods](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/README.md)
+// GENERATED_README
 */
 // ==/WindhawkModReadme==
 
@@ -201,7 +30,6 @@ their descriptions. Command switches follow menu order.
 #include <winsock2.h>
 #include <dwrite.h>
 #include <d2d1.h>
-#include <windowsx.h>
 #include <shellapi.h>
 #include <ipifcons.h>
 #include <wincodec.h>
@@ -431,6 +259,8 @@ UINT setupMessage;
 constexpr WPARAM sweepClosedSubmenus = 2;
 constexpr WPARAM resetNativeAccessKeys = 3;
 constexpr WPARAM updateStartButton = 4;
+constexpr WPARAM toggleStart = 5;
+constexpr WPARAM showQuickLink = 6;
 bool subclassPresent;
 constexpr DWORD taskbarRetryInterval = 250;
 constexpr DWORD taskbarSlowRetryInterval = 2'000;
@@ -2530,7 +2360,13 @@ TaskbarSetup InstallHooks() {
 }
 
 LRESULT CALLBACK TraySubclass(HWND window, UINT message, WPARAM action, LPARAM data, DWORD_PTR) {
+    // A downstream subclass can also pump the teardown message.
+    StartButton::ActiveCall call;
     if (message == setupMessage) {
+        if (action == toggleStart || action == showQuickLink) {
+            StartButton::RunAction(data, action == toggleStart);
+            return 0;
+        }
         if (action == updateStartButton) {
             if (!unloading && StartButton::resolved) StartButton::Configure(window, ReadStartOptions());
             return 0;
@@ -2579,7 +2415,7 @@ LRESULT CALLBACK TraySubclass(HWND window, UINT message, WPARAM action, LPARAM d
         if (message == WM_CANCELMODE && StartButton::options.leftClick)
             StartButton::CancelGestures();
         if (message == WM_TIMER && action == StartButton::Timer() && StartButton::options.Active()) {
-            StartButton::Refresh();
+            StartButton::Configure(window, StartButton::options, true);
             return 0;
         }
         if (message == WM_TIMER && action == SubmenuCleanupTimerId()) {
@@ -2673,15 +2509,6 @@ BOOL Wh_ModInit() {
     if (window && GetWindowThreadProcessId(window, &pid) && pid != GetCurrentProcessId()) return FALSE;
     setupMessage = RegisterWindowMessageW(L"Windhawk.QuickLinkMenu.Setup");
     if (!setupMessage) return FALSE;
-    // Windhawk can reinitialize the same mapped image after a retained
-    // geometry source. Do not reuse its previous shell or symbol bindings.
-    unloading = false;
-    trayWindow = nullptr;
-    trayThread = 0;
-    subclassPresent = false;
-    subclassRetryWindow = nullptr;
-    StartButton::resolved = false;
-    StartButton::host = {};
     LoadSettings();
     return moduleWorkQueue.Start();
 }
@@ -2700,13 +2527,15 @@ void Wh_ModAfterInit() {
 }
 
 BOOL Wh_ModSettingsChanged(BOOL* reload) {
+    const auto before = ReadStartOptions();
     LoadSettings();
-    if (ReadStartOptions().Active() && !StartButton::resolved) {
-        // Resolve the optional taskbar symbols during startup, off the UI thread.
+    const auto after = ReadStartOptions();
+    // Retry unsupported taskbar symbols only on an explicit opt-in.
+    if (after.NeedsResolution(before, StartButton::resolved)) {
         *reload = TRUE;
         return TRUE;
     }
-    if (trayThread && trayWindow && StartButton::resolved)
+    if (before != after && StartButton::resolved && trayThread && trayWindow)
         SendMessageW(trayWindow, setupMessage, updateStartButton, 0);
     WarmAdditionalTitles();
     RefreshAvailability(true);
@@ -2725,17 +2554,10 @@ void Wh_ModBeforeUninit() {
     }
     if (subclassPresent && IsWindow(trayWindow)) {
         SendMessageW(trayWindow, setupMessage, 0, 0);
-        StartButton::WaitForMouse(trayThread);
     }
+    StartButton::Drain();
 }
 
 void Wh_ModUninit() {
-    // Retry a failed UI-thread removal before allowing Windhawk to unmap us.
-    StartButton::RemoveInputHook();
-    if (StartButton::inputHook || StartButton::mouseCalls) {
-        HMODULE module{};
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                           reinterpret_cast<LPCWSTR>(&StartButton::inputHook), &module);
-    }
     moduleWorkQueue.Stop();
 }

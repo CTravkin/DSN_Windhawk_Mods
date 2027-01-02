@@ -12,6 +12,13 @@ int main() {
     assert(!Options{}.Active());
     assert((Options{true, Icon::Default}.Active()));
     assert((Options{false, Icon::Rotation}.Active()));
+    const Options mouse{true, Icon::Default}, icon{false, Icon::Cutouts};
+    assert(!Options{}.NeedsResolution({}, false));
+    assert(mouse.NeedsResolution({}, false) && icon.NeedsResolution({}, false));
+    assert(!icon.NeedsResolution({}, true));
+    assert(!mouse.NeedsResolution(mouse, false));
+    assert(!mouse.NeedsResolution(icon, false));
+    assert(!Options{}.NeedsResolution(mouse, false));
     assert(ParseIcon(L"rotation") == Icon::Rotation);
     assert(ParseIcon(L"cutouts") == Icon::Cutouts);
     assert(ParseIcon(L"default") == Icon::Default && ParseIcon(L"other") == Icon::Default);

@@ -1,8 +1,13 @@
 # Quick Link Menu tools
 
 `package-mod.mjs` assembles the standalone Windhawk source from
-`Mod/Source/QuickLinkMenu.cpp`, the headers in `Mod/Source/`, and
-`Mod/Source/Catalog.json`. The catalog owns menu
+`Mod/Source/QuickLinkMenu.cpp`, the headers in `Mod/Source/`,
+`Mod/Source/Catalog.json`, and the English `README.md`. The packager omits
+Installation, Development, and Branches from the embedded description, expands
+collapsible details, and converts GitHub alerts to block quotes. When replacing
+the preview, update its public commit in `package-mod.mjs` after publishing the image.
+
+The catalog owns menu
 order, action targets, display names for Windhawk, default visibility, and glyph
 assignments.
 

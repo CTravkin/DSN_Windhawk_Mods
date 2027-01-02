@@ -2,14 +2,16 @@
 
 **English** · [Русский](README.ru.md) · [DSN Windhawk Mods](../README.md)
 
-Quick Link Menu lets you add commands, submenus, icons, and quick launch keys
-to the native Windows 11 menu. Press **Win+X** or right-click Start to open it.
+Quick Link Menu lets you customize the native **Win+X** menu in Windows 11.
+Open it with **Win+X** or, by default, by right-clicking Start.
 
 ## Features
 
 ![Windows 11 Win+X and four Quick Link Menu configurations, including the Development, Projects and Windhawk submenus](Assets/Previews/Comparison.png)
 
-Group Windows tools and your own shortcuts in submenus. Each command can have a custom name, icon, position and quick launch key. The menu can also open programs, files, folders and URLs.
+Add programs, files, folders, and URLs alongside Windows tools. Group commands in
+submenus and choose a name, icon, position, and quick launch key for each one.
+You can also open Win+X with a left click on Start and give the button an X-shaped icon.
 
 ### Menu sections
 
@@ -31,9 +33,9 @@ including [Windows 10 Win+X restorer on Win11 24H2](https://github.com/ramensoft
 
 ### Limitations
 
-- Windows edition, components, hardware, and policies affect built-in commands.
-  Available children remain if a parent action is unavailable. Empty menus
-  fall back to standard Win+X.
+The Windows edition, installed components, hardware, and policies determine which
+built-in commands are available. If a command is unavailable, its available
+subcommands remain accessible. If the menu is empty, Windows shows the standard Win+X menu.
 
 ## Installation
 
@@ -78,20 +80,25 @@ If elevation is unavailable, commands run normally. Canceling UAC stops the laun
 
 #### Start button
 
-- **Open Win+X with a left click** swaps the mouse buttons on Start. Right-click
-  to open the Start menu. **Win** and **Win+X** keep their usual actions.
-- **Start button icon** offers **Default**, **Cutouts**, and **Rotation**.
-  Both custom shapes use the Windows colors and animation.
+Both settings are independent and off by default.
 
-Both changes are optional and independent. Unsupported taskbar layouts keep
-the original icon.
+- **Open Win+X with a left click** swaps the mouse buttons on Start. Left-click
+  to open Win+X and right-click to open the Start menu. **Win**, **Win+X**,
+  touch, and pen input keep their usual behavior.
+- **Start button icon** offers **Default**, **Cutouts**, and **Rotation**.
+  Both custom shapes keep the Windows colors and animation. If the taskbar
+  layout is unsupported, the original icon stays in place.
 
 #### Special settings
 
 - **Terminal as administrator** swaps the two commands, names, and keys without
   moving the submenu. Terminal (Admin) is hidden by default. **Shift** still works.
-- **Power action** — **one click shuts down Windows by default**. Choose **None**
-  to open the submenu instead. Shut down and Restart switches include update variants.
+- **Power action** sets what happens when you click the power menu label.
+  The Shut down and Restart switches also cover updates.
+
+> [!WARNING]
+> By default, clicking the power menu label shuts down Windows. Click the arrow
+> to open the submenu, or set **Power action** to **None** to open it from the label too.
 
 #### Customize commands
 
@@ -204,8 +211,8 @@ to take it off the menu.
   covered 24H2 Home and Pro (`26100.4349`) and 26H2 (`26300.10075`).
 - **ARM64** — GitHub Actions verified native builds and command availability tests.
 
-From the repository root, use Node.js to check the standalone source and test
-settings, defaults, and translations.
+From the repository root, use Node.js to verify the standalone source, including
+the catalog text generated from this README, and test settings, defaults, and translations.
 
 ```powershell
 node Quick_Link_Menu/Tools/package-mod.mjs --check
