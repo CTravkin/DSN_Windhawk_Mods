@@ -20,8 +20,8 @@ DSN Windhawk Mods is a collection of Windhawk mods for Windows. Each mod can be 
 
 ### Verification
 
-For original DSN mods, edit the English README in the mod directory and keep its
-Russian translation in sync. From the repository root, run
+For original DSN mods, edit the English README in the mod directory and keep all
+translations in sync. From the repository root, run
 `node Tools/catalog-readme.mjs` to update the embedded Windhawk descriptions.
 Add `--check` to verify them without writing files. See the [catalog tools](Tools/TOOLS.md)
 for individual mods, preview links and tests.

@@ -1,7 +1,7 @@
 // Build the catalog comment for original DSN mods. Third-party descriptions
 // belong to their authors, even when the fork has its own English README.
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = new URL('../', import.meta.url);
@@ -34,19 +34,32 @@ function settings(id) {
 }
 
 const omit = new Set(['Installation', 'Development', 'Branches']);
-const navigation = '**English** · [Русский](README.ru.md) · [DSN Windhawk Mods](../README.md)';
+
+function languageLinks(id, nav, guide, translations) {
+  const parts = (nav ?? '').split(' · ');
+  if (parts.shift() !== '**English**' || parts.pop() !== '[DSN Windhawk Mods](../README.md)')
+    throw new Error(id + ': check the language navigation');
+  const seen = new Set();
+  const links = parts.map(part => {
+    const match = part.match(/^\[([^\[\]<>]+)\]\((README\.[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*\.md)\)$/);
+    if (!match || seen.has(match[2].toLowerCase()) || (translations && !translations.includes(match[2])))
+      throw new Error(id + ': invalid, missing or duplicate translation: ' + part);
+    seen.add(match[2].toLowerCase());
+    return '[' + match[1] + '](' + guide + '/' + match[2] + ')';
+  });
+  return ['**English**', ...links].join(' · ');
+}
 
 // Only the project README dialect is supported. Reject unexpected markup
 // instead of publishing raw HTML, dangling paths or a broken C++ comment.
-export function renderCatalog(id, markdown) {
+export function renderCatalog(id, markdown, translations) {
   const { dir, image, revision, guides } = settings(id);
   const [title, space, nav, ...lines] = markdown.replace(/\r\n/g, '\n').split('\n');
-  if (!title.startsWith('# ') || space || nav !== navigation)
-    throw new Error(id + ': check the title and language navigation');
+  if (!title.startsWith('# ') || space) throw new Error(id + ': check the title');
   const preview = raw + '/' + revision + '/' + dir + '/' + image;
   const guide = repo + '/blob/' + (guides ?? 'main') + '/' + dir;
   const modLink = guides ? guide + '/README.md' : repo + '/tree/main/' + dir;
-  const body = [title, '', '**English** · [Русский](' + guide + '/README.ru.md)'];
+  const body = [title, '', languageLinks(id, nav, guide, translations)];
   const links = [
     '- [' + title.slice(2) + ' on GitHub](' + modLink + ')',
     '- [DSN Windhawk Mods](' + repo + '/blob/main/README.md)',
@@ -121,7 +134,9 @@ export function catalogReadme(id, base = root) {
   const bytes = readFileSync(new URL(dir + '/' + image, base));
   const actual = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
   if (actual !== blob) throw new Error(id + ': publish the new preview and update its revision and blob');
-  return renderCatalog(id, readText(new URL(dir + '/README.md', base)));
+  const folder = new URL(dir + '/', base);
+  const files = readdirSync(folder, { withFileTypes: true }).filter(f => f.isFile()).map(f => f.name);
+  return renderCatalog(id, readText(new URL('README.md', folder)), files);
 }
 
 // Preserve every byte outside the description, including a BOM and line endings.

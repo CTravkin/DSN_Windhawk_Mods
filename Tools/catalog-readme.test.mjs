@@ -30,7 +30,11 @@ for (const entry of readdirSync(root, { withFileTypes: true })) {
     const text = source.split(begin)[1].split(end)[0];
     assert.equal(text, catalogReadme(id));
     assert.equal(text.split('\n')[0], '# ' + name);
-    assert.match(text, /^\*\*English\*\* · \[Русский\]\(https:\/\/.*\/README\.ru\.md\)$/m);
+    const nav = text.split('\n')[2];
+    const original = read(dir + '/README.md').split('\n')[2].split(' · ').slice(0, -1);
+    assert.deepEqual(nav.replace(/https:\/\/github\.com\/CTravkin\/DSN_Windhawk_Mods\/blob\/(?:main|[a-f0-9]{40})\/[^/]+\//g, '').split(' · '), original);
+    assert.deepEqual([...nav.matchAll(/\]\(([^)]+)\)/g)].map(m => m[1].split('/').slice(-2).join('/')),
+      original.slice(1).map(link => dir + '/' + link.split('](')[1].slice(0, -1)));
     assert.doesNotMatch(text, /^## (Installation|Development|Branches)$|<details|<summary|^> \[!|\]\((?!https:)/m);
     assert.equal(text.match(/^## Links$/gm)?.length, 1);
     const footer = text.split('## Links\n')[1];
@@ -49,6 +53,17 @@ const id = 'explorer-item-pins';
 const dir = 'Explorer_Item_Pins';
 const guide = read(dir + '/README.md');
 const source = modSource(dir, id);
+
+test('keep all translations in source order and support regional language tags', () => {
+  const nav = '[Tiếng Việt](README.vi.md) · [Русский](README.ru.md) · [Português](README.pt-BR.md)';
+  const input = guide.replace('[Русский](README.ru.md)', nav);
+  const files = ['README.vi.md', 'README.ru.md', 'README.pt-BR.md'];
+  const target = 'https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/' + dir + '/';
+  assert.equal(renderCatalog(id, input, files).split('\n')[2], '**English** · ' + nav.replaceAll('](', '](' + target));
+  assert.throws(() => renderCatalog(id, input, files.slice(1)), /missing/);
+  for (const bad of ['README.ru.md', '../README.vi.md', 'https://example.org/README.vi.md'])
+    assert.throws(() => renderCatalog(id, input.replace('README.vi.md', bad), files), /translation/);
+});
 
 test('project-specific details survive conversion', () => {
   const pins = catalogReadme(id);
@@ -98,6 +113,7 @@ test('check is read-only, validation precedes writes, sync is idempotent and byt
   mkdirSync(join(folder, dir, 'Assets', 'Screenshots'), { recursive: true });
   const image = 'Assets/Screenshots/Overview.png';
   put(image, readFileSync(new URL(dir + '/' + image, root)));
+  put('README.ru.md', 'Russian guide');
   put('README.md', guide.replace('## Usage', '## Usage\n\nNew guide text.'));
   const target = 'Mod/' + id + '.wh.cpp';
   const get = () => readFileSync(new URL(dir + '/' + target, base), 'utf8');
