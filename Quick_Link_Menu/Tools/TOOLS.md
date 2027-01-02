@@ -2,14 +2,11 @@
 
 `package-mod.mjs` assembles the standalone Windhawk source from
 `Mod/Source/QuickLinkMenu.cpp`, the headers in `Mod/Source/`,
-`Mod/Source/Catalog.json`, and the English `README.md`. The packager omits
-Installation, Development, and Branches from the embedded description, expands
-collapsible details, and converts GitHub alerts to block quotes. When replacing
-the preview, update its public commit in `package-mod.mjs` after publishing the image.
+`Mod/Source/Catalog.json`, and the English `README.md`. The [shared catalog tool](../../Tools/TOOLS.md)
+generates the embedded description, including navigation and the preview.
 
-The catalog owns menu
-order, action targets, display names for Windhawk, default visibility, and glyph
-assignments.
+The command catalog owns menu order, action targets, display names for Windhawk,
+default visibility, and glyph assignments.
 
 The `settings:` references point to page titles in the Settings PRI.
 The `app:` references use the registered app's localized shell display name.

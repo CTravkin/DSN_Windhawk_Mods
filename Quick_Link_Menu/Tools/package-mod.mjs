@@ -1,25 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { catalogReadme } from '../../Tools/catalog-readme.mjs';
 
 const localFile = (name) => fileURLToPath(new URL(name, import.meta.url));
-// Keep the GitHub README authoritative. The catalog renders GitHub alerts
-// and HTML literally and needs absolute URLs even for repository assets.
-const repo = 'https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Quick_Link_Menu';
-const preview = 'https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/d27a5e00773facd816fe6f4fdf230e6aef37e025/Quick_Link_Menu';
-const readme = readFileSync(localFile('../README.md'), 'utf8').replace(/\r\n/g, '\n')
-  .split(/(?=^## )/m)
-  .filter(section => !/^## (Installation|Development|Branches)$/m.test(section))
-  .join('')
-  .replace(/^\*\*English\*\* · .*$/m, `**English** · [Русский](${repo}/README.ru.md) · [GitHub](${repo}/README.md)`)
-  .replace('](Assets/Previews/Comparison.png)', `](${preview}/Assets/Previews/Comparison.png)`)
-  .replace(/^<details>\n<summary>(.+)<\/summary>$/gm, '**$1**')
-  .replace(/\n<\/details>\n/g, '')
-  .replace(/^> \[!([A-Z]+)\]$/gm, (_, type) => '> **' + type[0] + type.slice(1).toLowerCase() + '**\n>')
-  .trimEnd();
-if (/<\/?\w|^> \[!|\[\^|\]\((?!https:\/\/)|\*\//m.test(readme)) {
-  throw new Error('Unsupported markup or link in Windhawk README');
-}
-
 const blocks = JSON.parse(readFileSync(localFile('../Mod/Source/Catalog.json'), 'utf8'));
 const source = readFileSync(localFile('../Mod/Source/QuickLinkMenu.cpp'), 'utf8').replace(/\r\n/g, '\n');
 const availability = readFileSync(localFile('../Mod/Source/Availability.h'), 'utf8').replace(/\r\n/g, '\n').trimEnd();
@@ -341,7 +324,7 @@ for (const token of ['// GENERATED_README', '// GENERATED_SETTINGS', '// GENERAT
   if (source.split(token).length !== 2) throw new Error(`Missing or repeated ${token}`);
 }
 const packed = source
-  .replace('// GENERATED_README', () => readme)
+  .replace('// GENERATED_README', () => catalogReadme('quick-link-menu'))
   .replace('// GENERATED_START_BUTTON', () => startButton)
   .replace('// GENERATED_SETTINGS', () => `// ==WindhawkModSettings==\n/*\n${settings.join('\n')}\n*/\n// ==/WindhawkModSettings==`)
   .replace('// GENERATED_CATALOG', () => {

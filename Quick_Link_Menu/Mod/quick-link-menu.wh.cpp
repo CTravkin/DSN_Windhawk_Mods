@@ -23,7 +23,7 @@
 /*
 # Quick Link Menu
 
-**English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Quick_Link_Menu/README.ru.md) · [GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Quick_Link_Menu/README.md)
+**English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Quick_Link_Menu/README.ru.md)
 
 Quick Link Menu lets you customize the native **Win+X** menu in Windows 11.
 Open it with **Win+X** or, by default, by right-clicking Start.
@@ -48,6 +48,9 @@ You can also open Win+X with a left click on Start and give the button an X-shap
 [Windhawk](https://windhawk.net/) and Windows 11 x64 or ARM64.
 Settings are available in English, Russian, Spanish, German, Brazilian Portuguese,
 and Simplified Chinese.
+
+Win+X was tested on x64. ARM64 checks cover native builds and automated
+command availability tests in GitHub Actions.
 
 ### Compatibility
 
@@ -206,6 +209,11 @@ use automatic icons. A local icon file still works for a network command.
 
 Remove the rule to return Notepad to the bottom group. Remove the command
 to take it off the menu.
+
+## Links
+
+- [Quick Link Menu on GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/tree/main/Quick_Link_Menu)
+- [DSN Windhawk Mods](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/README.md)
 */
 // ==/WindhawkModReadme==
 

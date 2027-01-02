@@ -10,7 +10,10 @@
 /Backups/
 /Docs/
 /Local/
-/Tools/
+/Tools/*
+!/Tools/catalog-readme.mjs
+!/Tools/catalog-readme.test.mjs
+!/Tools/TOOLS.md
 /Output/
 /desktop.ini
 /AGENTS.md

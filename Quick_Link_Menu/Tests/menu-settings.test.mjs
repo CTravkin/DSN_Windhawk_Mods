@@ -9,7 +9,7 @@ const locales = ['', ':ru-RU', ':es-ES', ':de-DE', ':pt-BR', ':zh-CN'];
 
 test('catalog keeps shared README sections and the visible power warning', () => {
   const text = source.split('// ==WindhawkModReadme==')[1].split('// ==/WindhawkModReadme==')[0];
-  assert.deepEqual(text.match(/^## .+$/gm), ['## Features', '## System requirements', '## Usage']);
+  assert.deepEqual(text.match(/^## .+$/gm), ['## Features', '## System requirements', '## Usage', '## Links']);
   assert.match(text, /^> \*\*Warning\*\*\r?\n>\r?\n> .*shuts down Windows/m);
   assert.match(text, /^\*\*Automatic icon selection\*\*$/m);
   assert.match(text, /touch, and pen input/);
