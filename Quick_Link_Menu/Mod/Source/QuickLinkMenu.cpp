@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.6.11
+// @version         2.6.13
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs -ld2d1
 // ==/WindhawkMod==
-// Build: 92
+// Build: 94
 
 // ==WindhawkModReadme==
 /*
@@ -30,7 +30,6 @@
 #include <winsock2.h>
 #include <dwrite.h>
 #include <d2d1.h>
-#include <windowsx.h>
 #include <shellapi.h>
 #include <ipifcons.h>
 #include <wincodec.h>
@@ -260,6 +259,8 @@ UINT setupMessage;
 constexpr WPARAM sweepClosedSubmenus = 2;
 constexpr WPARAM resetNativeAccessKeys = 3;
 constexpr WPARAM updateStartButton = 4;
+constexpr WPARAM toggleStart = 5;
+constexpr WPARAM showQuickLink = 6;
 bool subclassPresent;
 constexpr DWORD taskbarRetryInterval = 250;
 constexpr DWORD taskbarSlowRetryInterval = 2'000;
@@ -2359,7 +2360,13 @@ TaskbarSetup InstallHooks() {
 }
 
 LRESULT CALLBACK TraySubclass(HWND window, UINT message, WPARAM action, LPARAM data, DWORD_PTR) {
+    // A downstream subclass can also pump the teardown message.
+    StartButton::ActiveCall call;
     if (message == setupMessage) {
+        if (action == toggleStart || action == showQuickLink) {
+            StartButton::RunAction(data, action == toggleStart);
+            return 0;
+        }
         if (action == updateStartButton) {
             if (!unloading && StartButton::resolved) StartButton::Configure(window, ReadStartOptions());
             return 0;
@@ -2408,7 +2415,7 @@ LRESULT CALLBACK TraySubclass(HWND window, UINT message, WPARAM action, LPARAM d
         if (message == WM_CANCELMODE && StartButton::options.leftClick)
             StartButton::CancelGestures();
         if (message == WM_TIMER && action == StartButton::Timer() && StartButton::options.Active()) {
-            StartButton::Refresh();
+            StartButton::Configure(window, StartButton::options, true);
             return 0;
         }
         if (message == WM_TIMER && action == SubmenuCleanupTimerId()) {
@@ -2502,15 +2509,6 @@ BOOL Wh_ModInit() {
     if (window && GetWindowThreadProcessId(window, &pid) && pid != GetCurrentProcessId()) return FALSE;
     setupMessage = RegisterWindowMessageW(L"Windhawk.QuickLinkMenu.Setup");
     if (!setupMessage) return FALSE;
-    // Windhawk can reinitialize the same mapped image after a retained
-    // geometry source. Do not reuse its previous shell or symbol bindings.
-    unloading = false;
-    trayWindow = nullptr;
-    trayThread = 0;
-    subclassPresent = false;
-    subclassRetryWindow = nullptr;
-    StartButton::resolved = false;
-    StartButton::host = {};
     LoadSettings();
     return moduleWorkQueue.Start();
 }
@@ -2529,13 +2527,15 @@ void Wh_ModAfterInit() {
 }
 
 BOOL Wh_ModSettingsChanged(BOOL* reload) {
+    const auto before = ReadStartOptions();
     LoadSettings();
-    if (ReadStartOptions().Active() && !StartButton::resolved) {
-        // Resolve the optional taskbar symbols during startup, off the UI thread.
+    const auto after = ReadStartOptions();
+    // Retry unsupported taskbar symbols only on an explicit opt-in.
+    if (after.NeedsResolution(before, StartButton::resolved)) {
         *reload = TRUE;
         return TRUE;
     }
-    if (trayThread && trayWindow && StartButton::resolved)
+    if (before != after && StartButton::resolved && trayThread && trayWindow)
         SendMessageW(trayWindow, setupMessage, updateStartButton, 0);
     WarmAdditionalTitles();
     RefreshAvailability(true);
@@ -2554,17 +2554,10 @@ void Wh_ModBeforeUninit() {
     }
     if (subclassPresent && IsWindow(trayWindow)) {
         SendMessageW(trayWindow, setupMessage, 0, 0);
-        StartButton::WaitForMouse(trayThread);
     }
+    StartButton::Drain();
 }
 
 void Wh_ModUninit() {
-    // Retry a failed UI-thread removal before allowing Windhawk to unmap us.
-    StartButton::RemoveInputHook();
-    if (StartButton::inputHook || StartButton::mouseCalls) {
-        HMODULE module{};
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                           reinterpret_cast<LPCWSTR>(&StartButton::inputHook), &module);
-    }
     moduleWorkQueue.Stop();
 }

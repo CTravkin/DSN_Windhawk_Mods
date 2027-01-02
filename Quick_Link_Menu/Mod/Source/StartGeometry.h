@@ -11,6 +11,9 @@ struct Options {
     bool leftClick{};
     Icon icon{};
     bool Active() const { return leftClick || icon != Icon::Default; }
+    bool NeedsResolution(Options before, bool resolved) const {
+        return Active() && !before.Active() && !resolved;
+    }
     bool operator==(Options const&) const = default;
 };
 

@@ -7,7 +7,7 @@
 // @description:de-DE Das Win+X-Menü anpassen und um weitere Befehle ergänzen (Rechtsklick auf die Startschaltfläche)
 // @description:pt-BR Personalize o menu Win+X e adicione mais comandos (clique com o botão direito no botão Iniciar)
 // @description:zh-CN 自定义 Win+X 菜单并添加更多命令（右键单击“开始”按钮）
-// @version         2.6.11
+// @version         2.6.13
 // @author          CTravkin
 // @github          https://github.com/CTravkin
 // @homepage        https://ctravkin.ru
@@ -17,7 +17,7 @@
 // @architecture    x86-64
 // @compilerOptions -DWIN32_LEAN_AND_MEAN -lcomctl32 -lruntimeobject -lole32 -loleaut32 -lshell32 -lshlwapi -ladvapi32 -liphlpapi -luuid -ldwrite -lversion -lwindowscodecs -ld2d1
 // ==/WindhawkMod==
-// Build: 92
+// Build: 94
 
 // ==WindhawkModReadme==
 /*
@@ -25,14 +25,16 @@
 
 **English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/Quick_Link_Menu/README.ru.md)
 
-Quick Link Menu lets you add commands, submenus, icons, and quick launch keys
-to the native Windows 11 menu. Press **Win+X** or right-click Start to open it.
+Quick Link Menu lets you customize the native **Win+X** menu in Windows 11.
+Open it with **Win+X** or, by default, by right-clicking Start.
 
 ## Features
 
 ![Windows 11 Win+X and four Quick Link Menu configurations, including the Development, Projects and Windhawk submenus](https://raw.githubusercontent.com/CTravkin/DSN_Windhawk_Mods/d27a5e00773facd816fe6f4fdf230e6aef37e025/Quick_Link_Menu/Assets/Previews/Comparison.png)
 
-Group Windows tools and your own shortcuts in submenus. Each command can have a custom name, icon, position and quick launch key. The menu can also open programs, files, folders and URLs.
+Add programs, files, folders, and URLs alongside Windows tools. Group commands in
+submenus and choose a name, icon, position, and quick launch key for each one.
+You can also open Win+X with a left click on Start and give the button an X-shaped icon.
 
 ### Menu sections
 
@@ -57,9 +59,9 @@ including [Windows 10 Win+X restorer on Win11 24H2](https://github.com/ramensoft
 
 ### Limitations
 
-- Windows edition, components, hardware, and policies affect built-in commands.
-  Available children remain if a parent action is unavailable. Empty menus
-  fall back to standard Win+X.
+The Windows edition, installed components, hardware, and policies determine which
+built-in commands are available. If a command is unavailable, its available
+subcommands remain accessible. If the menu is empty, Windows shows the standard Win+X menu.
 
 ## Usage
 
@@ -87,20 +89,26 @@ If elevation is unavailable, commands run normally. Canceling UAC stops the laun
 
 #### Start button
 
-- **Open Win+X with a left click** swaps the mouse buttons on Start. Right-click
-  to open the Start menu. **Win** and **Win+X** keep their usual actions.
-- **Start button icon** offers **Default**, **Cutouts**, and **Rotation**.
-  Both custom shapes use the Windows colors and animation.
+Both settings are independent and off by default.
 
-Both changes are optional and independent. Unsupported taskbar layouts keep
-the original icon.
+- **Open Win+X with a left click** swaps the mouse buttons on Start. Left-click
+  to open Win+X and right-click to open the Start menu. **Win**, **Win+X**,
+  touch, and pen input keep their usual behavior.
+- **Start button icon** offers **Default**, **Cutouts**, and **Rotation**.
+  Both custom shapes keep the Windows colors and animation. If the taskbar
+  layout is unsupported, the original icon stays in place.
 
 #### Special settings
 
 - **Terminal as administrator** swaps the two commands, names, and keys without
   moving the submenu. Terminal (Admin) is hidden by default. **Shift** still works.
-- **Power action** — **one click shuts down Windows by default**. Choose **None**
-  to open the submenu instead. Shut down and Restart switches include update variants.
+- **Power action** sets what happens when you click the power menu label.
+  The Shut down and Restart switches also cover updates.
+
+> **Warning**
+>
+> By default, clicking the power menu label shuts down Windows. Click the arrow
+> to open the submenu, or set **Power action** to **None** to open it from the label too.
 
 #### Customize commands
 
@@ -3757,7 +3765,6 @@ to take it off the menu.
 #include <winsock2.h>
 #include <dwrite.h>
 #include <d2d1.h>
-#include <windowsx.h>
 #include <shellapi.h>
 #include <ipifcons.h>
 #include <wincodec.h>
@@ -5084,6 +5091,8 @@ UINT setupMessage;
 constexpr WPARAM sweepClosedSubmenus = 2;
 constexpr WPARAM resetNativeAccessKeys = 3;
 constexpr WPARAM updateStartButton = 4;
+constexpr WPARAM toggleStart = 5;
+constexpr WPARAM showQuickLink = 6;
 bool subclassPresent;
 constexpr DWORD taskbarRetryInterval = 250;
 constexpr DWORD taskbarSlowRetryInterval = 2'000;
@@ -5231,6 +5240,9 @@ struct Options {
     bool leftClick{};
     Icon icon{};
     bool Active() const { return leftClick || icon != Icon::Default; }
+    bool NeedsResolution(Options before, bool resolved) const {
+        return Active() && !before.Active() && !resolved;
+    }
     bool operator==(Options const&) const = default;
 };
 
@@ -5360,6 +5372,15 @@ using Vector = winrt::Windows::Foundation::Numerics::float2;
 
 Options options;
 std::atomic<bool> resolved;
+bool iconUnsupported{};
+
+// A nested message loop can service teardown before its caller returns.
+// Count both callbacks and UI work, including the next hook in the chain.
+struct ActiveCall {
+    inline static std::atomic_uint count{};
+    ActiveCall() { ++count; }
+    ~ActiveCall() { --count; }
+};
 
 // Resolve the taskbar host only for the two opt-in features. Nothing here
 // is hooked: the two getters return MSVC shared_ptr<TaskbarHost> by value.
@@ -5450,7 +5471,12 @@ Element Find(X::DependencyObject const& parent, bool icon) {
 struct GeometrySource : winrt::implements<GeometrySource, winrt::non_agile,
         winrt::no_weak_ref, winrt::Windows::Graphics::IGeometrySource2D, IQuickLinkGeometryInterop> {
     D2DPath path;
-    explicit GeometrySource(D2DPath value) : path(std::move(value)) {}
+    inline static std::atomic_uint live{};
+    explicit GeometrySource(D2DPath value) : path(std::move(value)) { ++live; }
+    static void final_release(std::unique_ptr<GeometrySource> self) noexcept {
+        self.reset();
+        --live;
+    }
     HRESULT STDMETHODCALLTYPE GetGeometry(ID2D1Geometry** result) noexcept override {
         if (!result) return E_POINTER;
         *result = path.get();
@@ -5483,27 +5509,19 @@ Composition::CompositionPath MakePath(ID2D1Factory& factory, Tile tile, Icon sty
     }
     sink->EndFigure(D2D1_FIGURE_END_CLOSED);
     winrt::check_hresult(sink->Close());
-    // Keep the adapter until after destruction of any rejected CompositionPath,
-    // including a failed constructor. Windows normally copies the D2D geometry.
-    struct LocalSource {
-        winrt::com_ptr<GeometrySource> value;
-        bool SoleOwner() const noexcept {
-            value->AddRef();
-            return value->Release() == 1;
-        }
-        ~LocalSource() {
-            if (SoleOwner()) return;
-            // An unsupported compositor retained the adapter independently.
-            // Its eventual Release must still have valid code, even if the
-            // mod is disabled. Never block Explorer waiting for that call.
-            HMODULE module{};
-            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                               reinterpret_cast<LPCWSTR>(&host), &module);
-            Wh_Log(L"Unexpected retained geometry source, keeping its module mapped");
-        }
-    } source{winrt::make_self<GeometrySource>(std::move(path))};
-    Composition::CompositionPath result(source.value.as<winrt::Windows::Graphics::IGeometrySource2D>());
-    if (!source.SoleOwner()) return nullptr;
+    // The taskbar creates paths serially. Drop our reference first so that
+    // only an actual retained source can prevent publication of this path.
+    Composition::CompositionPath result{nullptr};
+    try {
+        result = Composition::CompositionPath(winrt::make<GeometrySource>(std::move(path)));
+    } catch (...) {
+        if (!GeometrySource::live) throw;
+    }
+    if (GeometrySource::live) {
+        iconUnsupported = true;
+        Wh_Log(L"Composition retained a Start geometry source, disabling custom icons");
+        return nullptr;
+    }
     return result;
 }
 
@@ -5609,6 +5627,7 @@ struct Binding {
     bool secondary{};
     Element button{nullptr};
     HWND input{};
+    LPARAM route{};
     Gesture gesture;
     AP::AutomationPeer peer{nullptr};
     AV::IToggleProvider toggle{nullptr};
@@ -5672,30 +5691,41 @@ struct Binding {
 
     bool Handle(HWND window, POINT point, unsigned which, bool down) {
         if (routingFailed || !input || input != window || (!down && !gesture.button)) return false;
-        const auto context = peer;
-        const auto start = toggle;
-        if (!context || !start) return false;
+        const auto id = route;
         const bool inside = Contains(point);
+        if (input != window || route != id || unloading) return false;
         const auto action = down ? gesture.Down(which, inside) : gesture.Up(which, inside);
-        if (input != window || peer != context || unloading || action == Action::Pass)
-            return false;
+        if (action == Action::Pass) return false;
         if (action == Action::Consume) return true;
-        try {
-            if (action == Action::Start) start.Toggle();
-            else context.ShowContextMenu();
-        } catch (...) {
-            // The down was consumed. Run the original action once and
-            // stop intercepting this unsupported button.
-            if (unloading || input != window || peer != context) return true;
+        if (!PostMessageW(trayWindow, setupMessage, action == Action::Start ? toggleStart : showQuickLink, id)) {
+            // The down was already consumed. Never invoke UIA from the hook.
             routingFailed = true;
-            Wh_Log(L"Start button routing unavailable, reverting to Windows");
-            if (action == Action::Start) context.ShowContextMenu();
-            else start.Toggle();
+            Wh_Log(L"Could not queue Start action (%lu), reverting to Windows", GetLastError());
         }
         return true;
     }
 
+    void RunAction(LPARAM id, bool openStart) {
+        const auto context = peer;
+        const auto start = toggle;
+        const auto element = button;
+        if (!context || !start || routingFailed || !element || !element.IsLoaded() ||
+            route != id || unloading) return;
+        try {
+            if (openStart) start.Toggle();
+            else context.ShowContextMenu();
+        } catch (...) {
+            // Keep the original action as a one-time fallback for this button.
+            if (unloading || route != id) return;
+            routingFailed = true;
+            Wh_Log(L"Start button routing unavailable, reverting to Windows");
+            if (openStart) context.ShowContextMenu();
+            else start.Toggle();
+        }
+    }
+
     void ClearInput() noexcept {
+        route = 0;
         input = nullptr;
         gesture = {};
         peer = nullptr;
@@ -5737,6 +5767,11 @@ struct Binding {
             return FALSE;
         }, reinterpret_cast<LPARAM>(&hit));
         if (hit.found) {
+            // Queued actions must not survive a rebind, even if the same
+            // HWND is reused after a settings change or a module reload.
+            LARGE_INTEGER stamp;
+            QueryPerformanceCounter(&stamp);
+            route = static_cast<LPARAM>(stamp.QuadPart);
             input = hit.found;
             peer = candidate;
             toggle = provider;
@@ -5758,31 +5793,34 @@ struct Binding {
             try { RefreshInput(); }
             catch (...) { Wh_Log(L"Could not attach Start mouse handler"); }
         }
-        if (options.icon != Icon::Default) RefreshIcon();
+        if (!iconUnsupported && options.icon != Icon::Default) RefreshIcon();
     }
 
     ~Binding() { ClearInput(); ClearIcon(); }
 };
 
-[[clang::no_destroy]] std::vector<std::shared_ptr<Binding>> bindings;
+[[clang::no_destroy]] std::optional<std::vector<std::shared_ptr<Binding>>> bindings;
 UINT_PTR Timer() { return reinterpret_cast<UINT_PTR>(&bindings); }
 HHOOK inputHook{};
-std::atomic_uint mouseCalls{};
 
-// Unhooking inside a nested UI Automation call does not unwind its caller.
-struct MouseCall {
-    MouseCall() { ++mouseCalls; }
-    ~MouseCall() { --mouseCalls; }
-};
+void RunAction(LPARAM id, bool openStart) noexcept {
+    if (!id || unloading || !options.leftClick || !bindings) return;
+    std::shared_ptr<Binding> target;
+    for (const auto& item : *bindings)
+        if (item->route == id) target = item;
+    try {
+        if (target) target->RunAction(id, openStart);
+    } catch (...) { Wh_Log(L"Could not run Start action"); }
+}
 
 void CancelGestures() noexcept {
-    for (const auto& binding : bindings) binding->gesture = {};
+    if (bindings) for (const auto& binding : *bindings) binding->gesture = {};
 }
 
 LRESULT CALLBACK OnMouse(int code, WPARAM message, LPARAM data) noexcept {
-    MouseCall call;
+    ActiveCall call;
     const auto pass = [&] { return CallNextHookEx(nullptr, code, message, data); };
-    if (code != HC_ACTION || unloading || !options.leftClick) return pass();
+    if (code != HC_ACTION || unloading || !options.leftClick || !bindings) return pass();
     const bool left = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK || message == WM_LBUTTONUP;
     const bool right = message == WM_RBUTTONDOWN || message == WM_RBUTTONDBLCLK || message == WM_RBUTTONUP;
     if (!left && !right) return pass();
@@ -5795,7 +5833,7 @@ LRESULT CALLBACK OnMouse(int code, WPARAM message, LPARAM data) noexcept {
 
     const bool down = message != WM_LBUTTONUP && message != WM_RBUTTONUP;
     std::shared_ptr<Binding> target;
-    for (const auto& binding : bindings) {
+    for (const auto& binding : *bindings) {
         if (binding->input && binding->input == mouse.hwnd) target = binding;
         else binding->gesture = {};
     }
@@ -5806,41 +5844,61 @@ LRESULT CALLBACK OnMouse(int code, WPARAM message, LPARAM data) noexcept {
     return pass();
 }
 
-void RemoveInputHook() noexcept {
+void RemoveInputHook(bool report = true) noexcept {
     if (!inputHook) return;
-    if (UnhookWindowsHookEx(inputHook) || GetLastError() == ERROR_INVALID_HOOK_HANDLE) {
+    if (UnhookWindowsHookEx(inputHook)) {
         inputHook = nullptr;
-    } else {
-        Wh_Log(L"Cannot remove Start mouse hook (%lu)", GetLastError());
+        return;
+    }
+    const auto error = GetLastError();
+    if (error == ERROR_INVALID_HOOK_HANDLE || error == ERROR_HOOK_NOT_INSTALLED)
+        inputHook = nullptr;
+    else if (report)
+        Wh_Log(L"Cannot remove Start mouse hook (%lu)", error);
+}
+
+// The engine calls BeforeUninit off the taskbar thread. After detaching,
+// finish any outer UI calls and releases before the module can be unloaded.
+// A timeout cannot make a live hook or an outstanding COM vtable safe.
+void Drain() noexcept {
+    unsigned waits = 0;
+    for (;;) {
+        if (!ActiveCall::count) {
+            RemoveInputHook(false);
+            if (!inputHook && !ActiveCall::count && !GeometrySource::live) return;
+        }
+        if (++waits == 100)
+            Wh_Log(L"Waiting for taskbar callbacks or geometry sources to be released");
+        Sleep(waits < 100 ? 10 : 100);
     }
 }
 
-// Never wait for our own stack or for a hook that is still installed.
-void WaitForMouse(DWORD thread) noexcept {
-    if (!mouseCalls || GetCurrentThreadId() == thread || inputHook) return;
-    // A blocked hook must not stall Windhawk indefinitely. Uninit keeps
-    // the DLL mapped if a callback is still on the stack.
-    const auto deadline = GetTickCount64() + 1000;
-    while (mouseCalls && GetTickCount64() < deadline) Sleep(1);
-}
-
 void Refresh() noexcept {
-    if (!options.Active() || unloading) return;
-    std::erase_if(bindings, [](auto const& b) {
-        return GetWindowThreadProcessId(b->taskbar, nullptr) != GetCurrentThreadId();
-    });
+    if (!bindings || unloading) return;
+    // Releasing XAML can dispatch nested input. Finish the vector mutation
+    // before releasing the removed binding, even on a secondary taskbar.
+    for (auto it = bindings->begin(); it != bindings->end();) {
+        if (GetWindowThreadProcessId((*it)->taskbar, nullptr) == GetCurrentThreadId()) {
+            ++it;
+            continue;
+        }
+        auto retired = std::move(*it);
+        it = bindings->erase(it);
+        retired->ClearInput();
+        retired->ClearIcon();
+    }
     EnumThreadWindows(GetCurrentThreadId(), [](HWND window, LPARAM) -> BOOL {
         wchar_t name[48]{};
         if (!GetClassNameW(window, name, ARRAYSIZE(name))) return TRUE;
         const bool secondary = !_wcsicmp(name, L"Shell_SecondaryTrayWnd");
         if (!secondary && _wcsicmp(name, L"Shell_TrayWnd")) return TRUE;
         try {
-            auto it = std::ranges::find_if(bindings, [=](auto const& p) { return p->taskbar == window; });
-            if (it == bindings.end()) {
-                auto& entry = bindings.emplace_back(std::make_shared<Binding>());
+            auto it = std::ranges::find_if(*bindings, [=](auto const& p) { return p->taskbar == window; });
+            if (it == bindings->end()) {
+                auto& entry = bindings->emplace_back(std::make_shared<Binding>());
                 entry->taskbar = window;
                 entry->secondary = secondary;
-                it = std::prev(bindings.end());
+                it = std::prev(bindings->end());
             }
             auto binding = *it;
             binding->Refresh();
@@ -5849,7 +5907,8 @@ void Refresh() noexcept {
     }, 0);
 }
 
-void Configure(HWND window, Options next) noexcept {
+void Apply(HWND window, Options next) noexcept {
+    if (iconUnsupported) next.icon = Icon::Default;
     if (!next.leftClick) RemoveInputHook();
     if (options == next) return;
     if (next.leftClick && !inputHook) {
@@ -5859,24 +5918,46 @@ void Configure(HWND window, Options next) noexcept {
             next.leftClick = false;
         }
     }
+    const auto previous = std::exchange(options, next);
     if (!next.Active()) {
         KillTimer(window, Timer());
-        for (const auto& item : bindings) {
-            item->ClearInput();
-            item->ClearIcon();
+        if (auto retired = std::exchange(bindings, std::nullopt)) {
+            for (const auto& item : *retired) {
+                item->ClearInput();
+                item->ClearIcon();
+            }
         }
-        bindings.clear();
+    } else if (!bindings) {
+        bindings.emplace();
+        // Theme, DPI and display changes can replace the animated visual.
+        SetTimer(window, Timer(), 1000, nullptr);
     } else {
-        for (const auto& item : bindings) {
-            if (!next.leftClick && options.leftClick) item->ClearInput();
-            if (options.icon != next.icon && options.icon != Icon::Default) item->ClearIcon();
+        for (const auto& item : *bindings) {
+            if (!next.leftClick && previous.leftClick) item->ClearInput();
+            if (previous.icon != next.icon && previous.icon != Icon::Default) item->ClearIcon();
         }
-        // A theme, DPI, or display change can replace the animated visual
-        // without recreating the primary tray window.
-        if (!options.Active()) SetTimer(window, Timer(), 1000, nullptr);
     }
-    options = next;
-    if (next.Active()) Refresh();
+}
+
+// XAML can pump settings or teardown while we are enumerating the bindings.
+// Apply the latest request after the current pass, never invalidate its iterators.
+void Configure(HWND window, Options next, bool timer = false) noexcept {
+    static bool updating;
+    static std::optional<Options> pending;
+    if (updating) {
+        if (!timer) pending = next;
+        return;
+    }
+    updating = true;
+    do {
+        pending.reset();
+        Apply(window, unloading ? Options{} : next);
+        if (options.Active()) Refresh();
+        if (iconUnsupported && options.icon != Icon::Default)
+            Apply(window, {options.leftClick, Icon::Default});
+        if (pending) next = *pending;
+    } while (pending);
+    updating = false;
 }
 }  // namespace StartButton
 
@@ -8306,7 +8387,13 @@ TaskbarSetup InstallHooks() {
 }
 
 LRESULT CALLBACK TraySubclass(HWND window, UINT message, WPARAM action, LPARAM data, DWORD_PTR) {
+    // A downstream subclass can also pump the teardown message.
+    StartButton::ActiveCall call;
     if (message == setupMessage) {
+        if (action == toggleStart || action == showQuickLink) {
+            StartButton::RunAction(data, action == toggleStart);
+            return 0;
+        }
         if (action == updateStartButton) {
             if (!unloading && StartButton::resolved) StartButton::Configure(window, ReadStartOptions());
             return 0;
@@ -8355,7 +8442,7 @@ LRESULT CALLBACK TraySubclass(HWND window, UINT message, WPARAM action, LPARAM d
         if (message == WM_CANCELMODE && StartButton::options.leftClick)
             StartButton::CancelGestures();
         if (message == WM_TIMER && action == StartButton::Timer() && StartButton::options.Active()) {
-            StartButton::Refresh();
+            StartButton::Configure(window, StartButton::options, true);
             return 0;
         }
         if (message == WM_TIMER && action == SubmenuCleanupTimerId()) {
@@ -8449,15 +8536,6 @@ BOOL Wh_ModInit() {
     if (window && GetWindowThreadProcessId(window, &pid) && pid != GetCurrentProcessId()) return FALSE;
     setupMessage = RegisterWindowMessageW(L"Windhawk.QuickLinkMenu.Setup");
     if (!setupMessage) return FALSE;
-    // Windhawk can reinitialize the same mapped image after a retained
-    // geometry source. Do not reuse its previous shell or symbol bindings.
-    unloading = false;
-    trayWindow = nullptr;
-    trayThread = 0;
-    subclassPresent = false;
-    subclassRetryWindow = nullptr;
-    StartButton::resolved = false;
-    StartButton::host = {};
     LoadSettings();
     return moduleWorkQueue.Start();
 }
@@ -8476,13 +8554,15 @@ void Wh_ModAfterInit() {
 }
 
 BOOL Wh_ModSettingsChanged(BOOL* reload) {
+    const auto before = ReadStartOptions();
     LoadSettings();
-    if (ReadStartOptions().Active() && !StartButton::resolved) {
-        // Resolve the optional taskbar symbols during startup, off the UI thread.
+    const auto after = ReadStartOptions();
+    // Retry unsupported taskbar symbols only on an explicit opt-in.
+    if (after.NeedsResolution(before, StartButton::resolved)) {
         *reload = TRUE;
         return TRUE;
     }
-    if (trayThread && trayWindow && StartButton::resolved)
+    if (before != after && StartButton::resolved && trayThread && trayWindow)
         SendMessageW(trayWindow, setupMessage, updateStartButton, 0);
     WarmAdditionalTitles();
     RefreshAvailability(true);
@@ -8501,17 +8581,10 @@ void Wh_ModBeforeUninit() {
     }
     if (subclassPresent && IsWindow(trayWindow)) {
         SendMessageW(trayWindow, setupMessage, 0, 0);
-        StartButton::WaitForMouse(trayThread);
     }
+    StartButton::Drain();
 }
 
 void Wh_ModUninit() {
-    // Retry a failed UI-thread removal before allowing Windhawk to unmap us.
-    StartButton::RemoveInputHook();
-    if (StartButton::inputHook || StartButton::mouseCalls) {
-        HMODULE module{};
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                           reinterpret_cast<LPCWSTR>(&StartButton::inputHook), &module);
-    }
     moduleWorkQueue.Stop();
 }
