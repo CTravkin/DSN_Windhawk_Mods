@@ -24,7 +24,7 @@
 /*
 # Cursor Scheme Extension
 
-**English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/54643ae2951a3c61d5214d6f82bfd921ba6e2f2d/Cursor_Scheme_Extension/README.ru.md) · [GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/54643ae2951a3c61d5214d6f82bfd921ba6e2f2d/Cursor_Scheme_Extension/README.md)
+**English** · [Русский](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/54643ae2951a3c61d5214d6f82bfd921ba6e2f2d/Cursor_Scheme_Extension/README.ru.md)
 
 Cursor Scheme Extension applies the style of your Windows cursor scheme to system and application pointers the scheme doesn’t cover. The mod replaces legacy pointers with action indicators next to the cursor. You can also adjust pointer smoothing and transparency.
 
@@ -87,7 +87,9 @@ The mod reuses matching replacements when you return to a scheme or smoothing se
 
 Choose a [pointer scheme in Windows](https://support.microsoft.com/en-us/windows/hardware/input-devices/change-mouse-settings) and open the mod’s **Settings** in Windhawk. Pointers update automatically when you switch schemes. **Applications and processes** selects the sources. One application can use several sources. **Pointer types** and **Action indicators** control individual replacements.
 
-> **Important.** Enable both the source and the corresponding pointer type or action. **Office** and **Gecko** are off by default.
+> **Important**
+>
+> Enable both the source and the corresponding pointer type or action. **Office** and **Gecko** are off by default.
 
 - Turn off an action to restore its original pointer. The **Special pointers** option uses the scheme’s move and resize arrows without extra markings. It is off by default.
 - **Smoothing** has separate switches for autoscroll activation, all eight autoscroll arrows and selection arrows.
@@ -106,6 +108,8 @@ Under **Parameters**, enable **Background** to add an opaque circle. It is off b
 
 **Icon**, **Background** and **Outline** accept `auto`, `cursor` (main color), `cursorAccent` (pointer accent), `outline` (pointer edge), `accent` (Windows accent), `highlight` (selection color) or `#RRGGBB`. Empty and invalid entries use `auto`.
 
+In auto mode, the prohibition symbol is always red. An explicit icon color takes precedence.
+
 **How automatic colors and contrast work**
 
 The icon uses the pointer accent, then the Working in Background accent, Windows accent or selection color, in that order. The background uses the main pointer color or white. The `cursorAccent` and `cursor` presets follow those same rules. If the edge color is unavailable, `outline` falls back to the field’s default.
@@ -119,6 +123,11 @@ Enable **Transparency** to adjust recognized system and application pointers, in
 - **While active** and **While idle** range from 0% (fully visible) to 100% (hidden). Set both to the same value for constant transparency.
 - **Delay** and **Transition duration** control fading after a pause. Moving the mouse, clicking or scrolling returns the pointer to the active level over the **Restore duration**.
 - Select the groups for both levels under **Pointer categories**. **Move and resize** and **Autoscroll** are off by default. The former also covers dragging, copying and creating links.
+
+## Links
+
+- [Cursor Scheme Extension on GitHub](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/54643ae2951a3c61d5214d6f82bfd921ba6e2f2d/Cursor_Scheme_Extension/README.md)
+- [DSN Windhawk Mods](https://github.com/CTravkin/DSN_Windhawk_Mods/blob/main/README.md)
 */
 // ==/WindhawkModReadme==
 

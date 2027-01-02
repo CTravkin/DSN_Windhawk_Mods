@@ -24,6 +24,9 @@ Group Windows tools and your own shortcuts in submenus. Each command can have a 
 Settings are available in English, Russian, Spanish, German, Brazilian Portuguese,
 and Simplified Chinese.
 
+Win+X was tested on x64. ARM64 checks cover native builds and automated
+command availability tests in GitHub Actions.
+
 ### Compatibility
 
 Quick Link Menu requires the native Win+X menu. Mods that replace it are incompatible,
@@ -200,9 +203,8 @@ to take it off the menu.
 
 ### Verification
 
-- **x64** — Win+X tested on Windows 11 with Windhawk 1.7.3. Earlier tests
-  covered 24H2 Home and Pro (`26100.4349`) and 26H2 (`26300.10075`).
-- **ARM64** — GitHub Actions verified native builds and command availability tests.
+Win+X was tested on Windows 11 x64 with Windhawk 1.7.3. Earlier tests
+covered 24H2 Home and Pro (`26100.4349`) and 26H2 (`26300.10075`).
 
 From the repository root, use Node.js to check the standalone source and test
 settings, defaults, and translations.

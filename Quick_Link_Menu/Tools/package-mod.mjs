@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { catalogReadme } from '../../Tools/catalog-readme.mjs';
 
 const localFile = (name) => fileURLToPath(new URL(name, import.meta.url));
 const blocks = JSON.parse(readFileSync(localFile('../Mod/Source/Catalog.json'), 'utf8'));
@@ -318,11 +319,12 @@ ruleField('separator', false, ['Separator', 'Разделитель', 'Separador
 ]);
 settings.push('  $name: " "');
 
-for (const token of ['// GENERATED_SETTINGS', '// GENERATED_START_BUTTON', '// GENERATED_CATALOG', '// GENERATED_AVAILABILITY',
+for (const token of ['// GENERATED_README', '// GENERATED_SETTINGS', '// GENERATED_START_BUTTON', '// GENERATED_CATALOG', '// GENERATED_AVAILABILITY',
   '// GENERATED_POWER_ACTIONS', '// GENERATED_WORK_QUEUE', '// GENERATED_QUICK_KEYS', '// GENERATED_LAYOUT', '// GENERATED_ADDITIONAL', '// GENERATED_ICONS', '// GENERATED_ELEVATION']) {
   if (source.split(token).length !== 2) throw new Error(`Missing or repeated ${token}`);
 }
 const packed = source
+  .replace('// GENERATED_README', () => catalogReadme('quick-link-menu'))
   .replace('// GENERATED_START_BUTTON', () => startButton)
   .replace('// GENERATED_SETTINGS', () => `// ==WindhawkModSettings==\n/*\n${settings.join('\n')}\n*/\n// ==/WindhawkModSettings==`)
   .replace('// GENERATED_CATALOG', () => {

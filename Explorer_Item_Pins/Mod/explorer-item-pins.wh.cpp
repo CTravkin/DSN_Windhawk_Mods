@@ -40,24 +40,34 @@ Explorer Item Pins keeps selected files and folders at the top of their parent f
 - **Pin indicator.** A pushpin appears at the upper-right corner of the file or folder icon. It follows the icon size and works with thumbnails, lists, details, tiles and content view.
 - **Interface languages.** English, Russian, Spanish, German, Brazilian Portuguese, and Simplified Chinese.
 
-## Platforms
+## System requirements
 
-Requires Windows 11 x64 or ARM64 with the tabbed File Explorer.
+The mod requires [Windhawk](https://windhawk.net/) and Windows 11 x64 or ARM64 with the tabbed File Explorer.
 
-## Data exchange
+### Compatibility
 
-Pins are stored separately for each Windows account. Uninstalling the mod removes its pins. Replacing a file under the same name keeps its pin. A rename within the same folder can keep the pin when the mod can identify the original file. Copying or moving an item to another folder does not carry its pin with it.
+Dialog support covers standard Windows file dialogs with a Shell folder view in x64 and ARM64 apps.
+
+Compatibility with other Explorer builds depends on available symbols and compatible internal interfaces.
+
+## Data
+
+Each Windows account uses a separate `pins-<SID>.json` file in the mod's Windhawk storage directory. Removing the mod removes its storage. Replacing a file under the same name keeps its pin. A rename within the same folder can keep the pin when the mod can identify the original file by its file ID. Copying or moving an item to another folder does not carry its pin with it.
 
 ## Usage
+
+### Setup
+
+In the mod's Windhawk settings, use **Show elements** to control the commands and pin indicator, and **Dialog boxes** to choose which dialogs show pins. All options are enabled by default.
+
+When any file dialog type is enabled, Windhawk also loads the mod into other eligible apps. Disable all three options under **Dialog boxes** to keep the mod active only in File Explorer.
+
+### Common tasks
 
 1. Select a file or folder and choose **Pin to top** in its context menu, or click the pin on the command bar.
 2. To remove the pin, select the item and choose **Unpin from top** or click the crossed-out pin on the command bar. The item returns to its usual position in the folder.
 
-In the mod's Windhawk settings, use **Show elements** to control the commands and pin indicator, and **Dialog boxes** to choose which dialogs show pins. All options are enabled by default.
-
-Dialog support covers standard Windows file dialogs with a Shell folder view in x64 and ARM64 apps.
-
-When any file dialog type is enabled, Windhawk also loads the mod into other eligible apps. Disable all three options under **Dialog boxes** to keep the mod active only in File Explorer.
+### Troubleshooting
 
 If the pin commands are missing from a File Explorer window that was already open when the mod was enabled or updated, reopen that window.
 
