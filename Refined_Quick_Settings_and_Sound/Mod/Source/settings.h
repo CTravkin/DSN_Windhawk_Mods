@@ -6,10 +6,14 @@ inline ModSettings ReadPanelSettings(auto readInt, auto readString) {
   ModSettings settings;
   settings.quickSoundAccess = readInt(L"taskbar.openSoundFromVolumeIcon") != 0;
   settings.trayMiddleClickMute = readInt(L"taskbar.middleClickMute") != 0;
+  settings.separateTrayButtons = readInt(L"taskbar.separateButtons") != 0;
   settings.volumeWheelStep = sound::VolumeWheelStep(readInt(L"sound.volumeWheelStep"));
   settings.brightnessEnabled = readString(L"quickSettings.brightnessMode") != L"disabled";
-  settings.pillQuickTiles = readString(L"quickSettings.tileShape") == L"pills";
-  settings.pillSoundPickers = readString(L"sound.selectorShape") == L"pills";
+  settings.hideMediaWidget = readInt(L"quickSettings.hideMediaWidget") != 0;
+  if (auto shape = readString(L"quickSettings.tileShape"); !shape.empty())
+    settings.pillQuickTiles = shape == L"pills";
+  if (auto shape = readString(L"sound.selectorShape"); !shape.empty())
+    settings.pillSoundPickers = shape == L"pills";
   settings.sound = sound::ParseSoundOptions(readString(L"sound.microphoneVolumeMode"),
                                            readString(L"sound.microphoneVolumeRight"),
                                            readString(L"sound.systemVolumeRight"),
@@ -19,8 +23,9 @@ inline ModSettings ReadPanelSettings(auto readInt, auto readString) {
   if (rows.size() == 1 && rows.front() >= L'1' && rows.front() <= L'4')
     settings.quickActionRows = rows.front() - L'0';
 
+  // Keep the existing keys for slots 2–5. The old first slot is now automatic.
   for (size_t i = 0; i < settings.quickShortcuts.size(); ++i) {
-    auto key = L"quickSettings.additionalShortcuts.shortcut" + std::to_wstring(i + 1);
+    auto key = L"quickSettings.additionalShortcuts.shortcut" + std::to_wstring(i + 2);
     settings.quickShortcuts[i] = sound::ParseQuickShortcut(readString(key.c_str()));
   }
 
