@@ -1,17 +1,14 @@
 <#
-Renders comparison artwork offscreen from installed CUR files and Office resources.
-Does not capture the desktop, run Office, change the active scheme, or install the mod.
-Requires Windows x64, the Windhawk compiler, Office, and the illustrated themes.
-Theme directories use link.cur, up.cur, ns.cur, ew.cur, move.cur and cross.cur.
-Intermediate sprites and logs stay in ignored Builds/Cursor_Scheme_Extension/Comparison.
+Renders the comparison offscreen from Windows and Office resources and installed
+Poise files. Does not launch Office, install the mod or change the scheme.
+Requires Windows x64, the Windhawk compiler and desktop Word and Excel.
 #>
 [CmdletBinding()]
 param(
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\Assets\Previews'),
     [string]$WindowsCursors = (Join-Path $env:WINDIR 'Cursors'),
-    [string]$W11Directory = (Join-Path $env:WINDIR 'Cursors\W11 Concept Light Classic'),
-    [string]$VisionDirectory = (Join-Path $env:WINDIR 'Cursors\Vision White'),
-    [string]$OfficeExecutable = (Join-Path $env:ProgramFiles 'Microsoft Office\root\Office16\EXCEL.EXE'),
+    [string]$PoiseDirectory = (Join-Path $env:LOCALAPPDATA 'Poise\Poise Amber'),
+    [string]$OfficeDirectory = (Join-Path $env:ProgramFiles 'Microsoft Office\root\Office16'),
     [string]$CompilerRoot = 'C:\Program Files\Windhawk\Compiler'
 )
 $ErrorActionPreference = 'Stop'
@@ -31,7 +28,7 @@ $cursorCompilerArguments = @(
 )
 & (Join-Path $CompilerRoot 'bin\clang++.exe') @cursorCompilerArguments
 if ($LASTEXITCODE -ne 0) { throw 'Comparison renderer compilation failed' }
-$cursorNativeArguments = @($cursorSprites,$WindowsCursors,$W11Directory,$VisionDirectory,$OfficeExecutable)
+$cursorNativeArguments = @($cursorSprites,$WindowsCursors,$PoiseDirectory,$OfficeDirectory)
 foreach ($cursorArgument in $cursorNativeArguments) {
     if ($cursorArgument.Contains('"') -or $cursorArgument.EndsWith('\')) {
         throw 'Comparison paths must not contain quotes or end in a backslash'
@@ -47,79 +44,147 @@ if (-not $cursorProcess.WaitForExit(20000)) {
     Stop-Process -Id $cursorProcess.Id
     throw 'Comparison renderer timed out'
 }
-Get-Content -LiteralPath (Join-Path $cursorBuild 'Extract.log')
+$cursorLog = Get-Content -LiteralPath (Join-Path $cursorBuild 'Extract.log')
 if ($cursorProcess.ExitCode -ne 0) {
+    $cursorLog | Select-Object -Last 3
     Get-Content -LiteralPath (Join-Path $cursorBuild 'Extract.err')
     throw "Comparison renderer exited $($cursorProcess.ExitCode)"
 }
 
 $cursorOutput = Join-Path $OutputDirectory 'Comparison.png'
-$cursorScale = 2
-$cursorWidth = 852
-$cursorHeight = 620
-$cursorBitmap = [System.Drawing.Bitmap]::new($cursorWidth * $cursorScale, $cursorHeight * $cursorScale)
-$cursorGraphics = [System.Drawing.Graphics]::FromImage($cursorBitmap)
-$cursorGraphics.Clear([System.Drawing.ColorTranslator]::FromHtml('#0d1117'))
-$cursorGraphics.ScaleTransform($cursorScale, $cursorScale)
-$cursorGraphics.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-$cursorGraphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-$cursorText = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#e6edf3'))
-$cursorMuted = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#8b949e'))
-$cursorAccent = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#79c0ff'))
-$cursorLine = [System.Drawing.Pen]::new([System.Drawing.ColorTranslator]::FromHtml('#21262d'), 1)
-$cursorNameFont = [System.Drawing.Font]::new('Segoe UI', 17, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-$cursorLabelFont = [System.Drawing.Font]::new('Segoe UI', 14, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
-$cursorCenter = [System.Drawing.StringFormat]::new()
-$cursorCenter.Alignment = [System.Drawing.StringAlignment]::Center
-$cursorCenter.LineAlignment = [System.Drawing.StringAlignment]::Center
-
-function Draw-Text([string]$Text, $Font, $Brush, [single]$X, [single]$Y, [single]$Width, [single]$Height, $Format) {
-    $cursorGraphics.DrawString($Text, $Font, $Brush, [System.Drawing.RectangleF]::new($X,$Y,$Width,$Height), $Format)
-}
-
-$cursorGroups = @('Without mod', 'With mod')
-$cursorStart = 24
-$cursorCell = 126
-$cursorGap = 24
-$cursorNames = @('Aero (Windows Default)', 'W11 Concept', 'Vision')
-for ($cursorTheme = 0; $cursorTheme -lt 3; $cursorTheme++) {
-    $cursorBase = $cursorStart + $cursorTheme * (2 * $cursorCell + $cursorGap)
-    Draw-Text $cursorNames[$cursorTheme] $cursorNameFont $cursorText $cursorBase 24 (2 * $cursorCell) 28 $cursorCenter
-    for ($cursorGroup = 0; $cursorGroup -lt 2; $cursorGroup++) {
-        $cursorX = $cursorBase + $cursorGroup * $cursorCell
-        Draw-Text $cursorGroups[$cursorGroup] $cursorLabelFont $(if ($cursorGroup) {$cursorAccent} else {$cursorMuted}) $cursorX 60 $cursorCell 24 $cursorCenter
+$cursorRows = @($cursorLog | Where-Object { $_.StartsWith("Row`t") } |
+    ConvertFrom-Csv -Delimiter "`t" -Header Kind,Index,Group,Caption,Module,Resource,Slot)
+$cursorSizes = @{}
+foreach ($entry in $cursorLog) {
+    if ($entry -match '^([\w-]+): canvas (\d+)x(\d+)') {
+        # The mod can expand the canvas or draw standalone rotation handles
+        # at 75%. Keep the nominal scale of the input rather than fitting ink.
+        $cursorSizes[$Matches[1]] = if ([int]$Matches[3] -le 48) { [int]$Matches[3] } else { 128 }
     }
-    if ($cursorTheme -lt 2) { $cursorGraphics.DrawLine($cursorLine, $cursorBase + 2 * $cursorCell + $cursorGap / 2, 24, $cursorBase + 2 * $cursorCell + $cursorGap / 2, 596) }
 }
-$cursorGraphics.DrawLine($cursorLine, 24, 96, 828, 96)
-$cursorTypes = @('hand', 'origin', 'up', 'diagonal', 'resize', 'cell')
-$cursorThemes = @('aero', 'w11', 'vision')
-$cursorAxes = @('vertical', 'horizontal', 'both')
-for ($cursorRow = 0; $cursorRow -lt 6; $cursorRow++) {
-    $cursorY = 104 + $cursorRow * 82
-    for ($cursorTheme = 0; $cursorTheme -lt 3; $cursorTheme++) {
-        for ($cursorGroup = 0; $cursorGroup -lt 2; $cursorGroup++) {
-            $cursorSpriteName = if ($cursorGroup) {
-                "after-$($cursorThemes[$cursorTheme])-$($cursorTypes[$cursorRow])"
-            } elseif ($cursorRow -eq 1) {
-                "before-origin-$($cursorAxes[$cursorTheme])"
-            } else { "before-$($cursorTypes[$cursorRow])" }
-            $cursorImage = [System.Drawing.Image]::FromFile((Join-Path $cursorSprites "$cursorSpriteName.png"))
-            try {
-                $cursorX = $cursorStart + $cursorTheme * (2 * $cursorCell + $cursorGap) + $cursorGroup * $cursorCell
-                $cursorDestination = [System.Drawing.Rectangle]::new(
-                    [int]($cursorX + ($cursorCell - 2 * $cursorImage.Width) / 2),
-                    [int]($cursorY + (82 - 2 * $cursorImage.Height) / 2),
-                    $cursorImage.Width * 2, $cursorImage.Height * 2)
-                $cursorGraphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
-                $cursorGraphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
-                $cursorGraphics.DrawImage($cursorImage, $cursorDestination, 0, 0, $cursorImage.Width, $cursorImage.Height, [System.Drawing.GraphicsUnit]::Pixel)
-            } finally { $cursorImage.Dispose() }
+if (!$cursorRows.Count -or $cursorSizes.Count -ne 3 * $cursorRows.Count) {
+    throw 'Incomplete comparison'
+}
+
+# Keep the native order, alternating between two independent columns.
+$cards = [ordered]@{}
+foreach ($row in $cursorRows) {
+    if (!$cards.Contains($row.Group)) { $cards[$row.Group] = @() }
+    $cards[$row.Group] += $row
+}
+$groups = @($cards.Keys)
+$width = 2076
+$gap = 48
+$cardWidth = ($width - $gap) / 2
+$labelWidth = 370
+$cellWidth = ($cardWidth - 32 - $labelWidth) / 3
+$heading = 112
+$step = 148
+# Leave room between rows for indicators that extend beyond the nominal canvas.
+$cursorSize = 112
+$padding = 26
+$tops = @(0,0)
+$positions = for ($i = 0; $i -lt $groups.Count; $i++) {
+    $column = $i % 2
+    $h = $heading + $step * $cards[$groups[$i]].Count + $padding
+    [pscustomobject]@{ Top = $tops[$column]; Height = $h }
+    $tops[$column] += $h + $gap
+}
+$height = [Math]::Max($tops[0], $tops[1]) - $gap
+$bitmap = [System.Drawing.Bitmap]::new($width, $height)
+$surface = [System.Drawing.Graphics]::FromImage($bitmap)
+$surface.Clear([System.Drawing.Color]::Transparent)
+$surface.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+$surface.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+$surface.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+$surface.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+# GitHub Primer light: bgColor-muted, borderColor-default, bgColor-default,
+# fgColor-muted and fgColor-default. Use the Windows faces in its sans-serif stack.
+$rail, $edge, $paper, $label, $ink = @(
+    '#F6F8FA', '#D1D9E0', '#FFFFFF', '#59636E', '#1F2328'
+) | ForEach-Object { [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml($_)) }
+$titleFont = [System.Drawing.Font]::new('Segoe UI Semibold', 44, [System.Drawing.GraphicsUnit]::Pixel)
+$headerFont = [System.Drawing.Font]::new('Segoe UI Semibold', 34, [System.Drawing.GraphicsUnit]::Pixel)
+$rowFont = [System.Drawing.Font]::new('Segoe UI', 39, [System.Drawing.GraphicsUnit]::Pixel)
+$center = [System.Drawing.StringFormat]::new()
+$center.Alignment = [System.Drawing.StringAlignment]::Center
+$center.LineAlignment = [System.Drawing.StringAlignment]::Center
+
+function Draw-ComparisonCard([int]$X, [int]$Y, [int]$Height) {
+    # Use the Poise light card with a 3 px border and an 18 px outer radius.
+    foreach ($inset in 0,3) {
+        $path = [System.Drawing.Drawing2D.GraphicsPath]::new()
+        try {
+            $d = 2 * (18 - $inset)
+            $x0 = $X + $inset
+            $y0 = $Y + $inset
+            $x1 = $X + $cardWidth - $inset - $d
+            $y1 = $Y + $Height - $inset - $d
+            $path.AddArc($x0, $y0, $d, $d, 180, 90)
+            $path.AddArc($x1, $y0, $d, $d, 270, 90)
+            $path.AddArc($x1, $y1, $d, $d, 0, 90)
+            $path.AddArc($x0, $y1, $d, $d, 90, 90)
+            $path.CloseFigure()
+            $brush = if ($inset) { $paper } else { $edge }
+            $surface.FillPath($brush, $path)
+            if ($inset) {
+                # Clip the tint to the label column, preserving the rounded corners.
+                $saved = $surface.Save()
+                $surface.SetClip([System.Drawing.Rectangle]::new($X,$Y,$labelWidth,$Height))
+                $surface.FillPath($rail, $path)
+                $surface.Restore($saved)
+            }
+        } finally {
+            $path.Dispose()
         }
     }
 }
-$cursorGraphics.Dispose()
-$cursorBitmap.Save($cursorOutput, [System.Drawing.Imaging.ImageFormat]::Png)
-$cursorBitmap.Dispose()
-foreach ($cursorResource in @($cursorText,$cursorMuted,$cursorAccent,$cursorLine,$cursorNameFont,$cursorLabelFont,$cursorCenter)) { $cursorResource.Dispose() }
+
+function Draw-ComparisonText([string]$Text, $Font, $Brush, [single]$X, [single]$Y, [int]$Limit) {
+    if ($surface.MeasureString($Text,$Font).Width -gt $Limit) { throw "Caption too wide: $Text" }
+    $surface.DrawString($Text, $Font, $Brush, [System.Drawing.PointF]::new($X,$Y), $center)
+}
+
+try {
+    $columns = [ordered]@{original='Default'; aero='Aero'; poise='Poise'}
+    for ($i = 0; $i -lt $groups.Count; $i++) {
+        $position = $positions[$i]
+        $x = ($i % 2) * ($cardWidth + $gap)
+        $y = $position.Top
+        $group = $groups[$i]
+        Draw-ComparisonCard $x $y $position.Height
+        $labelCenter = $x + $labelWidth/2
+        Draw-ComparisonText $group $titleFont $ink $labelCenter ($y+61) ($labelWidth-44)
+        $cx = $x + $labelWidth + $cellWidth/2
+        foreach ($column in $columns.Keys) {
+            Draw-ComparisonText $columns[$column] $headerFont $label $cx ($y+62) $cellWidth
+            $cx += $cellWidth
+        }
+        $mid = $y + $heading + $step/2
+        foreach ($row in $cards[$group]) {
+            Draw-ComparisonText $row.Caption $rowFont $ink $labelCenter $mid ($labelWidth-44)
+            $cx = $x + $labelWidth + $cellWidth/2
+            foreach ($column in $columns.Keys) {
+                $name = "$column-$($row.Index)"
+                $image = [System.Drawing.Image]::FromFile((Join-Path $cursorSprites "$name.png"))
+                try {
+                    $ratio = $cursorSize / $cursorSizes[$name]
+                    $w = [Math]::Round($image.Width * $ratio)
+                    $h = [Math]::Round($image.Height * $ratio)
+                    if ($w -gt $cellWidth -or $h -gt $step - 20) { throw "Cursor too large: $name" }
+                    $rect = [System.Drawing.Rectangle]::new(($cx-$w/2), ($mid-$h/2), $w, $h)
+                    $surface.DrawImage($image, $rect)
+                } finally { $image.Dispose() }
+                $cx += $cellWidth
+            }
+            $mid += $step
+        }
+    }
+    $bitmap.Save($cursorOutput, [System.Drawing.Imaging.ImageFormat]::Png)
+} finally {
+    foreach ($resource in @($surface,$bitmap,$rail,$edge,$paper,$label,$ink,
+            $titleFont,$headerFont,$rowFont,$center)) {
+        $resource.Dispose()
+    }
+}
 Get-Item -LiteralPath $cursorOutput | Select-Object FullName,Length

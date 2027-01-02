@@ -20,22 +20,16 @@ The mod uses built-in Windows features to style app windows and changes the prop
 
 It responds to window and panel events without drawing extra borders over the interface or continuously polling windows.
 
-### Limitations
-
-- Apps that draw their own window frames may ignore some or all border and title bar settings.
-- Border and title bar settings may have no effect on apps running as administrator, including Windhawk.
-- Windows may ignore corner preferences for maximized or snapped windows and windows with custom frames.
-- Hiding a border leaves the size of the window and its content unchanged. Some apps may still show a one-pixel line or step along the edge.
-- The available styling options for system panels depend on the Windows build and the version of the Windows Web Experience Pack.
-- Some changes may require reopening a panel or restarting an app or Windows Explorer. In some cases, you may need to sign out and back in.
-
-## Platforms
+## System requirements
 
 Requires Windows 11 x64 or ARM64 and [Windhawk](https://windhawk.net/).
 
 ### Compatibility
 
 Mods that change the same property can override each other. For example, one mod can control the border color while another sets the corner radius.
+
+<details>
+<summary>Mods that control the same properties</summary>
 
 **Window borders and corners**
 
@@ -59,17 +53,26 @@ To use Windows Border Switch for system panels only, leave the border color blan
 
 If a Styler theme already sets the border color or corner radius of a panel, leave the corresponding field blank.
 
-## Operations
+</details>
 
-### Installation
+### Limitations
 
-#### Windhawk catalog (recommended)
+- Apps that draw their own window frames may ignore some or all border and title bar settings.
+- Border and title bar settings may have no effect on apps running as administrator, including Windhawk.
+- Windows may ignore corner preferences for maximized or snapped windows and windows with custom frames.
+- Hiding a border leaves the size of the window and its content unchanged. Some apps may still show a one-pixel line or step along the edge.
+- The available styling options for system panels depend on the Windows build and the version of the Windows Web Experience Pack.
+- Some changes may require reopening a panel or restarting an app or Windows Explorer. In some cases, you may need to sign out and back in.
+
+## Installation
+
+### Windhawk catalog
 
 In Windhawk, open **Explore**, search for **Windows Border Switch**, open its page, and select **Install**.
 
 [Mod page in the Windhawk catalog](https://windhawk.net/mods/windows-border-switch)
 
-#### From source (manual)
+### From source
 
 1. Open Windhawk and choose **Create a New Mod**.
 2. Replace the contents of `mod.wh.cpp` with the complete [mod source](Mod/windows-border-switch.wh.cpp).
@@ -79,9 +82,9 @@ To update a local installation, open its editor, replace the source, and compile
 
 [Windhawk editing mode guide](https://github.com/ramensoftware/windhawk/wiki/Editing-mode-guidelines)
 
-### Usage
+## Usage
 
-#### Default settings
+### Setup
 
 By default, the mod keeps the active window’s original border, hides borders on inactive windows, dialogs, and system panels, and turns off the accent color on title bars. Corner rounding stays unchanged.
 
@@ -125,6 +128,6 @@ The selected corner style applies to all windows of the app. Choose **General se
 
 **Disable accent color** keeps the usual title bar color even when the accent color for title bars is enabled in Windows personalization settings. This setting applies to all apps.
 
-#### Upgrading from earlier versions
+### Updates and removal
 
 Version 2.0 introduced a new settings layout. Settings and exceptions from version 1.x do not carry over.
